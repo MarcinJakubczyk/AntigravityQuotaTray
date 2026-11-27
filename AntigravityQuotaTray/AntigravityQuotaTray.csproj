@@ -23,4 +23,8 @@
     <InternalsVisibleTo Include="AntigravityQuotaTray.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Resource Include="Assets\Hud\*.png" />
+  </ItemGroup>
+
 </Project>

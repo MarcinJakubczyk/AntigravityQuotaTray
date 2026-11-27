@@ -1,6 +1,6 @@
 # B-05 — Pływający HUD 3D „Ogień i Lód” (`LiveHudToastWindow`), zrzuty ekranu i dokumentacja
 
-- **Status:** `Do zrobienia`
+- **Status:** `Zrobione` (`2026-11-27`)
 - **Obszar:** `Assets/Hud/`, `Services/LiveHudStateController.cs`, `UI/LiveHudToastWindow.*`, `UI/PopupWindow.*`, `docs/`, `README.md`
 - **Data utworzenia:** `2026-11-27`
 
@@ -54,7 +54,7 @@ Domknięcie ekosystemu Monitora Sesji o nieinwazyjny, pływający HUD powiadomie
 
 ## 4. Kryteria akceptacji i weryfikacja
 
-- [ ] Wszystkie 6 zasobów graficznych w `Assets/Hud/` ładuje się poprawnie w pojedynczym pliku opublikowanym (`SingleFile` / `Resource` WPF).
-- [ ] `LiveHudToastWindow` wyświetla powiadomienia i pierścień TTL bez przejmowania fokusu klawiatury i znika natychmiast przy zmianie stanu sesji lub po kliknięciu.
-- [ ] Testy jednostkowe `xUnit` dla `LiveHudStateController` (priorytety zdarzeń, przejścia TTL, reguły auto-znikania) przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`).
-- [ ] Zbudowana i opublikowana aplikacja działa w `publish\`, a `docs/` oraz `README.md` odzwierciedlają aktualny wygląd i możliwości aplikacji.
+- [x] Wszystkie 6 zasobów graficznych w `Assets/Hud/` ładuje się poprawnie w pojedynczym pliku opublikowanym (`SingleFile` / `Resource` WPF).
+- [x] `LiveHudToastWindow` wyświetla powiadomienia i pierścień TTL bez przejmowania fokusu klawiatury i znika natychmiast przy zmianie stanu sesji lub po kliknięciu.
+- [x] Testy jednostkowe `xUnit` dla `LiveHudStateController` (priorytety zdarzeń, przejścia TTL, reguły auto-znikania) przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`).
+- [x] Zbudowana i opublikowana aplikacja działa w `publish\`, a `docs/` oraz `README.md` odzwierciedlają aktualny wygląd i możliwości aplikacji.

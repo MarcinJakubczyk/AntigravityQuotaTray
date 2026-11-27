@@ -106,6 +106,26 @@ internal sealed class SessionTrayManager : IDisposable
         }
     }
 
+    public void ShowPopupForSession(AiProvider provider, string sessionId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        UpdatePopup();
+        _popup.FocusSession(provider, sessionId);
+        if (!_popup.IsVisible)
+        {
+            _popupController.ToggleVisibility();
+        }
+        else
+        {
+            _popup.SetPinned(true);
+            _popup.Activate();
+        }
+    }
+
     private void SelectSession() => _session = _snapshot is { } snapshot
         ? SessionTrayState.SelectSession(snapshot.Sessions
             .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray())

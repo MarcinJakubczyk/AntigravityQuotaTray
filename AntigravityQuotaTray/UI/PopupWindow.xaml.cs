@@ -387,6 +387,9 @@ public partial class PopupWindow : Window
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
             SelectComboByTag(SessionStyleCombo, settings.SessionIconStyle.ToString());
+            EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
+            ShowCacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
+            ShowCacheTtlHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
             ShowClaudeCheck.IsChecked = settings.ShowClaudeOnChart;
@@ -462,6 +465,12 @@ public partial class PopupWindow : Window
         SessionRingItem.Content = s.SessionStyleRing;
         SessionCacheBarItem.Content = s.SessionStyleCacheBar;
         SessionSparkBarsItem.Content = s.SessionStyleSparkBars;
+        EnableLiveHudCheck.Content = language == AppLanguage.Pl
+            ? "Pływające powiadomienia HUD „Ogień i Lód”"
+            : "Floating Fire & Ice HUD notifications";
+        ShowCacheTtlHudCheck.Content = language == AppLanguage.Pl
+            ? "Odliczanie 5-min TTL cache na HUD"
+            : "Show 5-min cache TTL countdown on HUD";
 
         OpenOnHoverCheck.Content = s.OpenOnHoverCheck;
         AutostartCheck.Content = s.AutostartCheck;
@@ -726,6 +735,21 @@ public partial class PopupWindow : Window
             _settings.SessionIconStyle = style;
             SettingsChanged?.Invoke(_settings);
         }
+    }
+
+    private void OnEnableLiveHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.EnableLiveHudNotifications = EnableLiveHudCheck.IsChecked == true;
+        ShowCacheTtlHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnShowCacheTtlHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.ShowCacheTtlHudCountdown = ShowCacheTtlHudCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
     }
 
     private void OnOpenOnHoverChanged(object sender, RoutedEventArgs e)

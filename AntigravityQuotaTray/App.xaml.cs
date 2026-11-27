@@ -33,6 +33,9 @@ public partial class App : Application
     private SessionPopupWindow? _sessionPopup;
     private SessionTrayManager? _sessionTrayManager;
     private SessionMonitorService? _sessionMonitor;
+    private LiveHudStateController? _hudController;
+    private LiveHudToastWindow? _hudWindow;
+    private DispatcherTimer? _hudTimer;
     private DispatcherTimer? _pollTimer;
 
     internal static readonly TimeSpan AutoRefreshCooldown = TimeSpan.FromSeconds(90);
@@ -93,6 +96,11 @@ public partial class App : Application
             _sessionPopup = new SessionPopupWindow(_settings.Language);
             _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, popupCoordinator);
             _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
+            _hudController = new LiveHudStateController();
+            _hudController.UpdateSettings(_settings.EnableLiveHudNotifications, _settings.ShowCacheTtlHudCountdown, _settings.Language);
+            _hudWindow = new LiveHudToastWindow();
+            _hudTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _hudTimer.Tick += (_, _) => OnHudTimerTick();
 
             WireEvents();
 
@@ -164,6 +172,16 @@ public partial class App : Application
         };
         _sessionTrayManager.ExitRequested += ShutdownApp;
         _sessionMonitor.SnapshotChanged += OnSessionSnapshotChanged;
+        if (_sessionPopup is not null)
+        {
+            _sessionPopup.IsVisibleChanged += OnSessionPopupVisibilityChanged;
+        }
+
+        if (_hudWindow is not null)
+        {
+            _hudWindow.NotificationClicked += OnHudNotificationClicked;
+            _hudWindow.DismissedByUser += OnHudDismissedByUser;
+        }
     }
 
     private async Task StartSessionMonitorAsync(SessionMonitorService monitor)
@@ -214,6 +232,79 @@ public partial class App : Application
         if (!_shuttingDown)
         {
             _sessionTrayManager?.UpdateSnapshot(snapshot);
+            if (_hudController is not null)
+            {
+                _hudController.UpdateSnapshot(snapshot, _providers);
+                SyncHudWindow();
+            }
+        }
+    }
+
+    private void OnSessionPopupVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (_sessionPopup is { IsVisible: true } && _hudController is not null && _hudController.NotifySessionPopupOpened())
+        {
+            SyncHudWindow();
+        }
+    }
+
+    private void OnHudNotificationClicked(AiProvider provider, string sessionId)
+    {
+        _hudController?.DismissByClick();
+        SyncHudWindow();
+        _sessionTrayManager?.ShowPopupForSession(provider, sessionId);
+    }
+
+    private void OnHudDismissedByUser()
+    {
+        _hudController?.DismissByUser();
+        SyncHudWindow();
+    }
+
+    private void OnHudTimerTick()
+    {
+        if (_shuttingDown || _hudController is null)
+        {
+            _hudTimer?.Stop();
+            return;
+        }
+
+        if (_hudController.Tick(DateTimeOffset.UtcNow))
+        {
+            SyncHudWindow();
+        }
+    }
+
+    private void SyncHudWindow()
+    {
+        if (_shuttingDown || _hudWindow is null || _hudController is null)
+        {
+            return;
+        }
+
+        if (_sessionPopup is { IsVisible: true })
+        {
+            _hudTimer?.Stop();
+            _hudWindow.HideAnimated();
+            return;
+        }
+
+        var active = _hudController.ActiveNotification;
+        if (active is null)
+        {
+            _hudTimer?.Stop();
+            _hudWindow.HideAnimated();
+            return;
+        }
+
+        _hudWindow.ShowNotification(active, _popup, _sessionPopup);
+        if (active.IsCacheCountdown && active.CacheTtl is { TotalSeconds: > 0 })
+        {
+            _hudTimer?.Start();
+        }
+        else
+        {
+            _hudTimer?.Stop();
         }
     }
 
@@ -386,6 +477,10 @@ public partial class App : Application
         _popup?.UpdateView(snapshot, history, _settings, _antigravityEvents, codex?.ModelEvents, _providers);
         _trayManager?.UpdateDisplay(snapshot, _settings, _providers);
         _sessionTrayManager?.UpdateProviders(_providers);
+        if (_hudController is not null && _hudController.UpdateProviders(_providers))
+        {
+            SyncHudWindow();
+        }
     }
 
     private void OnSettingsChanged(AppSettings updated)
@@ -393,6 +488,11 @@ public partial class App : Application
         _settings = updated;
         _settingsStore?.Save(updated);
         _sessionTrayManager?.ApplySettings(updated);
+        if (_hudController is not null &&
+            _hudController.UpdateSettings(updated.EnableLiveHudNotifications, updated.ShowCacheTtlHudCountdown, updated.Language))
+        {
+            SyncHudWindow();
+        }
 
         try
         {
@@ -456,7 +556,9 @@ public partial class App : Application
         _shuttingDown = true;
         _logger?.Info("Shutdown requested by user.");
         _pollTimer?.Stop();
+        _hudTimer?.Stop();
         DisposeTrayAndSessionMonitor();
+        _hudWindow?.CloseForShutdown();
         _sessionPopup?.CloseForShutdown();
         _popup?.Close();
         Shutdown();

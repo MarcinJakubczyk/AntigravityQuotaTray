@@ -1,0 +1,183 @@
+<Window x:Class="AntigravityQuotaTray.UI.LiveHudToastWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Live Session HUD"
+        Width="396"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Border x:Name="RootCard"
+            Margin="8"
+            CornerRadius="14"
+            BorderThickness="1"
+            BorderBrush="#364152"
+            Cursor="Hand"
+            MouseLeftButtonUp="OnCardClick">
+        <Border.Background>
+            <LinearGradientBrush x:Name="CardBackgroundBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop x:Name="AccentBgStop" Color="#EE1D1A18" Offset="0" />
+                <GradientStop Color="#F211151E" Offset="0.55" />
+                <GradientStop Color="#F50B0F17" Offset="1" />
+            </LinearGradientBrush>
+        </Border.Background>
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="4" Opacity="0.65" />
+        </Border.Effect>
+
+        <Grid Margin="12,11,12,11">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: Large 82x82 3D Visual + Fire & Ice Progress Ring + TTL Pill -->
+            <Grid Grid.Column="0" Width="82" Height="82" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Ellipse Width="78" Height="78" Fill="#0B0F17" Stroke="#242C3D" StrokeThickness="1" />
+
+                <Image x:Name="HudAssetImage"
+                       Width="66"
+                       Height="66"
+                       Stretch="UniformToFill"
+                       RenderOptions.BitmapScalingMode="HighQuality">
+                    <Image.Clip>
+                        <EllipseGeometry Center="33,33" RadiusX="33" RadiusY="33" />
+                    </Image.Clip>
+                </Image>
+
+                <!-- Vector Fire & Ice Progress Ring -->
+                <Canvas Width="82" Height="82" IsHitTestVisible="False">
+                    <Path x:Name="RingTrackPath"
+                          Stroke="#2A3346"
+                          StrokeThickness="3.5"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
+                    <Path x:Name="RingProgressPath"
+                          Stroke="#F97316"
+                          StrokeThickness="3.5"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
+                </Canvas>
+
+                <!-- TTL Badge at bottom of ring -->
+                <Border x:Name="TtlBadge"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,-2"
+                        Padding="6,1,6,1"
+                        CornerRadius="8"
+                        Background="#EB0B0F17"
+                        BorderBrush="#364152"
+                        BorderThickness="1"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="TtlText"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#F8FAFC"
+                               Text="4:12" />
+                </Border>
+            </Grid>
+
+            <!-- Right: Quota Metric Headline, Explanation, and Cost Coach Advice -->
+            <Grid Grid.Column="1" VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Top Row: Provider badge + Close button -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,2">
+                    <Button x:Name="CloseButton"
+                            DockPanel.Dock="Right"
+                            Content="×"
+                            Width="22"
+                            Height="22"
+                            Padding="0,-2,0,0"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="#94A3B8"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="OnCloseClick">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="#2A3346" />
+                                        <Setter Property="Foreground" Value="#F8FAFC" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="ProviderBadge"
+                                Background="#1E2534"
+                                BorderBrush="#334155"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,1,5,1"
+                                Margin="0,0,6,0">
+                            <TextBlock x:Name="ProviderText"
+                                       FontSize="9.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#CBD5E1"
+                                       Text="Antigravity" />
+                        </Border>
+                        <TextBlock x:Name="TitleText"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#CBD5E1"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="185" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Prominent Quota Percentage Headline -->
+                <TextBlock x:Name="HeadlineMetricText"
+                           Grid.Row="1"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           Foreground="#F97316"
+                           Margin="0,0,0,3"
+                           Text="-5.0% 5h quota" />
+
+                <!-- 1-sentence explanation -->
+                <TextBlock x:Name="ExplanationText"
+                           Grid.Row="2"
+                           FontSize="11.5"
+                           Foreground="#E2E8F0"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,6" />
+
+                <!-- Highlighted Advice Chip -->
+                <Border x:Name="AdviceBorder"
+                        Grid.Row="3"
+                        Background="#1A2232"
+                        BorderBrush="#334155"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="8,5,8,5">
+                    <TextBlock x:Name="AdviceText"
+                               FontSize="11"
+                               Foreground="#CBD5E1"
+                               TextWrapping="Wrap" />
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

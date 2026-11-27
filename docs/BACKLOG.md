@@ -3,10 +3,10 @@
 > Archiwum ukończonych zadań: [BACKLOG_DONE.md](BACKLOG_DONE.md) · Podsumowanie autogenerowane: [BACKLOG_SUMMARY.md](BACKLOG_SUMMARY.md)
 
 ## Inbox
+- W regule/procesie publisha (publish-exe.md) zadbać o to, żeby po zamknięciu i zbudowaniu nowej wersji AntigravityQuotaTray.exe zawsze uruchamiać apkę ponownie w tle w sesji użytkownika, tak żeby była normalnie dostępna na pulpicie / w trayu.
 
 ## Do zrobienia (gotowe opisy, większe zadania)
 
-- **B-05** Pływający HUD 3D „Ogień i Lód” (`LiveHudToastWindow` ze stanowym auto-znikaniem), zrzuty ekranu i aktualizacja `README.md` — [specyfikacja](backlog/B-05-live-fire-ice-hud-and-docs.md)
 
 ## Do doprecyzowania
 

@@ -30,6 +30,12 @@ internal sealed class SessionAccordionState
         _automatic = false;
     }
 
+    public void Select(SessionKey key)
+    {
+        _selection = key;
+        _automatic = false;
+    }
+
     public void Reset() => _automatic = true;
 }
 

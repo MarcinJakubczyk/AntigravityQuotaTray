@@ -349,6 +349,26 @@ public partial class SessionPopupWindow : Window
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
         warmth == CacheWarmthState.Cold ? Cold : warmth == CacheWarmthState.Cooling ? Fresh : Hot;
 
+    internal void FocusSession(AiProvider provider, string sessionId)
+    {
+        if (_provider is not null && _provider != provider)
+        {
+            _provider = null;
+        }
+
+        var targetKey = new SessionKey(provider, sessionId);
+        var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period)
+            .Any(s => SessionKey.From(s) == targetKey);
+        if (!visibleInPeriod && _period != SessionWindow.Last24Hours)
+        {
+            _period = SessionWindow.Last24Hours;
+        }
+
+        _selection.Select(targetKey);
+        RebuildFilters();
+        Render();
+    }
+
     internal void SetPinned(bool pinned)
     {
         if (IsPinned == pinned)
