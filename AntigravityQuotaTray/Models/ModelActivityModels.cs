@@ -141,8 +141,28 @@ public static class ModelNameFormatter
         "claude-opus" => (251, 146, 60),   // #FB923C vivid orange
         "claude-sonnet" => (245, 158, 11), // #F59E0B amber
         "gpt" => (56, 189, 248),           // #38BDF8 sky blue
+        _ when familyKey.StartsWith("codex:", StringComparison.Ordinal) => GetCodexModelRgb(familyKey),
         _ => (148, 163, 184)               // #94A3B8 neutral slate
     };
+
+    private static (byte R, byte G, byte B) GetCodexModelRgb(string familyKey)
+    {
+        uint hash = 2166136261;
+        foreach (var character in familyKey)
+        {
+            hash = unchecked((hash ^ character) * 16777619);
+        }
+
+        return (hash % 6) switch
+        {
+            0 => (192, 132, 252),
+            1 => (251, 113, 133),
+            2 => (163, 230, 53),
+            3 => (250, 204, 21),
+            4 => (45, 212, 191),
+            _ => (251, 146, 60)
+        };
+    }
 
     private static (string? Display, string? Short) ParseEffortSuffix(string normalized)
     {

@@ -13,6 +13,34 @@
         ResizeMode="NoResize">
 
     <Window.Resources>
+        <Style x:Key="ProviderHeaderStyle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#F4F4F5" />
+            <Setter Property="Background" Value="#27272A" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Padding" Value="9,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="HeaderBackground" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <TextBlock x:Name="Chevron" DockPanel.Dock="Right" Text="▸" Foreground="#A1A1AA" />
+                                <ContentPresenter />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="Text" Value="▾" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HeaderBackground" Property="Background" Value="#3F3F46" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="IconButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
@@ -305,139 +333,231 @@
                           PanningMode="VerticalOnly">
                 <StackPanel>
 
-            <!-- Error Banner -->
-            <Border x:Name="ErrorBanner"
-                    Visibility="Collapsed"
-                    Background="#2B1A1D"
-                    BorderBrush="#7F1D1D"
-                    BorderThickness="1"
-                    CornerRadius="7"
-                    Padding="9,6"
-                    Margin="0,0,0,9">
-                <TextBlock x:Name="ErrorBannerText"
-                           Foreground="#FCA5A5"
-                           FontSize="11"
-                           TextWrapping="Wrap" />
-            </Border>
+                    <StackPanel x:Name="AntigravitySection">
+                        <ToggleButton x:Name="AntigravityHeader" IsChecked="True"
+                                      Style="{StaticResource ProviderHeaderStyle}"
+                                      Content="Antigravity" />
+                        <StackPanel x:Name="AntigravityContent">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=AntigravityHeader}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <!-- Error Banner -->
+                            <Border x:Name="ErrorBanner"
+                                    Visibility="Collapsed"
+                                    Background="#2B1A1D"
+                                    BorderBrush="#7F1D1D"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Padding="9,6"
+                                    Margin="0,0,0,9">
+                                <TextBlock x:Name="ErrorBannerText"
+                                           Foreground="#FCA5A5"
+                                           FontSize="11"
+                                           TextWrapping="Wrap" />
+                            </Border>
 
-            <!-- Gemini Card -->
-            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
-                <StackPanel>
-                    <Grid Margin="0,0,0,7">
-                        <TextBlock Text="Gemini Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
-                        <Border HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1">
-                            <TextBlock x:Name="TrayBadgeText" Text="Tray icon" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
-                        </Border>
-                    </Grid>
+                            <!-- Gemini Card -->
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,7">
+                                        <TextBlock Text="Gemini Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                        <Border x:Name="GeminiTrayBadge" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1">
+                                            <TextBlock x:Name="TrayBadgeText" Text="Tray icon" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
+                                        </Border>
+                                    </Grid>
 
-                    <!-- Gemini 5h -->
-                    <Grid Margin="0,0,0,4">
-                        <TextBlock x:Name="Gemini5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <ui:ResetProgressPill x:Name="Gemini5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="Gemini5hPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Height="7" Margin="0,0,0,8">
-                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                        <Border x:Name="Gemini5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
-                    </Grid>
+                                    <!-- Gemini 5h -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="Gemini5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="Gemini5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="Gemini5hPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7" Margin="0,0,0,8">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="Gemini5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                    </Grid>
 
-                    <!-- Gemini Weekly -->
-                    <Grid Margin="0,0,0,4">
-                        <TextBlock x:Name="GeminiWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <ui:ResetProgressPill x:Name="GeminiWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="GeminiWeeklyPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Height="7">
-                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                        <Border x:Name="GeminiWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
-                    </Grid>
-                </StackPanel>
-            </Border>
+                                    <!-- Gemini Weekly -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="GeminiWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="GeminiWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="GeminiWeeklyPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="GeminiWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
 
-            <!-- Claude & GPT Card -->
-            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
-                <StackPanel>
-                    <TextBlock Text="Claude &amp; GPT Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,7" />
+                            <!-- Claude & GPT Card -->
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,7">
+                                        <TextBlock Text="Claude &amp; GPT Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                        <Border x:Name="ClaudeTrayBadge" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1" Visibility="Collapsed">
+                                            <TextBlock x:Name="ClaudeTrayBadgeText" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
+                                        </Border>
+                                    </Grid>
 
-                    <!-- Claude 5h -->
-                    <Grid Margin="0,0,0,4">
-                        <TextBlock x:Name="Claude5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <ui:ResetProgressPill x:Name="Claude5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="Claude5hPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Height="7" Margin="0,0,0,8">
-                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                        <Border x:Name="Claude5hBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
-                    </Grid>
+                                    <!-- Claude 5h -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="Claude5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="Claude5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="Claude5hPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7" Margin="0,0,0,8">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="Claude5hBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
+                                    </Grid>
 
-                    <!-- Claude Weekly -->
-                    <Grid Margin="0,0,0,4">
-                        <TextBlock x:Name="ClaudeWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <ui:ResetProgressPill x:Name="ClaudeWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ClaudeWeeklyPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Height="7">
-                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                        <Border x:Name="ClaudeWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
-                    </Grid>
-                </StackPanel>
-            </Border>
+                                    <!-- Claude Weekly -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="ClaudeWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="ClaudeWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ClaudeWeeklyPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="ClaudeWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
 
-            <!-- Prepaid Credits Card -->
-            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,8">
-                <StackPanel>
-                    <Grid>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="CreditsLabelText" Text="Prepaid Credits:" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="CreditsValueText" Text="--" Foreground="#FAFAFA" FontSize="13" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
-                            <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
-                        </Border>
-                    </Grid>
+                            <!-- Prepaid Credits Card -->
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="CreditsLabelText" Text="Prepaid Credits:" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CreditsValueText" Text="--" Foreground="#FAFAFA" FontSize="13" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
+                                            <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
+                                        </Border>
+                                    </Grid>
 
-                    <!-- Conditional Prepaid Credits Burn-Down Chart -->
-                    <StackPanel x:Name="CreditsChartSection" Visibility="Collapsed" Margin="0,8,0,0">
-                        <Grid Margin="0,0,0,5">
-                            <TextBlock x:Name="CreditsChartSummaryText" Foreground="#FBBF24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <TextBlock x:Name="CreditsChartDeltaRangeText" HorizontalAlignment="Right" Foreground="#A1A1AA" FontSize="10.5" VerticalAlignment="Center" />
-                        </Grid>
-                        <ui:CreditsChartControl x:Name="CreditsChart" Height="96" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
+                                    <!-- Conditional Prepaid Credits Burn-Down Chart -->
+                                    <StackPanel x:Name="CreditsChartSection" Visibility="Collapsed" Margin="0,8,0,0">
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock x:Name="CreditsChartSummaryText" Foreground="#FBBF24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CreditsChartDeltaRangeText" HorizontalAlignment="Right" Foreground="#A1A1AA" FontSize="10.5" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <ui:CreditsChartControl x:Name="CreditsChart" Height="96" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
 
-            <!-- History Chart Card -->
-            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
-                <StackPanel>
-                    <Grid Margin="0,0,0,7">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <Border Background="#27272A" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="HistoryRangeBadgeText" Text="24h" Foreground="#A1A1AA" FontSize="10" FontWeight="SemiBold" />
+                            <!-- History Chart Card -->
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,7">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="AntigravityRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                                <ComboBoxItem Content="6h" Tag="6" />
+                                                <ComboBoxItem Content="24h" Tag="24" />
+                                                <ComboBoxItem Content="7d" Tag="168" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ShowClaudeCheck"
+                                                  Content="Claude"
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center"
+                                                  Checked="OnShowClaudeChanged"
+                                                  Unchecked="OnShowClaudeChanged" />
+                                    </Grid>
+
+                                    <ui:HistoryChartControl x:Name="AntigravityHistoryChart" Height="144" />
+
+                                    <WrapPanel x:Name="ChartLegendPanel" Margin="2,6,0,0" />
+                                </StackPanel>
                             </Border>
                         </StackPanel>
-                        <CheckBox x:Name="ShowClaudeCheck"
-                                  Content="Claude"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Center"
-                                  Checked="OnShowClaudeChanged"
-                                  Unchecked="OnShowClaudeChanged" />
-                    </Grid>
+                    </StackPanel>
 
-                    <ui:HistoryChartControl x:Name="HistoryChart" Height="132" />
+                    <StackPanel x:Name="CodexSection">
+                        <ToggleButton x:Name="CodexHeader" IsChecked="True"
+                                      Style="{StaticResource ProviderHeaderStyle}"
+                                      Content="OpenAI Codex" />
+                        <StackPanel x:Name="CodexContent">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=CodexHeader}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <!-- Codex Card -->
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,7">
+                                        <TextBlock Text="OpenAI Codex" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                        <Border x:Name="CodexTrayBadge" Visibility="Collapsed" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1">
+                                            <TextBlock x:Name="CodexTrayBadgeText" Text="Tray icon" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
+                                        </Border>
+                                    </Grid>
 
-                    <WrapPanel x:Name="ChartLegendPanel" Margin="2,6,0,0" />
-                </StackPanel>
-            </Border>
+                                    <!-- Codex 5h -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="Codex5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="Codex5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="Codex5hPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7" Margin="0,0,0,8">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="Codex5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                    </Grid>
+
+                                    <!-- Codex Weekly -->
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock x:Name="CodexWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ui:ResetProgressPill x:Name="CodexWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CodexWeeklyPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Height="7">
+                                        <Border Background="#2E2E38" CornerRadius="3.5" />
+                                        <Border x:Name="CodexWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                        <TextBlock x:Name="CodexHistoryTitleText" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="CodexRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                            <ComboBoxItem Content="6h" Tag="6" />
+                                            <ComboBoxItem Content="24h" Tag="24" />
+                                            <ComboBoxItem Content="7d" Tag="168" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <ui:HistoryChartControl x:Name="CodexHistoryChart" IsCodexChart="True" Height="144" />
+                                    <WrapPanel x:Name="CodexChartLegendPanel" Margin="2,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
 
             <!-- Collapsible Settings Panel -->
             <Border x:Name="SettingsPanel"
@@ -468,14 +588,32 @@
                         <ComboBoxItem x:Name="Poll60Item" Content="Every 60 minutes" Tag="60" />
                     </ComboBox>
 
-                    <TextBlock x:Name="HistoryRangeLabelText" Text="History range (charts &amp; credits)" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="HistoryRangeCombo" Margin="0,0,0,8" SelectionChanged="OnHistoryRangeChanged">
-                        <ComboBoxItem x:Name="Range6hItem" Content="Last 6 hours (6h)" Tag="6" />
-                        <ComboBoxItem x:Name="Range24hItem" Content="Last 24 hours (24h)" Tag="24" />
-                        <ComboBoxItem x:Name="Range7dItem" Content="Last 7 days (7d)" Tag="168" />
+                    <TextBlock x:Name="AntigravityProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                    <ComboBox x:Name="AntigravityProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                        <ComboBoxItem Tag="AutoDetect" />
+                        <ComboBoxItem Tag="Enabled" />
+                        <ComboBoxItem Tag="Disabled" />
                     </ComboBox>
 
-                    <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style (Gemini only)" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                    <TextBlock x:Name="CodexProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                    <ComboBox x:Name="CodexProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                        <ComboBoxItem Tag="AutoDetect" />
+                        <ComboBoxItem Tag="Enabled" />
+                        <ComboBoxItem Tag="Disabled" />
+                    </ComboBox>
+
+                    <TextBlock x:Name="PrimarySourceLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                    <ComboBox x:Name="PrimarySourceCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                        <ComboBoxItem Tag="Auto" />
+                        <ComboBoxItem Tag="AntigravityGemini" />
+                        <ComboBoxItem Tag="AntigravityClaude" />
+                        <ComboBoxItem Tag="OpenAiCodex" />
+                    </ComboBox>
+
+                    <CheckBox x:Name="PausePollingCheck" Margin="0,0,0,8"
+                              Checked="OnPausePollingChanged" Unchecked="OnPausePollingChanged" />
+
+                    <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
                     <ComboBox x:Name="TrayStyleCombo" Margin="0,0,0,9" SelectionChanged="OnTrayStyleChanged">
                         <ComboBoxItem x:Name="StyleNumberItem" Content="5h number + weekly bar" Tag="NumberWithWeeklyBar" />
                         <ComboBoxItem x:Name="StyleDualBarsItem" Content="Dual bars (5h / Weekly)" Tag="DualBars" />

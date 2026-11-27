@@ -1,0 +1,344 @@
+using System.Globalization;
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.Tray;
+using AntigravityQuotaTray.UI;
+using Xunit;
+
+namespace AntigravityQuotaTray.Tests;
+
+[Collection("Tray and WPF integration")]
+public sealed class MultiProviderTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "AgyQuotaTests", Guid.NewGuid().ToString("N"));
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-27T15:00:00Z", CultureInfo.InvariantCulture);
+
+    public MultiProviderTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [Fact]
+    public void CodexReader_ChoosesNewestSubscriptionEventAndTracksModelsAcrossSessions()
+    {
+        var first = SessionPath(Now, "first");
+        File.WriteAllLines(first,
+        [
+            Rollout(Now.AddHours(-2), "turn_context", new { model = "gpt-5.4" }),
+            Rollout(Now.AddHours(-1), "event_msg", TokenCount(14.5, 80, total: 150)),
+            Rollout(Now.AddMinutes(-50), "event_msg", TokenCount(14.5, 80, total: 150)),
+            Rollout(Now.AddMinutes(-2), "event_msg", TokenCount(99, 99, limitId: "codex_other")),
+            "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\""
+        ]);
+
+        var second = SessionPath(Now.AddDays(-1), "second");
+        File.WriteAllLines(second,
+        [
+            Rollout(Now.AddMinutes(-40), "turn_context", new { model = "gpt-5.4-mini" }),
+            Rollout(Now.AddMinutes(-30), "event_msg", TokenCount(27.5, 100, total: 150)),
+            Rollout(Now.AddMinutes(-10), "event_msg", TokenCount(null, null))
+        ]);
+        File.SetLastWriteTimeUtc(first, Now.UtcDateTime);
+        File.SetLastWriteTimeUtc(second, Now.AddMinutes(-5).UtcDateTime);
+
+        var reader = new CodexQuotaFetcher(_directory);
+        var reading = reader.Read(Now);
+        Assert.True(reader.IsInstalled);
+        var quota = Assert.IsType<CodexQuotaReading>(reading.Quota);
+        Assert.Equal(Now.AddMinutes(-30), quota.TimestampUtc);
+        Assert.Equal(73, quota.FiveHour?.RemainingPercent);
+        Assert.Equal(0, quota.Weekly?.RemainingPercent);
+        Assert.Equal(QuotaStatus.Low, quota.Weekly?.Status);
+        Assert.Equal(Now.AddHours(2), quota.FiveHour?.ResetUtc);
+        Assert.Equal(Now.AddDays(5), quota.Weekly?.ResetUtc);
+        Assert.Collection(reading.ModelEvents,
+            entry =>
+            {
+                Assert.Equal("gpt-5.4", entry.RawModel);
+                Assert.Equal(10, entry.CacheReadTokens);
+                Assert.Equal(121, entry.WeightedTokens);
+            },
+            entry => Assert.Equal("gpt-5.4-mini", entry.RawModel));
+        Assert.Equal(reading.ModelEvents, reader.Read(Now).ModelEvents);
+    }
+
+    [Fact]
+    public void CodexReader_ResumesPartialRecordAndReadsWeeklyOnlyAndOlderQuota()
+    {
+        var path = SessionPath(Now.AddDays(-9), "long-running");
+        var old = Rollout(Now.AddDays(-8), "event_msg", TokenCount(10, 20, model: "gpt-5.4"));
+        var newReading = Rollout(Now.AddMinutes(-2), "event_msg", new
+        {
+            type = "token_count",
+            model = "gpt-5.4",
+            rate_limits = new { primary = new { used_percent = -10, window_minutes = 10080, resets_at = long.MaxValue } }
+        });
+        File.WriteAllLines(path, [new string(' ', 70_000), old]);
+        File.AppendAllText(path, newReading[..^5]);
+
+        var reader = new CodexQuotaFetcher(_directory);
+        var beforeAppend = reader.Read(Now);
+        Assert.Equal(90, beforeAppend.Quota?.FiveHour?.RemainingPercent);
+        Assert.Empty(beforeAppend.ModelEvents);
+
+        File.AppendAllText(path, newReading[^5..]);
+        var completed = reader.Read(Now);
+        Assert.Null(completed.Quota?.FiveHour);
+        Assert.Equal(100, completed.Quota?.Weekly?.RemainingPercent);
+        Assert.False(completed.Quota?.Weekly?.HasResetTime);
+        Assert.Equal("gpt-5.4", Assert.Single(completed.ModelEvents).RawModel);
+
+        File.AppendAllText(path, Environment.NewLine);
+        Assert.Single(reader.Read(Now).ModelEvents);
+
+        File.WriteAllText(path, old);
+        var truncated = reader.Read(Now);
+        Assert.Equal(90, truncated.Quota?.FiveHour?.RemainingPercent);
+        Assert.Empty(truncated.ModelEvents);
+    }
+
+    [Fact]
+    public void CodexReader_EmptyOrMissingSessionsReturnsNoData()
+    {
+        var reader = new CodexQuotaFetcher(Path.Combine(_directory, "missing"));
+        Assert.False(reader.IsInstalled);
+        Assert.Null(reader.Read(Now).Quota);
+        Assert.Empty(reader.Read(Now).ModelEvents);
+
+        File.WriteAllText(SessionPath(Now, "empty"), "{}");
+        Assert.Null(new CodexQuotaFetcher(_directory).Read(Now).Quota);
+    }
+
+    [Fact]
+    public void HistoryStore_PersistsLegacyAntigravityCodexAndCombinedSamples()
+    {
+        var store = new HistoryStore(_directory);
+        File.WriteAllText(store.FilePath, """{"t":"2026-11-27T14:00:00Z","g5":89}""" + Environment.NewLine);
+        var agyOnly = BlankSnapshot(Now.AddMinutes(-40)) with { ClaudeWeekly = Bucket(22, "weekly") };
+        var codexOnly = BlankSnapshot(Now.AddMinutes(-30)) with { CodexWeekly = Bucket(0, "weekly") };
+        var both = BlankSnapshot(Now.AddMinutes(-20)) with { RemainingCredits = 0, Codex5h = Bucket(65, "5h") };
+        store.Append(agyOnly, "Claude");
+        store.Append(codexOnly, codexActiveModelsSummary: "gpt-5.4");
+        store.Append(both, "Gemini", "gpt-5.4-mini");
+        store.Append(BlankSnapshot(Now));
+
+        var points = store.LoadRange(TimeSpan.FromHours(2), Now);
+        Assert.Equal(4, points.Count);
+        Assert.Equal(89, points[0].G5);
+        Assert.Null(points[0].Codex5hPercent);
+        Assert.Equal(3, points.Count(p => p.HasAntigravityData));
+        Assert.Equal(2, points.Count(p => p.HasCodexData));
+        Assert.Equal("Claude", points[1].Models);
+        Assert.Equal(22, points[1].Cw);
+        Assert.False(points[2].HasAntigravityData);
+        Assert.Equal(0, points[2].CodexWeeklyPercent);
+        Assert.Equal("gpt-5.4", points[2].CodexActiveModels);
+        Assert.Equal(0, points[3].Cr);
+        Assert.Equal(65, points[3].Codex5hPercent);
+        Assert.Equal("Gemini", points[3].Models);
+        Assert.Equal("gpt-5.4-mini", points[3].CodexActiveModels);
+    }
+
+    [Fact]
+    public void SettingsStore_UsesProviderDefaultsAndValidatesFieldsIndividually()
+    {
+        var store = new SettingsStore(_directory);
+        File.WriteAllText(store.FilePath, """{"PollIntervalMinutes":1,"Language":"Pl"}""");
+        var legacy = store.Load();
+        Assert.Equal(1, legacy.PollIntervalMinutes);
+        Assert.Equal(AppLanguage.Pl, legacy.Language);
+        Assert.True(legacy.PausePollingWhenIdeClosed);
+        Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.AntigravityProviderMode);
+        Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.CodexProviderMode);
+        Assert.Equal(PrimaryQuotaSource.Auto, legacy.PrimaryQuotaSource);
+        Assert.Equal(24, legacy.CodexChartRangeHours);
+
+        File.WriteAllText(store.FilePath, """
+            {"PollIntervalMinutes":0,"ChartRangeHours":7,"CodexChartRangeHours":-1,"Language":"Pl",
+             "AntigravityProviderMode":"unknown","CodexProviderMode":99,"PrimaryQuotaSource":{"bad":true},
+             "PausePollingWhenIdeClosed":false}
+            """);
+        var validated = store.Load();
+        Assert.Equal(5, validated.PollIntervalMinutes);
+        Assert.Equal(24, validated.ChartRangeHours);
+        Assert.Equal(24, validated.CodexChartRangeHours);
+        Assert.Equal(AppLanguage.Pl, validated.Language);
+        Assert.Equal(ProviderDetectionMode.AutoDetect, validated.AntigravityProviderMode);
+        Assert.Equal(ProviderDetectionMode.AutoDetect, validated.CodexProviderMode);
+        Assert.Equal(PrimaryQuotaSource.Auto, validated.PrimaryQuotaSource);
+        Assert.False(validated.PausePollingWhenIdeClosed);
+
+        validated.AntigravityProviderMode = ProviderDetectionMode.Disabled;
+        validated.CodexProviderMode = ProviderDetectionMode.Enabled;
+        validated.PrimaryQuotaSource = PrimaryQuotaSource.OpenAiCodex;
+        validated.CodexChartRangeHours = 168;
+        store.Save(validated);
+        var reloaded = store.Load();
+        Assert.Equal(ProviderDetectionMode.Disabled, reloaded.AntigravityProviderMode);
+        Assert.Equal(ProviderDetectionMode.Enabled, reloaded.CodexProviderMode);
+        Assert.Equal(PrimaryQuotaSource.OpenAiCodex, reloaded.PrimaryQuotaSource);
+        Assert.Equal(168, reloaded.CodexChartRangeHours);
+        Assert.False(reloaded.PausePollingWhenIdeClosed);
+    }
+
+    [Theory]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(true, true, true, false, true)]
+    [InlineData(true, false, false, false, true)]
+    public void PollingPolicy_RespectsProviderModeAndManualRefresh(
+        bool active, bool manual, bool pause, bool running, bool expected)
+    {
+        Assert.Equal(expected, App.ShouldPollAntigravity(active, manual, pause, () => running));
+    }
+
+    [Fact]
+    public void ProviderDetection_OnlyProbesWhenUsingAutoDetect()
+    {
+        static bool UnexpectedProbe() => throw new InvalidOperationException("Unexpected detection call.");
+        Assert.True(App.IsProviderActive(ProviderDetectionMode.Enabled, UnexpectedProbe));
+        Assert.False(App.IsProviderActive(ProviderDetectionMode.Disabled, UnexpectedProbe));
+        Assert.True(App.IsProviderActive(ProviderDetectionMode.AutoDetect, () => true));
+        Assert.False(App.IsProviderActive(ProviderDetectionMode.AutoDetect, () => false));
+    }
+
+    [Fact]
+    public void Tray_UsesCodexAutomaticallyAndHonorsExplicitProviderSelection()
+    {
+        var codexOnly = new ProviderAvailability(false, true);
+        Assert.Equal(PrimaryQuotaSource.OpenAiCodex, codexOnly.GetTrayPreference(PrimaryQuotaSource.AntigravityGemini));
+        var antigravityOnly = new ProviderAvailability(true, false);
+        Assert.Equal(PrimaryQuotaSource.Auto, antigravityOnly.GetTrayPreference(PrimaryQuotaSource.OpenAiCodex));
+
+        var codex = BlankSnapshot(Now) with { Codex5h = Bucket(39, "5h"), CodexWeekly = Bucket(58, "weekly") };
+        var both = codex with { Gemini5h = Bucket(70, "5h"), Claude5h = Bucket(25, "5h") };
+        Assert.Contains("OpenAI Codex Quota · 5h: 39% · Wk: 58%", TrayIconRenderer.BuildTooltipText(codex));
+        Assert.Contains("Gemini Quota · 5h: 70%", TrayIconRenderer.BuildTooltipText(both));
+        Assert.Contains("Claude & GPT Quota · 5h: 25%", TrayIconRenderer.BuildTooltipText(
+            both, source: PrimaryQuotaSource.AntigravityClaude));
+        Assert.Contains("Tyg: 58%", TrayIconRenderer.BuildTooltipText(both, AppLanguage.Pl, PrimaryQuotaSource.OpenAiCodex));
+
+        using var automaticIcon = TrayIconRenderer.RenderIcon(codex, TrayIconStyle.DualBars, PrimaryQuotaSource.Auto);
+        using var codexIcon = TrayIconRenderer.RenderIcon(both, TrayIconStyle.DualBars, PrimaryQuotaSource.OpenAiCodex);
+        using var geminiIcon = TrayIconRenderer.RenderIcon(both, TrayIconStyle.DualBars, PrimaryQuotaSource.AntigravityGemini);
+        using var automaticBitmap = automaticIcon.ToBitmap();
+        using var codexBitmap = codexIcon.ToBitmap();
+        using var geminiBitmap = geminiIcon.ToBitmap();
+        static IEnumerable<int> Pixels(System.Drawing.Bitmap bitmap)
+        {
+            for (var y = 0; y < bitmap.Height; y++)
+            {
+                for (var x = 0; x < bitmap.Width; x++)
+                {
+                    yield return bitmap.GetPixel(x, y).ToArgb();
+                }
+            }
+        }
+
+        var automaticPixels = Pixels(automaticBitmap).ToArray();
+        Assert.Equal(automaticPixels, Pixels(codexBitmap));
+        Assert.False(automaticPixels.SequenceEqual(Pixels(geminiBitmap)));
+    }
+
+    [Fact]
+    public void Popup_CollapsesInactiveSectionsAndKeepsChartRangesIndependent()
+    {
+        ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var settings = new AppSettings();
+                var window = new PopupWindow(settings);
+                try
+                {
+                    var agySection = (StackPanel)window.FindName("AntigravitySection");
+                    var codexSection = (StackPanel)window.FindName("CodexSection");
+                    var agyHeader = (ToggleButton)window.FindName("AntigravityHeader");
+                    var codexHeader = (ToggleButton)window.FindName("CodexHeader");
+                    var codexContent = (StackPanel)window.FindName("CodexContent");
+                    var codexBadge = (FrameworkElement)window.FindName("CodexTrayBadge");
+                    var snapshot = BlankSnapshot(Now) with { Codex5h = Bucket(44, "5h") };
+
+                    window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(false, true));
+                    Assert.Equal(Visibility.Collapsed, agySection.Visibility);
+                    Assert.Equal(Visibility.Visible, codexSection.Visibility);
+                    Assert.Equal(Visibility.Collapsed, codexHeader.Visibility);
+                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
+
+                    window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(true, true));
+                    Assert.Equal(Visibility.Visible, agyHeader.Visibility);
+                    Assert.Equal(Visibility.Visible, codexHeader.Visibility);
+                    codexHeader.IsChecked = false;
+                    window.UpdateLayout();
+                    Assert.Equal(Visibility.Collapsed, codexContent.Visibility);
+
+                    var codexRange = (ComboBox)window.FindName("CodexRangeCombo");
+                    codexRange.SelectedIndex = 2;
+                    Assert.Equal(24, settings.ChartRangeHours);
+                    Assert.Equal(168, settings.CodexChartRangeHours);
+
+                    window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(true, false));
+                    Assert.Equal(Visibility.Visible, agySection.Visibility);
+                    Assert.Equal(Visibility.Collapsed, codexSection.Visibility);
+                    Assert.Equal(Visibility.Collapsed, agyHeader.Visibility);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)));
+        failure?.Throw();
+    }
+
+    private string SessionPath(DateTimeOffset date, string name)
+    {
+        var folder = Path.Combine(_directory, "sessions", date.ToString("yyyy", CultureInfo.InvariantCulture),
+            date.ToString("MM", CultureInfo.InvariantCulture), date.ToString("dd", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, $"rollout-{name}.jsonl");
+    }
+
+    private static string Rollout(DateTimeOffset timestamp, string type, object payload) =>
+        JsonSerializer.Serialize(new { timestamp, type, payload });
+
+    private static object TokenCount(double? primary, double? secondary, long? total = null,
+        string? model = null, string? limitId = "codex") => new
+    {
+        type = "token_count",
+        model,
+        info = total is null ? null : new
+        {
+            total_token_usage = new { total_tokens = total },
+            last_token_usage = new { input_tokens = 100, cached_input_tokens = 10, output_tokens = 30 }
+        },
+        rate_limits = new
+        {
+            limit_id = limitId,
+            primary = primary is null ? null : new { used_percent = primary, resets_at = Now.AddHours(2).ToUnixTimeSeconds() },
+            secondary = secondary is null ? null : new { used_percent = secondary, resets_at = Now.AddDays(5).ToUnixTimeSeconds() }
+        }
+    };
+
+    private static QuotaSnapshot BlankSnapshot(DateTimeOffset time) =>
+        new(time, null, null, null, null, null, null, null);
+
+    private static QuotaBucket Bucket(int remaining, string window) =>
+        new("Subscription", "subscription", window, remaining / 100.0, remaining,
+            QuotaSnapshot.StatusFromPercent(remaining), Now.AddHours(1));
+}

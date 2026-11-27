@@ -6,7 +6,6 @@
 
 ## Do zrobienia (gotowe opisy, większe zadania)
 
-- **B-01** Higiena pollingu, równorzędny odczyt limitów Multi-Provider (`Antigravity` & `OpenAI Codex`) i dwusekcyjny widok główny z osobnymi wykresami — [specyfikacja](backlog/B-01-multi-provider-quota-sections-and-polling.md)
 - **B-02** Silnik telemetrii sesji na żywo, Kalibrator Puli Startowej (`%` 5h/Tyg.), kalkulator strat i Cost Coach (`Antigravity` & `OpenAI Codex`) — [specyfikacja](backlog/B-02-session-telemetry-engine-and-calibrator.md)
 - **B-03** Druga animowana ikona Monitora Sesji w System Tray („Ogień i Lód”, 3 style) i współdzielone pozycjonowanie okien popup — [specyfikacja](backlog/B-03-animated-session-tray-icon.md)
 - **B-04** Okno analityki sesji `SessionPopupWindow` z wykresem kołowym strat (Donut), wykresem tur, Smart Accordion i rachunkami zapytań — [specyfikacja](backlog/B-04-session-popup-charts-and-receipts.md)

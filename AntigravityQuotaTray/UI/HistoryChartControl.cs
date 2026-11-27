@@ -47,6 +47,11 @@ public sealed class HistoryChartControl : FrameworkElement
 
     private readonly record struct SegmentStyle(bool IsDrop, Color PrimaryColor, Color? SecondaryColor);
 
+    public bool IsCodexChart { get; set; }
+
+    private int? FiveHour(HistoryPoint point) => IsCodexChart ? point.Codex5hPercent : point.G5;
+    private int? Weekly(HistoryPoint point) => IsCodexChart ? point.CodexWeeklyPercent : point.Gw;
+
     public bool ShowModelBreakdownOnChart { get; private set; }
     public event Action<bool>? ModelBreakdownToggled;
 
@@ -115,7 +120,7 @@ public sealed class HistoryChartControl : FrameworkElement
         const double padLeft = 30;
         const double padTop = 10;
         const double padRight = 10;
-        const double padBottom = 20;
+        var padBottom = _modelEvents.Count > 0 ? 29 : 20;
 
         var plot = new Rect(
             padLeft,
@@ -162,6 +167,14 @@ public sealed class HistoryChartControl : FrameworkElement
             dc.DrawText(formatted, new Point(textX, plot.Bottom + 3));
         }
 
+        double MapTimeX(DateTimeOffset t)
+        {
+            var rel = (t.ToUniversalTime() - startUtc).TotalSeconds / spanSeconds;
+            return plot.Left + (Math.Clamp(rel, 0.0, 1.0) * plot.Width);
+        }
+
+        DrawActivityStrip(dc, startUtc, endUtc, MapTimeX, plot, pixelsPerDip);
+
         var strings = AppStrings.For(_language);
         var visible = Downsample(_points, 220);
         if (visible.Count == 0)
@@ -171,12 +184,6 @@ public sealed class HistoryChartControl : FrameworkElement
                 plot.Left + Math.Max(0, (plot.Width - emptyText.Width) / 2.0),
                 plot.Top + Math.Max(0, (plot.Height - emptyText.Height) / 2.0)));
             return;
-        }
-
-        double MapTimeX(DateTimeOffset t)
-        {
-            var rel = (t.ToUniversalTime() - startUtc).TotalSeconds / spanSeconds;
-            return plot.Left + (Math.Clamp(rel, 0.0, 1.0) * plot.Width);
         }
 
         IReadOnlyList<DropAnnotation>? dropSpans = null;
@@ -189,10 +196,10 @@ public sealed class HistoryChartControl : FrameworkElement
                 DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, VariantAClaudePen, null, Claude5hColor);
             }
 
-            DrawSeries(dc, visible, p => p.Gw, MapTimeX, plot, VariantAWeeklyPen, null, GeminiWeeklyColor);
+            DrawSeries(dc, visible, Weekly, MapTimeX, plot, VariantAWeeklyPen, null, GeminiWeeklyColor);
 
-            dropSpans = ModelActivityTracker.DetectDropSpans(_points, p => p.G5, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
-            DrawModelColoredGeminiSeries(dc, visible, dropSpans, MapTimeX, plot);
+            dropSpans = ModelActivityTracker.DetectDropSpans(_points, FiveHour, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
+            DrawModelColoredFiveHourSeries(dc, visible, dropSpans, MapTimeX, plot);
         }
         else
         {
@@ -202,8 +209,8 @@ public sealed class HistoryChartControl : FrameworkElement
                 DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, Claude5hPen, null, Claude5hColor);
             }
 
-            DrawSeries(dc, visible, p => p.Gw, MapTimeX, plot, GeminiWeeklyPen, null, GeminiWeeklyColor);
-            DrawSeries(dc, visible, p => p.G5, MapTimeX, plot, Gemini5hPen, Gemini5hAreaBrush, Gemini5hColor);
+            DrawSeries(dc, visible, Weekly, MapTimeX, plot, GeminiWeeklyPen, null, GeminiWeeklyColor);
+            DrawSeries(dc, visible, FiveHour, MapTimeX, plot, Gemini5hPen, Gemini5hAreaBrush, Gemini5hColor);
         }
 
         if (visible.Count == 1)
@@ -214,12 +221,56 @@ public sealed class HistoryChartControl : FrameworkElement
 
         if (_hoverPos is { } hp && plot.Contains(hp))
         {
-            dropSpans ??= ModelActivityTracker.DetectDropSpans(_points, p => p.G5, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
+            dropSpans ??= ModelActivityTracker.DetectDropSpans(_points, FiveHour, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
             DrawHoverOverlay(dc, visible, dropSpans, hp, MapTimeX, plot, pixelsPerDip);
         }
     }
 
-    private void DrawModelColoredGeminiSeries(
+    private void DrawActivityStrip(
+        DrawingContext dc, DateTimeOffset startUtc, DateTimeOffset endUtc,
+        Func<DateTimeOffset, double> mapX, Rect plot, double pixelsPerDip)
+    {
+        if (_modelEvents.Count == 0)
+        {
+            return;
+        }
+
+        var strip = new Rect(plot.Left, plot.Bottom + 18, plot.Width, 6);
+        dc.DrawRectangle(GridPen.Brush, null, strip);
+        ActivityBucket? hovered = null;
+        foreach (var bucket in ModelActivityTracker.BuildActivityBuckets(_modelEvents, startUtc, endUtc))
+        {
+            var left = mapX(bucket.StartUtc);
+            var right = mapX(bucket.EndUtc);
+            var top = strip.Top;
+            foreach (var model in bucket.Models)
+            {
+                var height = strip.Height * model.Share;
+                dc.DrawRectangle(CreateFrozenBrush(ToColor(ModelNameFormatter.GetFamilyRgb(model.FamilyKey))),
+                    null, new Rect(left, top, right - left, height));
+                top += height;
+            }
+
+            if (_hoverPos is { } hover && strip.Contains(hover) && hover.X >= left && hover.X <= right)
+            {
+                hovered = bucket;
+            }
+        }
+
+        if (hovered is not null)
+        {
+            var label = ModelActivityTracker.FormatCompactSummary(hovered.Models) ?? AppStrings.For(_language).ModelActivity;
+            var text = CreateText(label, 9.5, TooltipTextBrush, pixelsPerDip);
+            text.MaxTextWidth = plot.Width - 12;
+            text.MaxLineCount = 1;
+            text.Trimming = TextTrimming.CharacterEllipsis;
+            var box = new Rect(plot.Left, strip.Top - text.Height - 7, text.Width + 12, text.Height + 5);
+            dc.DrawRoundedRectangle(TooltipBgBrush, TooltipBorderPen, box, 4, 4);
+            dc.DrawText(text, new Point(box.Left + 6, box.Top + 2));
+        }
+    }
+
+    private void DrawModelColoredFiveHourSeries(
         DrawingContext dc,
         IReadOnlyList<HistoryPoint> visible,
         IReadOnlyList<DropAnnotation> dropSpans,
@@ -229,9 +280,9 @@ public sealed class HistoryChartControl : FrameworkElement
         var g5Points = new List<(DateTimeOffset T, int Val, Point Coord)>(visible.Count);
         foreach (var p in visible)
         {
-            if (p.G5.HasValue)
+            if (FiveHour(p) is { } value)
             {
-                g5Points.Add((p.T, p.G5.Value, new Point(mapX(p.T), MapY(p.G5.Value, plot))));
+                g5Points.Add((p.T, value, new Point(mapX(p.T), MapY(value, plot))));
             }
         }
 
@@ -548,14 +599,16 @@ public sealed class HistoryChartControl : FrameworkElement
             g5DotColor = ToColor(ModelNameFormatter.GetFamilyRgb(activeSpan.Models[0].FamilyKey));
         }
 
-        if (nearest.G5.HasValue)
+        var fiveHour = FiveHour(nearest);
+        var weekly = Weekly(nearest);
+        if (fiveHour is { } fiveHourValue)
         {
-            dc.DrawEllipse(CreateFrozenBrush(g5DotColor), null, new Point(nearestX, MapY(nearest.G5.Value, plot)), 3.8, 3.8);
+            dc.DrawEllipse(CreateFrozenBrush(g5DotColor), null, new Point(nearestX, MapY(fiveHourValue, plot)), 3.8, 3.8);
         }
 
-        if (nearest.Gw.HasValue)
+        if (weekly is { } weeklyValue)
         {
-            dc.DrawEllipse(CreateFrozenBrush(GeminiWeeklyColor), null, new Point(nearestX, MapY(nearest.Gw.Value, plot)), 3.5, 3.5);
+            dc.DrawEllipse(CreateFrozenBrush(GeminiWeeklyColor), null, new Point(nearestX, MapY(weeklyValue, plot)), 3.5, 3.5);
         }
 
         if (_showClaude && nearest.C5.HasValue)
@@ -569,7 +622,7 @@ public sealed class HistoryChartControl : FrameworkElement
             : localTime.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
 
         var headerParts = new List<string> { timeLabel };
-        if (nearest.G5.HasValue)
+        if (fiveHour.HasValue)
         {
             string deltaStr;
             if (activeSpan is not null)
@@ -578,17 +631,17 @@ public sealed class HistoryChartControl : FrameworkElement
             }
             else
             {
-                var prevG5 = FindPreviousValue(points, nearestIdx, p => p.G5);
-                deltaStr = FormatDelta(nearest.G5.Value, prevG5);
+                var prevG5 = FindPreviousValue(points, nearestIdx, FiveHour);
+                deltaStr = FormatDelta(fiveHour.Value, prevG5);
             }
 
-            headerParts.Add($"5h: {nearest.G5}%{deltaStr}");
+            headerParts.Add($"5h: {fiveHour}%{deltaStr}");
         }
 
-        if (nearest.Gw.HasValue)
+        if (weekly.HasValue)
         {
             var wkLabel = _language == AppLanguage.Pl ? "Tyg" : "Wk";
-            headerParts.Add($"{wkLabel}: {nearest.Gw}%");
+            headerParts.Add($"{wkLabel}: {weekly}%");
         }
 
         if (_showClaude && nearest.C5.HasValue)
@@ -638,9 +691,9 @@ public sealed class HistoryChartControl : FrameworkElement
                 modelRows.Add((dotColor, CreateText(textStr, 9.5, TooltipTextBrush, pixelsPerDip)));
             }
         }
-        else if (activeSpan is not null && !string.IsNullOrWhiteSpace(nearest.Models))
+        else if ((IsCodexChart ? nearest.CodexActiveModels : nearest.Models) is { Length: > 0 } summary)
         {
-            fallbackText = CreateText(nearest.Models, 9.5, TooltipTextBrush, pixelsPerDip);
+            fallbackText = CreateText(summary, 9.5, TooltipTextBrush, pixelsPerDip);
         }
 
         const double padX = 7;

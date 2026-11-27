@@ -1,6 +1,6 @@
 # B-01 — Higiena pollingu, równorzędny odczyt limitów Multi-Provider (Antigravity & Codex) i dwusekcyjny widok główny
 
-- **Status:** `Do zrobienia`
+- **Status:** `Zrobione` (`2026-11-27`)
 - **Obszar:** `Models/`, `Services/`, `Tray/`, `UI/PopupWindow.*`, `UI/HistoryChartControl.cs`, `AntigravityQuotaTray.Tests/`
 - **Data utworzenia:** `2026-11-27`
 
@@ -61,8 +61,8 @@ Uporządkowanie higieny odpytywania CLI według wniosków z audytu oraz rozbudow
 
 ## 4. Kryteria akceptacji i weryfikacja
 
-- [ ] Domyślny interwał wynosi `5 min`, cooldown hovera `90 s`, `AgyQuotaFetcher` współdzieli `CancellationTokenSource`, a automatyczny polling pomija wywołanie przy zamkniętym procesie Antigravity (gdy opcja jest włączona).
-- [ ] W trybie dwóch dostawców `PopupWindow` wyświetla najpierw kompletną sekcję **Antigravity** (paski + kredyty + wykres Antigravity), a pod nią wyraźnie oddzieloną kompletną sekcję **OpenAI Codex** (paski + osobny wykres Codex).
-- [ ] W trybie *tylko Antigravity* lub *tylko Codex* wyświetla się wyłącznie jedna właściwa sekcja (bez fałszywego błędu o braku `agy.exe` w trybie *Codex-only*).
-- [ ] `HistoryStore` poprawnie zapisuje i odczytuje historię dla obu dostawców bez psucia dotychczasowego pliku `history.jsonl`.
-- [ ] Testy jednostkowe w `AntigravityQuotaTray.Tests` dla `CodexQuotaFetcher`, `HistoryStore` (Antigravity-only / Codex-only / Both) i walidacji ustawień przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a aplikacja buduje się i publikuje do `publish\`.
+- [x] Domyślny interwał wynosi `5 min`, cooldown hovera `90 s`, `AgyQuotaFetcher` współdzieli `CancellationTokenSource`, a automatyczny polling pomija wywołanie przy zamkniętym procesie Antigravity (gdy opcja jest włączona).
+- [x] W trybie dwóch dostawców `PopupWindow` wyświetla najpierw kompletną sekcję **Antigravity** (paski + kredyty + wykres Antigravity), a pod nią wyraźnie oddzieloną kompletną sekcję **OpenAI Codex** (paski + osobny wykres Codex).
+- [x] W trybie *tylko Antigravity* lub *tylko Codex* wyświetla się wyłącznie jedna właściwa sekcja (bez fałszywego błędu o braku `agy.exe` w trybie *Codex-only*).
+- [x] `HistoryStore` poprawnie zapisuje i odczytuje historię dla obu dostawców bez psucia dotychczasowego pliku `history.jsonl`.
+- [x] Testy jednostkowe w `AntigravityQuotaTray.Tests` dla `CodexQuotaFetcher`, `HistoryStore` (Antigravity-only / Codex-only / Both) i walidacji ustawień przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a aplikacja buduje się i publikuje do `publish\`.

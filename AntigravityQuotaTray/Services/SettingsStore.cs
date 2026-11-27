@@ -12,7 +12,13 @@ public sealed class SettingsStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters =
+        {
+            new SettingsEnumConverter<ProviderDetectionMode>(),
+            new SettingsEnumConverter<PrimaryQuotaSource>(),
+            new SettingsEnumConverter<TrayIconStyle>(),
+            new SettingsEnumConverter<AppLanguage>()
+        }
     };
 
     public string DirectoryPath { get; }
@@ -39,14 +45,19 @@ public sealed class SettingsStore
             {
                 var json = File.ReadAllText(FilePath, Encoding.UTF8);
                 var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-                if (settings.PollIntervalMinutes < 1)
+                if (settings.PollIntervalMinutes is < 1 or > (int.MaxValue / 60000))
                 {
-                    settings.PollIntervalMinutes = 1;
+                    settings.PollIntervalMinutes = AppSettings.DefaultPollIntervalMinutes;
                 }
 
                 if (settings.ChartRangeHours is not (6 or 24 or 168))
                 {
                     settings.ChartRangeHours = 24;
+                }
+
+                if (settings.CodexChartRangeHours is not (6 or 24 or 168))
+                {
+                    settings.CodexChartRangeHours = 24;
                 }
 
                 return settings;
@@ -68,5 +79,30 @@ public sealed class SettingsStore
             File.WriteAllText(tmpPath, json, Encoding.UTF8);
             File.Move(tmpPath, FilePath, overwrite: true);
         }
+    }
+
+    private sealed class SettingsEnumConverter<T> : JsonConverter<T> where T : struct, Enum
+    {
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            T value;
+            if (reader.TokenType == JsonTokenType.String &&
+                Enum.TryParse(reader.GetString(), ignoreCase: true, out value) && Enum.IsDefined(value))
+            {
+                return value;
+            }
+
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var integer))
+            {
+                value = (T)Enum.ToObject(typeof(T), integer);
+                return Enum.IsDefined(value) ? value : default;
+            }
+
+            reader.Skip();
+            return default;
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
     }
 }

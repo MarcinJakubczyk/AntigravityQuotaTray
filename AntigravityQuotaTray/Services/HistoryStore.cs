@@ -24,13 +24,11 @@ public sealed class HistoryStore
         FilePath = Path.Combine(DirectoryPath, "history.jsonl");
     }
 
-    public void Append(QuotaSnapshot snapshot, string? activeModelsSummary = null)
+    public void Append(
+        QuotaSnapshot snapshot,
+        string? activeModelsSummary = null,
+        string? codexActiveModelsSummary = null)
     {
-        if (snapshot.Gemini5h is null && snapshot.GeminiWeekly is null)
-        {
-            return;
-        }
-
         var point = new HistoryPoint(
             snapshot.TimestampUtc,
             snapshot.Gemini5h?.RemainingPercent,
@@ -38,7 +36,15 @@ public sealed class HistoryStore
             snapshot.Claude5h?.RemainingPercent,
             snapshot.ClaudeWeekly?.RemainingPercent,
             snapshot.RemainingCredits,
-            string.IsNullOrWhiteSpace(activeModelsSummary) ? null : activeModelsSummary);
+            string.IsNullOrWhiteSpace(activeModelsSummary) ? null : activeModelsSummary,
+            snapshot.Codex5h?.RemainingPercent,
+            snapshot.CodexWeekly?.RemainingPercent,
+            string.IsNullOrWhiteSpace(codexActiveModelsSummary) ? null : codexActiveModelsSummary);
+
+        if (!point.HasAntigravityData && !point.HasCodexData)
+        {
+            return;
+        }
 
         var line = JsonSerializer.Serialize(point, JsonOptions);
 

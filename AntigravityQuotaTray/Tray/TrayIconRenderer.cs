@@ -11,8 +11,12 @@ public static class TrayIconRenderer
 {
     private const int IconSize = 32;
 
-    public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style)
+    public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style) =>
+        RenderIcon(snapshot, style, PrimaryQuotaSource.AntigravityGemini);
+
+    public static Icon RenderIcon(QuotaSnapshot? snapshot, TrayIconStyle style, PrimaryQuotaSource source)
     {
+        var (fiveHour, weekly) = snapshot?.GetBuckets(source) ?? default;
         using var bitmap = new Bitmap(IconSize, IconSize, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -25,14 +29,14 @@ public static class TrayIconRenderer
         switch (style)
         {
             case TrayIconStyle.DualBars:
-                DrawDualBars(g, snapshot?.Gemini5h, snapshot?.GeminiWeekly);
+                DrawDualBars(g, fiveHour, weekly);
                 break;
             case TrayIconStyle.RingGauge:
-                DrawRingGauge(g, snapshot?.Gemini5h, snapshot?.GeminiWeekly);
+                DrawRingGauge(g, fiveHour, weekly);
                 break;
             case TrayIconStyle.NumberWithWeeklyBar:
             default:
-                DrawNumberWithWeeklyBar(g, snapshot?.Gemini5h, snapshot?.GeminiWeekly);
+                DrawNumberWithWeeklyBar(g, fiveHour, weekly);
                 break;
         }
 
@@ -48,25 +52,34 @@ public static class TrayIconRenderer
         }
     }
 
-    public static string BuildTooltipText(QuotaSnapshot? snapshot, AppLanguage language = AppLanguage.En)
+    public static string BuildTooltipText(
+        QuotaSnapshot? snapshot, AppLanguage language = AppLanguage.En, PrimaryQuotaSource source = PrimaryQuotaSource.Auto)
     {
+        var (fiveHour, weekly) = snapshot?.GetBuckets(source) ?? default;
         var strings = AppStrings.For(language);
         string raw;
         if (snapshot is null)
         {
             raw = strings.TooltipLoading;
         }
-        else if (snapshot.Gemini5h is null && snapshot.GeminiWeekly is null)
+        else if (fiveHour is null && weekly is null)
         {
-            raw = string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
-                ? strings.TooltipNoData
-                : strings.TooltipReadError;
+            raw = snapshot.ResolvePrimarySource(source) != PrimaryQuotaSource.OpenAiCodex &&
+                  !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                ? strings.TooltipReadError
+                : strings.TooltipNoData;
         }
         else
         {
-            var p5 = snapshot.Gemini5h is not null ? $"{snapshot.Gemini5h.RemainingPercent}%" : "--";
-            var pw = snapshot.GeminiWeekly is not null ? $"{snapshot.GeminiWeekly.RemainingPercent}%" : "--";
-            raw = string.Format(CultureInfo.InvariantCulture, strings.TooltipSummaryFormat, p5, pw);
+            var p5 = fiveHour is not null ? $"{fiveHour.RemainingPercent}%" : "--";
+            var pw = weekly is not null ? $"{weekly.RemainingPercent}%" : "--";
+            var name = snapshot.ResolvePrimarySource(source) switch
+            {
+                PrimaryQuotaSource.AntigravityClaude => "Claude & GPT",
+                PrimaryQuotaSource.OpenAiCodex => "OpenAI Codex",
+                _ => "Gemini"
+            };
+            raw = string.Format(CultureInfo.InvariantCulture, strings.TooltipSummaryFormat, name, p5, pw);
         }
 
         return raw.Length <= 63 ? raw : raw[..63];

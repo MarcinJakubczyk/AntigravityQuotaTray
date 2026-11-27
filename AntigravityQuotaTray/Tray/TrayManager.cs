@@ -100,17 +100,18 @@ public sealed class TrayManager : IDisposable
         _popup.PinChanged += OnPopupPinChanged;
     }
 
-    public void UpdateDisplay(QuotaSnapshot? snapshot, AppSettings settings)
+    public void UpdateDisplay(QuotaSnapshot? snapshot, AppSettings settings, ProviderAvailability providers)
     {
         _settings = settings;
+        var source = providers.GetTrayPreference(settings.PrimaryQuotaSource);
         _autostartMenuItem.Checked = settings.AutostartEnabled;
         ApplyLanguage(settings.Language);
 
-        var newIcon = TrayIconRenderer.RenderGeminiIcon(snapshot, settings.TrayIconStyle);
+        var newIcon = TrayIconRenderer.RenderIcon(snapshot, settings.TrayIconStyle, source);
         var oldIcon = _currentIcon;
         _currentIcon = newIcon;
         _notifyIcon.Icon = newIcon;
-        _notifyIcon.Text = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language);
+        _notifyIcon.Text = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language, source);
         oldIcon?.Dispose();
     }
 

@@ -48,6 +48,27 @@ public sealed class AgyQuotaFetcher
         return null;
     }
 
+    public static bool IsInstalled() =>
+        Directory.Exists(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity")) ||
+        ResolveAgyPath() is not null;
+
+    public static bool IsIdeRunning()
+    {
+        var processes = Process.GetProcessesByName("Antigravity");
+        try
+        {
+            return processes.Length > 0;
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
+    }
+
     public static bool? ReadUseAiCreditsSetting()
     {
         try
@@ -94,8 +115,10 @@ public sealed class AgyQuotaFetcher
 
         try
         {
-            var usageTask = RunAgyCommandAsync(agyPath, "/usage", cancellationToken);
-            var creditsTask = RunAgyCommandAsync(agyPath, "/credits", cancellationToken);
+            using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            pollCts.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
+            var usageTask = RunAgyCommandAsync(agyPath, "/usage", pollCts.Token);
+            var creditsTask = RunAgyCommandAsync(agyPath, "/credits", pollCts.Token);
 
             await Task.WhenAll(usageTask, creditsTask).ConfigureAwait(false);
 
@@ -119,12 +142,12 @@ public sealed class AgyQuotaFetcher
             var creditsStdout = creditsRes.ExitCode == 0 ? creditsRes.Stdout : null;
             return ParseResponses(usageRes.Stdout, creditsStdout, useAiCredits, nowUtc, language);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger?.Warn($"agy.exe timed out after {_timeoutSeconds}s.", ex);
             return QuotaSnapshot.Failure(nowUtc, strings.ErrAgyTimeout, useAiCredits);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.Error("agy.exe execution failed.", ex);
             return QuotaSnapshot.Failure(

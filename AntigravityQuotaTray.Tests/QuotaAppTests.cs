@@ -5,6 +5,7 @@ using AntigravityQuotaTray.Tray;
 
 namespace AntigravityQuotaTray.Tests;
 
+[Collection("Tray and WPF integration")]
 public sealed class QuotaAppTests : IDisposable
 {
     private readonly string _tempDir;
@@ -165,7 +166,7 @@ public sealed class QuotaAppTests : IDisposable
         var store = new SettingsStore(_tempDir);
         var defaults = store.Load();
 
-        Assert.Equal(1, defaults.PollIntervalMinutes);
+        Assert.Equal(5, defaults.PollIntervalMinutes);
         Assert.Equal(TrayIconStyle.NumberWithWeeklyBar, defaults.TrayIconStyle);
         Assert.True(defaults.OpenOnHover);
         Assert.True(defaults.AutostartEnabled);
@@ -253,8 +254,8 @@ public sealed class QuotaAppTests : IDisposable
 
         Assert.Equal("Gemini Quota · 5h: 80% · Wk: 60%", TrayIconRenderer.BuildTooltipText(snap, AppLanguage.En));
         Assert.Equal("Gemini Quota · 5h: 80% · Tyg: 60%", TrayIconRenderer.BuildTooltipText(snap, AppLanguage.Pl));
-        Assert.Equal("Antigravity Gemini: loading...", TrayIconRenderer.BuildTooltipText(null, AppLanguage.En));
-        Assert.Equal("Antigravity Gemini: ładowanie...", TrayIconRenderer.BuildTooltipText(null, AppLanguage.Pl));
+        Assert.Equal("Quota: loading...", TrayIconRenderer.BuildTooltipText(null, AppLanguage.En));
+        Assert.Equal("Limity: ładowanie...", TrayIconRenderer.BuildTooltipText(null, AppLanguage.Pl));
 
         var dueBucket = new QuotaBucket("Gemini Models", "5h", "5h", 0.5, 50, QuotaStatus.Ok, now.AddSeconds(-5));
         Assert.Equal("now", dueBucket.FormatResetIn(now, AppLanguage.En));
@@ -579,8 +580,8 @@ public sealed class QuotaAppTests : IDisposable
 
         Assert.True(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, DateTimeOffset.MinValue, now));
         Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-5), now));
-        Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-14.9), now));
-        Assert.True(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-15.0), now));
+        Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-89.9), now));
+        Assert.True(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-90.0), now));
         Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: true, now.AddMinutes(-5), now));
     }
 

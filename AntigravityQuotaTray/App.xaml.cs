@@ -20,14 +20,21 @@ public partial class App : Application
     private ModelActivityTracker? _modelActivityTracker;
     private AutostartManager? _autostartManager;
     private AgyQuotaFetcher? _fetcher;
+    private readonly CodexQuotaFetcher _codexFetcher = new();
+    private ProviderAvailability _providers;
+    private QuotaSnapshot? _latestAntigravity;
+    private CodexQuotaResult? _latestCodex;
+    private IReadOnlyList<ModelUsageEvent> _antigravityEvents = [];
+    private bool _providerRefreshPending;
+    private bool _manualRefreshPending;
+    private bool _shuttingDown;
     private PopupWindow? _popup;
     private TrayManager? _trayManager;
     private DispatcherTimer? _pollTimer;
 
-    internal static readonly TimeSpan AutoRefreshCooldown = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan AutoRefreshCooldown = TimeSpan.FromSeconds(90);
 
     private AppSettings _settings = new();
-    private QuotaSnapshot? _latestSnapshot;
     private bool _isFetching;
     private DateTimeOffset _lastRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastPruneUtc = DateTimeOffset.MinValue;
@@ -82,9 +89,8 @@ public partial class App : Application
 
             WireEvents();
 
-            var initialHistory = _historyStore.LoadRange(TimeSpan.FromHours(_settings.ChartRangeHours));
-            var initialModelEvents = _modelActivityTracker.LoadEvents(TimeSpan.FromHours(_settings.ChartRangeHours));
-            _popup.UpdateView(null, initialHistory, _settings, initialModelEvents);
+            _providers = DetectProviders();
+            UpdateDisplay();
 
             _pollTimer = new DispatcherTimer
             {
@@ -93,7 +99,7 @@ public partial class App : Application
             _pollTimer.Tick += async (_, _) => await RefreshQuotaAsync();
             _pollTimer.Start();
 
-            _logger.Info($"Startup complete. Tray icon initialized (history points: {initialHistory.Count}). Triggering initial quota fetch.");
+            _logger.Info($"Startup complete. Tray icon initialized. Triggering initial quota fetch.");
             _ = RefreshQuotaAsync();
         }
         catch (Exception ex)
@@ -130,13 +136,12 @@ public partial class App : Application
             return;
         }
 
-        _popup.RefreshRequested += async () => await RefreshQuotaAsync();
+        _popup.RefreshRequested += async () => await RefreshQuotaAsync(manual: true);
         _popup.SettingsChanged += OnSettingsChanged;
-        _popup.ChartRangeChanged += OnChartRangeChanged;
         _popup.OpenDataFolderRequested += OpenDataFolder;
         _popup.ExitRequested += ShutdownApp;
 
-        _trayManager.RefreshRequested += async () => await RefreshQuotaAsync();
+        _trayManager.RefreshRequested += async () => await RefreshQuotaAsync(manual: true);
         _trayManager.PopupOpening += OnPopupOpening;
         _trayManager.AutostartToggledFromMenu += OnAutostartToggledFromMenu;
         _trayManager.OpenDataFolderRequested += OpenDataFolder;
@@ -154,81 +159,163 @@ public partial class App : Application
         }
     }
 
-    private async Task RefreshQuotaAsync()
+    private ProviderAvailability DetectProviders() => new(
+        IsProviderActive(_settings.AntigravityProviderMode, AgyQuotaFetcher.IsInstalled),
+        IsProviderActive(_settings.CodexProviderMode, () => _codexFetcher.IsInstalled));
+
+    internal static bool IsProviderActive(ProviderDetectionMode mode, Func<bool> detect) =>
+        mode == ProviderDetectionMode.Enabled || (mode == ProviderDetectionMode.AutoDetect && detect());
+
+    internal static bool ShouldPollAntigravity(
+        bool active, bool manual, bool pauseWhenIdeClosed, Func<bool> isIdeRunning) =>
+        active && (manual || !pauseWhenIdeClosed || isIdeRunning());
+
+    private async Task RefreshQuotaAsync(bool manual = false)
     {
-        if (_isFetching || _fetcher is null || _historyStore is null || _popup is null || _trayManager is null)
+        if (_shuttingDown || _fetcher is null || _historyStore is null || _popup is null)
         {
             return;
         }
 
-        _isFetching = true;
-        _popup.SetLoading(true);
+        if (_isFetching)
+        {
+            _manualRefreshPending |= manual;
+            return;
+        }
 
+        _isFetching = true;
+        _lastRefreshUtc = DateTimeOffset.UtcNow;
         try
         {
-            var fresh = await _fetcher.FetchAsync(_settings.Language);
-            var pollWindow = TimeSpan.FromMinutes(Math.Max(2, _settings.PollIntervalMinutes + 1));
-            var chartWindow = TimeSpan.FromHours(_settings.ChartRangeHours);
-            var fetchWindow = chartWindow > pollWindow ? chartWindow : pollWindow;
-            var modelEvents = _modelActivityTracker is not null
-                ? await Task.Run(() => _modelActivityTracker.LoadEvents(fetchWindow))
-                : [];
+            var providers = DetectProviders();
+            _providers = providers;
+            var pollAntigravity = ShouldPollAntigravity(
+                providers.Antigravity, manual, _settings.PausePollingWhenIdeClosed, AgyQuotaFetcher.IsIdeRunning);
+            _popup.SetLoading(pollAntigravity || providers.Codex);
+            var language = _settings.Language;
+            var antigravityTask = pollAntigravity ? _fetcher.FetchAsync(language) : null;
+            var modelTask = providers.Antigravity && _modelActivityTracker is { } tracker
+                ? Task.Run(() => tracker.LoadEvents(TimeSpan.FromDays(7)))
+                : Task.FromResult<IReadOnlyList<ModelUsageEvent>>([]);
+            var codexTask = providers.Codex ? Task.Run(ReadCodex) : Task.FromResult<CodexQuotaResult?>(null);
+            await Task.WhenAll((Task?)antigravityTask ?? Task.CompletedTask, modelTask, codexTask);
 
-            if (string.IsNullOrWhiteSpace(fresh.ErrorMessage))
+            if (_shuttingDown)
             {
-                _latestSnapshot = fresh;
-                _lastRefreshUtc = DateTimeOffset.UtcNow;
-                var windowStart = fresh.TimestampUtc - pollWindow;
-                var activeShares = ModelActivityTracker.SummarizeWindow(modelEvents, windowStart, fresh.TimestampUtc);
-                var modelsSummary = ModelActivityTracker.FormatCompactSummary(activeShares);
-                _historyStore.Append(fresh, modelsSummary);
-                _logger?.Info(
-                    $"Quota updated: Gemini 5h={fresh.Gemini5h?.RemainingPercent.ToString() ?? "--"}%, " +
-                    $"Gemini W={fresh.GeminiWeekly?.RemainingPercent.ToString() ?? "--"}%, " +
-                    $"Claude 5h={fresh.Claude5h?.RemainingPercent.ToString() ?? "--"}%, " +
-                    $"Claude W={fresh.ClaudeWeekly?.RemainingPercent.ToString() ?? "--"}%, " +
-                    $"Credits={fresh.RemainingCredits?.ToString() ?? "--"}");
+                return;
+            }
 
-                if ((DateTimeOffset.UtcNow - _lastPruneUtc).TotalHours >= 24)
+            var antigravity = antigravityTask is null ? null : await antigravityTask;
+            _antigravityEvents = await modelTask;
+            QuotaSnapshot? freshAntigravity = null;
+            if (antigravity is not null)
+            {
+                if (string.IsNullOrWhiteSpace(antigravity.ErrorMessage))
                 {
-                    _historyStore.PruneOlderThan(TimeSpan.FromDays(30));
-                    _lastPruneUtc = DateTimeOffset.UtcNow;
+                    freshAntigravity = _latestAntigravity = antigravity;
+                }
+                else
+                {
+                    _logger?.Warn($"Antigravity quota refresh failed: {antigravity.ErrorMessage}");
+                    _latestAntigravity = _latestAntigravity is { } previous
+                        ? previous with { ErrorMessage = antigravity.ErrorMessage }
+                        : antigravity;
                 }
             }
-            else if (_latestSnapshot is not null)
+
+            var codex = await codexTask;
+            var freshCodex = codex?.Quota != _latestCodex?.Quota ? codex?.Quota : null;
+            if (codex is not null)
             {
-                _logger?.Warn($"Quota refresh failed (keeping last snapshot): {fresh.ErrorMessage}");
-                // Preserve last known readings while surfacing the latest error
-                _latestSnapshot = _latestSnapshot with
-                {
-                    TimestampUtc = fresh.TimestampUtc,
-                    ErrorMessage = fresh.ErrorMessage
-                };
-            }
-            else
-            {
-                _logger?.Warn($"Quota refresh failed (no previous snapshot): {fresh.ErrorMessage}");
-                _latestSnapshot = fresh;
+                _latestCodex = codex;
             }
 
-            var history = _historyStore.LoadRange(chartWindow);
-            _popup.UpdateView(_latestSnapshot, history, _settings, modelEvents);
-            _trayManager.UpdateDisplay(_latestSnapshot, _settings);
+            var pollWindow = TimeSpan.FromMinutes(Math.Max(2, _settings.PollIntervalMinutes + 1));
+            if (freshAntigravity is not null && _providers.Antigravity)
+            {
+                _historyStore.Append(freshAntigravity,
+                    SummarizeModels(_antigravityEvents, freshAntigravity.TimestampUtc, pollWindow));
+            }
+
+            if (freshCodex is not null && _providers.Codex && freshCodex.TimestampUtc >= DateTimeOffset.UtcNow.AddDays(-30))
+            {
+                var timestamp = freshCodex.TimestampUtc;
+                _historyStore.Append(CombineSnapshots(null, freshCodex, timestamp),
+                    codexActiveModelsSummary: SummarizeModels(codex!.ModelEvents, timestamp, pollWindow));
+            }
+
+            if ((DateTimeOffset.UtcNow - _lastPruneUtc).TotalHours >= 24)
+            {
+                _historyStore.PruneOlderThan(TimeSpan.FromDays(30));
+                _lastPruneUtc = DateTimeOffset.UtcNow;
+            }
+
+            UpdateDisplay();
         }
         catch (Exception ex)
         {
-            _logger?.Error("Unexpected error during RefreshQuotaAsync.", ex);
+            _logger?.Error("Unexpected error during quota refresh.", ex);
         }
         finally
         {
             _isFetching = false;
             _popup.SetLoading(false);
-            if (_pollTimer is not null && _pollTimer.IsEnabled)
+            if (_pollTimer is { IsEnabled: true })
             {
                 _pollTimer.Stop();
                 _pollTimer.Start();
             }
+
+            if (_manualRefreshPending || _providerRefreshPending)
+            {
+                var manualPending = _manualRefreshPending;
+                _manualRefreshPending = _providerRefreshPending = false;
+                _ = RefreshQuotaAsync(manualPending);
+            }
         }
+    }
+
+    private CodexQuotaResult? ReadCodex()
+    {
+        try
+        {
+            return _codexFetcher.Read();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _logger?.Warn("Failed to read Codex session files.", ex);
+            return null;
+        }
+    }
+
+    private static string? SummarizeModels(
+        IReadOnlyList<ModelUsageEvent> events, DateTimeOffset timestamp, TimeSpan window) =>
+        ModelActivityTracker.FormatCompactSummary(
+            ModelActivityTracker.SummarizeWindow(events, timestamp - window, timestamp));
+
+    private static QuotaSnapshot CombineSnapshots(
+        QuotaSnapshot? antigravity, CodexQuotaReading? codex, DateTimeOffset timestamp) =>
+        (antigravity ?? new QuotaSnapshot(timestamp, null, null, null, null, null, null, null)) with
+        {
+            TimestampUtc = timestamp,
+            Codex5h = codex?.FiveHour,
+            CodexWeekly = codex?.Weekly
+        };
+
+    private void UpdateDisplay()
+    {
+        var antigravity = _providers.Antigravity ? _latestAntigravity : null;
+        var codex = _providers.Codex ? _latestCodex : null;
+        var timestamp = antigravity?.TimestampUtc ?? DateTimeOffset.MinValue;
+        if (codex?.Quota is { } quota && quota.TimestampUtc > timestamp)
+        {
+            timestamp = quota.TimestampUtc;
+        }
+
+        var snapshot = timestamp == DateTimeOffset.MinValue ? null : CombineSnapshots(antigravity, codex?.Quota, timestamp);
+        var history = _historyStore?.LoadRange(TimeSpan.FromDays(7)) ?? [];
+        _popup?.UpdateView(snapshot, history, _settings, _antigravityEvents, codex?.ModelEvents, _providers);
+        _trayManager?.UpdateDisplay(snapshot, _settings, _providers);
     }
 
     private void OnSettingsChanged(AppSettings updated)
@@ -254,42 +341,27 @@ public partial class App : Application
             }
         }
 
-        _trayManager?.UpdateDisplay(_latestSnapshot, updated);
+        var providers = DetectProviders();
+        var changed = _providers != providers;
+        _providers = providers;
+        UpdateDisplay();
+        if (changed)
+        {
+            if (_isFetching)
+            {
+                _providerRefreshPending = true;
+            }
+            else
+            {
+                _ = RefreshQuotaAsync();
+            }
+        }
     }
 
     private void OnAutostartToggledFromMenu(bool enabled)
     {
         _settings.AutostartEnabled = enabled;
         OnSettingsChanged(_settings);
-        if (_popup is not null && _historyStore is not null)
-        {
-            var window = TimeSpan.FromHours(_settings.ChartRangeHours);
-            var history = _historyStore.LoadRange(window);
-            var modelEvents = _modelActivityTracker?.LoadEvents(window) ?? [];
-            _popup.UpdateView(_latestSnapshot, history, _settings, modelEvents);
-        }
-    }
-
-    private async void OnChartRangeChanged(int hours)
-    {
-        if (_historyStore is null || _popup is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var window = TimeSpan.FromHours(hours);
-            var history = _historyStore.LoadRange(window);
-            var modelEvents = _modelActivityTracker is not null
-                ? await Task.Run(() => _modelActivityTracker.LoadEvents(window))
-                : [];
-            _popup.UpdateChartOnly(history, hours, _settings.ShowClaudeOnChart, _settings.Language, modelEvents);
-        }
-        catch (Exception ex)
-        {
-            _logger?.Warn($"Failed to update chart range to {hours}h.", ex);
-        }
     }
 
     private void OpenDataFolder()
@@ -310,6 +382,7 @@ public partial class App : Application
 
     private void ShutdownApp()
     {
+        _shuttingDown = true;
         _logger?.Info("Shutdown requested by user.");
         _pollTimer?.Stop();
         _trayManager?.Dispose();
@@ -319,6 +392,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _shuttingDown = true;
         _logger?.Info($"Application exiting (code={e.ApplicationExitCode}, ownsMutex={_ownsMutex}).");
         _pollTimer?.Stop();
         _trayManager?.Dispose();

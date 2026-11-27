@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace AntigravityQuotaTray.Models;
 
@@ -15,6 +16,32 @@ public enum TrayIconStyle
     NumberWithWeeklyBar,
     DualBars,
     RingGauge
+}
+
+public enum ProviderDetectionMode
+{
+    AutoDetect,
+    Enabled,
+    Disabled
+}
+
+public readonly record struct ProviderAvailability(bool Antigravity, bool Codex)
+{
+    public PrimaryQuotaSource GetTrayPreference(PrimaryQuotaSource preference) =>
+        (Antigravity, Codex, preference) switch
+        {
+            (false, true, _) => PrimaryQuotaSource.OpenAiCodex,
+            (true, false, PrimaryQuotaSource.OpenAiCodex) => PrimaryQuotaSource.Auto,
+            _ => preference
+        };
+}
+
+public enum PrimaryQuotaSource
+{
+    Auto,
+    AntigravityGemini,
+    AntigravityClaude,
+    OpenAiCodex
 }
 
 public enum AppLanguage
@@ -125,6 +152,39 @@ public sealed record QuotaSnapshot(
     bool? UseAiCreditsEnabled,
     string? ErrorMessage)
 {
+    public QuotaBucket? Codex5h { get; init; }
+    public QuotaBucket? CodexWeekly { get; init; }
+
+    public PrimaryQuotaSource ResolvePrimarySource(PrimaryQuotaSource preference)
+    {
+        if (preference != PrimaryQuotaSource.Auto)
+        {
+            return preference;
+        }
+
+        if (Gemini5h is not null || GeminiWeekly is not null)
+        {
+            return PrimaryQuotaSource.AntigravityGemini;
+        }
+
+        if (Codex5h is not null || CodexWeekly is not null)
+        {
+            return PrimaryQuotaSource.OpenAiCodex;
+        }
+
+        return Claude5h is not null || ClaudeWeekly is not null
+            ? PrimaryQuotaSource.AntigravityClaude
+            : PrimaryQuotaSource.AntigravityGemini;
+    }
+
+    public (QuotaBucket? FiveHour, QuotaBucket? Weekly) GetBuckets(PrimaryQuotaSource preference) =>
+        ResolvePrimarySource(preference) switch
+        {
+            PrimaryQuotaSource.AntigravityClaude => (Claude5h, ClaudeWeekly),
+            PrimaryQuotaSource.OpenAiCodex => (Codex5h, CodexWeekly),
+            _ => (Gemini5h, GeminiWeekly)
+        };
+
     public static QuotaStatus StatusFromPercent(int percent) => percent switch
     {
         < 20 => QuotaStatus.Low,
@@ -143,16 +203,36 @@ public sealed record HistoryPoint(
     int? C5,
     int? Cw,
     int? Cr,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? Models = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Models = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? Codex5hPercent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? CodexWeeklyPercent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? CodexActiveModels = null)
+{
+    [JsonIgnore]
+    public bool HasAntigravityData => G5.HasValue || Gw.HasValue || C5.HasValue || Cw.HasValue || Cr.HasValue;
+
+    [JsonIgnore]
+    public bool HasCodexData => Codex5hPercent.HasValue || CodexWeeklyPercent.HasValue;
+}
 
 public sealed class AppSettings
 {
-    public int PollIntervalMinutes { get; set; } = 1;
+    public const int DefaultPollIntervalMinutes = 5;
+
+    public int PollIntervalMinutes { get; set; } = DefaultPollIntervalMinutes;
+    public bool PausePollingWhenIdeClosed { get; set; } = true;
+    public ProviderDetectionMode AntigravityProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
+    public ProviderDetectionMode CodexProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
+    public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
     public bool OpenOnHover { get; set; } = true;
     public bool AutostartEnabled { get; set; } = true;
     public int ChartRangeHours { get; set; } = 24;
+    public int CodexChartRangeHours { get; set; } = 24;
     public bool ShowClaudeOnChart { get; set; } = false;
     public AppLanguage Language { get; set; } = AppLanguage.En;
 }

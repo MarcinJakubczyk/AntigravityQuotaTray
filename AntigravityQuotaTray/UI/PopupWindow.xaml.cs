@@ -23,6 +23,8 @@ public partial class PopupWindow : Window
     private QuotaSnapshot? _snapshot;
     private IReadOnlyList<HistoryPoint> _historyPoints = [];
     private IReadOnlyList<ModelUsageEvent> _modelEvents = [];
+    private IReadOnlyList<ModelUsageEvent> _codexModelEvents = [];
+    private ProviderAvailability _providers = new(true, false);
     private readonly DispatcherTimer _countdownTimer;
     private bool _isLoading;
     private bool _suppressSettingEvents;
@@ -33,7 +35,6 @@ public partial class PopupWindow : Window
 
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
-    public event Action<int>? ChartRangeChanged;
     public event Action<bool>? PinChanged;
     public event Action? OpenDataFolderRequested;
     public event Action? ExitRequested;
@@ -42,8 +43,10 @@ public partial class PopupWindow : Window
     {
         InitializeComponent();
         _settings = initialSettings;
-        HistoryChart.ModelBreakdownToggled += _ => RebuildChartLegend(_settings.Language, _settings.ShowClaudeOnChart);
+        AntigravityHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
+        CodexHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         ApplySettingsToControls(initialSettings);
+        UpdateProviderSections();
         SizeChanged += OnPopupSizeChanged;
 
         _countdownTimer = new DispatcherTimer
@@ -162,14 +165,19 @@ public partial class PopupWindow : Window
         QuotaSnapshot? snapshot,
         IReadOnlyList<HistoryPoint> historyPoints,
         AppSettings settings,
-        IReadOnlyList<ModelUsageEvent>? modelEvents = null)
+        IReadOnlyList<ModelUsageEvent>? modelEvents = null,
+        IReadOnlyList<ModelUsageEvent>? codexModelEvents = null,
+        ProviderAvailability? providers = null)
     {
+        _providers = providers ?? _providers;
         _snapshot = snapshot;
         _historyPoints = historyPoints;
         _modelEvents = modelEvents ?? [];
+        _codexModelEvents = codexModelEvents ?? [];
         _settings = settings;
 
         ApplySettingsToControls(settings);
+        UpdateProviderSections();
         UpdateHeaderStatus();
 
         if (snapshot is not null && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
@@ -209,9 +217,7 @@ public partial class PopupWindow : Window
             UseAiCreditsText.Foreground = InactiveRangeFg;
         }
 
-        HistoryChart.SetData(_historyPoints, _settings.ChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language, _modelEvents);
-        RebuildChartLegend(_settings.Language, _settings.ShowClaudeOnChart);
-        UpdateCreditsChart(_historyPoints, _settings.ChartRangeHours, _settings.Language, _modelEvents);
+        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
     }
 
     public void UpdateChartOnly(
@@ -223,10 +229,60 @@ public partial class PopupWindow : Window
     {
         _historyPoints = historyPoints;
         _modelEvents = modelEvents ?? [];
-        HistoryRangeBadgeText.Text = FormatRangeShort(rangeHours);
-        HistoryChart.SetData(historyPoints, rangeHours, showClaude, language, _modelEvents);
-        RebuildChartLegend(language, showClaude);
-        UpdateCreditsChart(historyPoints, rangeHours, language, _modelEvents);
+        UpdateCharts(rangeHours, _settings.CodexChartRangeHours, showClaude, language);
+    }
+
+    private void UpdateCharts(int antigravityRange, int codexRange, bool showClaude, AppLanguage language)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var antigravityCutoff = now.AddHours(-antigravityRange);
+        var codexCutoff = now.AddHours(-codexRange);
+
+        if (_providers.Antigravity)
+        {
+            var history = _historyPoints.Where(p => p.HasAntigravityData && p.T >= antigravityCutoff).ToArray();
+            var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
+            AntigravityHistoryChart.SetData(history, antigravityRange, showClaude, language, events);
+            UpdateCreditsChart(history, antigravityRange, language, events);
+        }
+
+        if (_providers.Codex)
+        {
+            var history = _historyPoints.Where(p => p.HasCodexData && p.T >= codexCutoff).ToArray();
+            var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
+            CodexHistoryChart.SetData(history, codexRange, false, language, events);
+        }
+
+        RebuildChartLegends();
+    }
+
+    private PrimaryQuotaSource EffectiveTraySource
+    {
+        get
+        {
+            var preference = _providers.GetTrayPreference(_settings.PrimaryQuotaSource);
+            return _snapshot?.ResolvePrimarySource(preference) ??
+                (preference == PrimaryQuotaSource.Auto ? PrimaryQuotaSource.AntigravityGemini : preference);
+        }
+    }
+
+    private void UpdateProviderSections()
+    {
+        var both = _providers.Antigravity && _providers.Codex;
+        AntigravitySection.Visibility = _providers.Antigravity ? Visibility.Visible : Visibility.Collapsed;
+        CodexSection.Visibility = _providers.Codex ? Visibility.Visible : Visibility.Collapsed;
+        AntigravityHeader.Visibility = CodexHeader.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+        CodexSection.Margin = both ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+
+        if (!both)
+        {
+            AntigravityHeader.IsChecked = CodexHeader.IsChecked = true;
+        }
+
+        var source = EffectiveTraySource;
+        GeminiTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityGemini ? Visibility.Visible : Visibility.Collapsed;
+        ClaudeTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityClaude ? Visibility.Visible : Visibility.Collapsed;
+        CodexTrayBadge.Visibility = source == PrimaryQuotaSource.OpenAiCodex ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateCreditsChart(
@@ -263,46 +319,50 @@ public partial class PopupWindow : Window
         _ => "24h"
     };
 
-    private void RebuildChartLegend(AppLanguage language, bool showClaude)
+    private void RebuildChartLegends()
     {
+        var strings = AppStrings.For(_settings.Language);
         ChartLegendPanel.Children.Clear();
-        var s = AppStrings.For(language);
-
-        if (HistoryChart.ShowModelBreakdownOnChart && _modelEvents.Count > 0)
+        CodexChartLegendPanel.Children.Clear();
+        if (_providers.Antigravity)
         {
-            var totals = new Dictionary<string, double>(StringComparer.Ordinal);
-            foreach (var ev in _modelEvents)
+            if (!AntigravityHistoryChart.ShowModelBreakdownOnChart || _modelEvents.Count == 0)
             {
-                totals[ev.FamilyKey] = totals.TryGetValue(ev.FamilyKey, out var cur)
-                    ? cur + ev.WeightedTokens
-                    : ev.WeightedTokens;
+                AddLegendItem(ChartLegendPanel, Color.FromRgb(56, 189, 248), "Gemini 5h");
             }
 
-            var ordered = new List<KeyValuePair<string, double>>(totals);
-            ordered.Sort((a, b) => b.Value.CompareTo(a.Value));
-
-            var count = Math.Min(5, ordered.Count);
-            for (var i = 0; i < count; i++)
+            AddLegendItem(ChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendGeminiWeekly);
+            if (_settings.ShowClaudeOnChart)
             {
-                var familyKey = ordered[i].Key;
-                var rgb = ModelNameFormatter.GetFamilyRgb(familyKey);
-                AddLegendItem(Color.FromRgb(rgb.R, rgb.G, rgb.B), ModelNameFormatter.GetFamilyDisplayName(familyKey));
+                AddLegendItem(ChartLegendPanel, Color.FromRgb(245, 158, 11), "Claude 5h");
             }
-        }
-        else
-        {
-            AddLegendItem(Color.FromRgb(56, 189, 248), "Gemini 5h");
+
+            AddModelLegend(ChartLegendPanel, _modelEvents, _settings.ChartRangeHours);
         }
 
-        AddLegendItem(Color.FromRgb(52, 211, 153), s.LegendGeminiWeekly);
-
-        if (showClaude)
+        if (_providers.Codex)
         {
-            AddLegendItem(Color.FromRgb(245, 158, 11), "Claude 5h");
+            if (!CodexHistoryChart.ShowModelBreakdownOnChart || _codexModelEvents.Count == 0)
+            {
+                AddLegendItem(CodexChartLegendPanel, Color.FromRgb(56, 189, 248), "Codex 5h");
+            }
+
+            AddLegendItem(CodexChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendCodexWeekly);
+            AddModelLegend(CodexChartLegendPanel, _codexModelEvents, _settings.CodexChartRangeHours);
         }
     }
 
-    private void AddLegendItem(Color dotColor, string label)
+    private static void AddModelLegend(WrapPanel panel, IReadOnlyList<ModelUsageEvent> events, int hours)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var share in ModelActivityTracker.SummarizeWindow(events, now.AddHours(-hours), now).Take(5))
+        {
+            var (r, g, b) = ModelNameFormatter.GetFamilyRgb(share.FamilyKey);
+            AddLegendItem(panel, Color.FromRgb(r, g, b), share.DisplayName);
+        }
+    }
+
+    private static void AddLegendItem(WrapPanel panel, Color dotColor, string label)
     {
         var item = new StackPanel
         {
@@ -323,7 +383,7 @@ public partial class PopupWindow : Window
             Foreground = InactiveRangeFg,
             FontSize = 10.5
         });
-        ChartLegendPanel.Children.Add(item);
+        panel.Children.Add(item);
     }
 
     private void UpdateHeaderStatus()
@@ -343,10 +403,12 @@ public partial class PopupWindow : Window
             return;
         }
 
-        var worstGemini = GetWorstGeminiStatus(_snapshot);
-        HeaderStatusDot.Fill = !string.IsNullOrWhiteSpace(_snapshot.ErrorMessage) && _snapshot.Gemini5h is null
+        var source = EffectiveTraySource;
+        var (fiveHour, weekly) = _snapshot.GetBuckets(source);
+        HeaderStatusDot.Fill = source != PrimaryQuotaSource.OpenAiCodex &&
+                               !string.IsNullOrWhiteSpace(_snapshot.ErrorMessage) && fiveHour is null && weekly is null
             ? LowBrush
-            : BrushForStatus(worstGemini);
+            : BrushForStatus(GetWorstStatus(fiveHour, weekly));
 
         var localTime = _snapshot.TimestampUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         LastUpdatedText.Text = string.Format(
@@ -364,13 +426,16 @@ public partial class PopupWindow : Window
             ApplyLanguage(settings.Language);
             SelectComboByTag(LanguageCombo, settings.Language.ToString());
             SelectComboByTag(PollIntervalCombo, settings.PollIntervalMinutes.ToString(CultureInfo.InvariantCulture));
-            SelectComboByTag(HistoryRangeCombo, settings.ChartRangeHours.ToString(CultureInfo.InvariantCulture));
+            SelectComboByTag(AntigravityRangeCombo, settings.ChartRangeHours.ToString(CultureInfo.InvariantCulture));
+            SelectComboByTag(CodexRangeCombo, settings.CodexChartRangeHours.ToString(CultureInfo.InvariantCulture));
+            SelectComboByTag(AntigravityProviderCombo, settings.AntigravityProviderMode.ToString());
+            SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
+            SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
+            PausePollingCheck.IsChecked = settings.PausePollingWhenIdeClosed;
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
             ShowClaudeCheck.IsChecked = settings.ShowClaudeOnChart;
-            HistoryRangeBadgeText.Text = FormatRangeShort(settings.ChartRangeHours);
-            RebuildChartLegend(settings.Language, settings.ShowClaudeOnChart);
         }
         finally
         {
@@ -386,7 +451,11 @@ public partial class PopupWindow : Window
         PinButton.ToolTip = s.PinTooltip;
         SettingsButton.ToolTip = s.SettingsTooltip;
 
-        TrayBadgeText.Text = s.TrayBadgeText;
+        TrayBadgeText.Text = ClaudeTrayBadgeText.Text = CodexTrayBadgeText.Text = s.TrayBadgeText;
+        Codex5hLabel.Text = s.Limit5hLabel;
+        CodexWeeklyLabel.Text = s.LimitWeeklyLabel;
+        CodexHistoryTitleText.Text = s.HistoryTitle;
+        CodexHistoryTitleText.ToolTip = s.ChartToggleModelsTooltip;
         Gemini5hLabel.Text = s.Limit5hLabel;
         GeminiWeeklyLabel.Text = s.LimitWeeklyLabel;
         Claude5hLabel.Text = s.Limit5hLabel;
@@ -406,10 +475,29 @@ public partial class PopupWindow : Window
         Poll30Item.Content = s.Poll30Min;
         Poll60Item.Content = s.Poll60Min;
 
-        HistoryRangeLabelText.Text = s.HistoryRangeLabel;
-        Range6hItem.Content = s.HistoryRange6h;
-        Range24hItem.Content = s.HistoryRange24h;
-        Range7dItem.Content = s.HistoryRange7d;
+        foreach (var range in new[] { AntigravityRangeCombo, CodexRangeCombo })
+        {
+            range.ToolTip = s.HistoryRangeLabel;
+            ((ComboBoxItem)range.Items[0]).ToolTip = s.HistoryRange6h;
+            ((ComboBoxItem)range.Items[1]).ToolTip = s.HistoryRange24h;
+            ((ComboBoxItem)range.Items[2]).ToolTip = s.HistoryRange7d;
+        }
+
+        AntigravityProviderLabel.Text = s.AntigravityProviderLabel;
+        CodexProviderLabel.Text = s.CodexProviderLabel;
+        PrimarySourceLabel.Text = s.PrimarySourceLabel;
+        foreach (var mode in new[] { AntigravityProviderCombo, CodexProviderCombo })
+        {
+            ((ComboBoxItem)mode.Items[0]).Content = s.ProviderAutoDetect;
+            ((ComboBoxItem)mode.Items[1]).Content = s.ProviderEnabled;
+            ((ComboBoxItem)mode.Items[2]).Content = s.ProviderDisabled;
+        }
+
+        ((ComboBoxItem)PrimarySourceCombo.Items[0]).Content = s.PrimarySourceAuto;
+        ((ComboBoxItem)PrimarySourceCombo.Items[1]).Content = "Antigravity Gemini";
+        ((ComboBoxItem)PrimarySourceCombo.Items[2]).Content = "Antigravity Claude & GPT";
+        ((ComboBoxItem)PrimarySourceCombo.Items[3]).Content = "OpenAI Codex";
+        PausePollingCheck.Content = s.PausePollingWhenIdeClosed;
 
         TrayStyleLabelText.Text = s.TrayStyleLabel;
         StyleNumberItem.Content = s.StyleNumberWithWeeklyBar;
@@ -458,6 +546,8 @@ public partial class PopupWindow : Window
         ApplyBucket(_snapshot?.GeminiWeekly, GeminiWeeklyPctText, GeminiWeeklyResetPill, GeminiWeeklyBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(_snapshot?.Claude5h, Claude5hPctText, Claude5hResetPill, Claude5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(_snapshot?.ClaudeWeekly, ClaudeWeeklyPctText, ClaudeWeeklyResetPill, ClaudeWeeklyBarFill, nowUtc, _settings.Language, strings);
+        ApplyBucket(_snapshot?.Codex5h, Codex5hPctText, Codex5hResetPill, Codex5hBarFill, nowUtc, _settings.Language, strings);
+        ApplyBucket(_snapshot?.CodexWeekly, CodexWeeklyPctText, CodexWeeklyResetPill, CodexWeeklyBarFill, nowUtc, _settings.Language, strings);
     }
 
     private static void ApplyBucket(
@@ -523,10 +613,10 @@ public partial class PopupWindow : Window
         barFill.Width = Math.Max(0, ProgressTrackWidth * (Math.Clamp(bucket.RemainingPercent, 0, 100) / 100.0));
     }
 
-    private static QuotaStatus GetWorstGeminiStatus(QuotaSnapshot snapshot)
+    private static QuotaStatus GetWorstStatus(QuotaBucket? fiveHour, QuotaBucket? weekly)
     {
-        var s5 = snapshot.Gemini5h?.Status ?? QuotaStatus.Unknown;
-        var sw = snapshot.GeminiWeekly?.Status ?? QuotaStatus.Unknown;
+        var s5 = fiveHour?.Status ?? QuotaStatus.Unknown;
+        var sw = weekly?.Status ?? QuotaStatus.Unknown;
         if (s5 == QuotaStatus.Low || sw == QuotaStatus.Low) return QuotaStatus.Low;
         if (s5 == QuotaStatus.Moderate || sw == QuotaStatus.Moderate) return QuotaStatus.Moderate;
         if (s5 == QuotaStatus.Ok || sw == QuotaStatus.Ok) return QuotaStatus.Ok;
@@ -570,24 +660,61 @@ public partial class PopupWindow : Window
 
     private void OnHistoryRangeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressSettingEvents) return;
-        if (HistoryRangeCombo.SelectedItem is ComboBoxItem cbi &&
-            int.TryParse(cbi.Tag?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours))
+        if (_suppressSettingEvents || sender is not ComboBox { SelectedItem: ComboBoxItem item } ||
+            !int.TryParse(item.Tag?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, CodexRangeCombo))
+        {
+            _settings.CodexChartRangeHours = hours;
+        }
+        else
         {
             _settings.ChartRangeHours = hours;
-            HistoryRangeBadgeText.Text = FormatRangeShort(hours);
-            SettingsChanged?.Invoke(_settings);
-            ChartRangeChanged?.Invoke(hours);
         }
+
+        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnProviderSettingChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSettingEvents || sender is not ComboBox { SelectedItem: ComboBoxItem item }) return;
+        var tag = item.Tag?.ToString();
+        if (ReferenceEquals(sender, PrimarySourceCombo) && Enum.TryParse<PrimaryQuotaSource>(tag, out var source))
+        {
+            _settings.PrimaryQuotaSource = source;
+        }
+        else if (Enum.TryParse<ProviderDetectionMode>(tag, out var mode))
+        {
+            if (ReferenceEquals(sender, AntigravityProviderCombo))
+            {
+                _settings.AntigravityProviderMode = mode;
+            }
+            else
+            {
+                _settings.CodexProviderMode = mode;
+            }
+        }
+
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnPausePollingChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.PausePollingWhenIdeClosed = PausePollingCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
     }
 
     private void OnShowClaudeChanged(object sender, RoutedEventArgs e)
     {
         if (_suppressSettingEvents) return;
         _settings.ShowClaudeOnChart = ShowClaudeCheck.IsChecked == true;
-        RebuildChartLegend(_settings.Language, _settings.ShowClaudeOnChart);
+        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
         SettingsChanged?.Invoke(_settings);
-        HistoryChart.SetData(_historyPoints, _settings.ChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language, _modelEvents);
     }
 
     private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
@@ -597,7 +724,7 @@ public partial class PopupWindow : Window
             Enum.TryParse<AppLanguage>(cbi.Tag?.ToString(), out var language))
         {
             _settings.Language = language;
-            UpdateView(_snapshot, _historyPoints, _settings, _modelEvents);
+            UpdateView(_snapshot, _historyPoints, _settings, _modelEvents, _codexModelEvents);
             SettingsChanged?.Invoke(_settings);
         }
     }
