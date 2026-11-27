@@ -638,6 +638,124 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal("Hydrogen xHigh (70%), Neon Med (30%)", loaded[1].Models);
     }
 
+    [Fact]
+    public void CreditsChartControl_AnalyzeCredits_DetectsConsumptionOnlyOnDrops()
+    {
+        var t0 = DateTimeOffset.Parse("2026-11-27T12:00:00Z");
+
+        // Fewer than 2 credit points
+        Assert.False(AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([]).HasConsumption);
+        Assert.False(AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([
+            new(t0, 80, 0, 100, 3, 2336)
+        ]).HasConsumption);
+
+        // Flat credits -> untouched
+        var flat = AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([
+            new(t0, 80, 0, 100, 3, 2336),
+            new(t0.AddMinutes(5), 75, 0, 100, 3, 2336),
+            new(t0.AddMinutes(10), 70, 0, 100, 3, 2336)
+        ]);
+        Assert.False(flat.HasConsumption);
+        Assert.Equal(0, flat.TotalConsumed);
+
+        // Top-up only -> not consumed
+        var topUpOnly = AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([
+            new(t0, 80, 0, 100, 3, 1000),
+            new(t0.AddMinutes(5), 80, 0, 100, 3, 2000)
+        ]);
+        Assert.False(topUpOnly.HasConsumption);
+
+        // Consumption -> detected with exact total
+        var consumed = AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([
+            new(t0, 80, 0, 100, 3, 2336),
+            new(t0.AddMinutes(5), 78, 0, 100, 3, 2320),
+            new(t0.AddMinutes(10), 75, 0, 100, 3, null),
+            new(t0.AddMinutes(15), 72, 0, 100, 3, 2294)
+        ]);
+        Assert.True(consumed.HasConsumption);
+        Assert.Equal(42, consumed.TotalConsumed);
+        Assert.Equal(2336, consumed.FirstCredits);
+        Assert.Equal(2294, consumed.LastCredits);
+        Assert.Equal(2294, consumed.MinCredits);
+        Assert.Equal(2336, consumed.MaxCredits);
+
+        // Top-up followed by spend -> still detects spend
+        var topUpThenSpend = AntigravityQuotaTray.UI.CreditsChartControl.AnalyzeCredits([
+            new(t0, 80, 0, 100, 3, 1000),
+            new(t0.AddMinutes(5), 80, 0, 100, 3, 2000),
+            new(t0.AddMinutes(10), 75, 0, 100, 3, 1950)
+        ]);
+        Assert.True(topUpThenSpend.HasConsumption);
+        Assert.Equal(50, topUpThenSpend.TotalConsumed);
+    }
+
+    [Fact]
+    public void CreditsChartControl_ComputeYAxisBounds_AutoScalesAndClampsAtZero()
+    {
+        var (yMin, yMax) = AntigravityQuotaTray.UI.CreditsChartControl.ComputeYAxisBounds(2294, 2336);
+        Assert.True(yMin < 2294);
+        Assert.True(yMax > 2336);
+        Assert.True(yMax - yMin < 100);
+
+        var (lowMin, lowMax) = AntigravityQuotaTray.UI.CreditsChartControl.ComputeYAxisBounds(0, 5);
+        Assert.Equal(0, lowMin);
+        Assert.True(lowMax > 5);
+    }
+
+    [Fact]
+    public void PopupWindow_CreditsChartVisibility_ReflectsConsumptionInSelectedRange()
+    {
+        Exception? threadEx = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var settings = new AppSettings { ChartRangeHours = 6 };
+                var popup = new AntigravityQuotaTray.UI.PopupWindow(settings);
+                try
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    var snap = CreateSnapshot(now, 69, 0, 100, 3, 2294);
+
+                    // Untouched credits -> hidden
+                    popup.UpdateView(snap, [
+                        new(now.AddHours(-2), 80, 0, 100, 3, 2336),
+                        new(now.AddMinutes(-5), 70, 0, 100, 3, 2336)
+                    ], settings);
+                    Assert.False(popup.IsCreditsChartVisible);
+
+                    // Credits dropped in range -> visible
+                    popup.UpdateChartOnly([
+                        new(now.AddHours(-2), 80, 0, 100, 3, 2336),
+                        new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
+                    ], 6, false, AppLanguage.En);
+                    Assert.True(popup.IsCreditsChartVisible);
+
+                    // Switch to flat range -> hidden again
+                    popup.UpdateChartOnly([
+                        new(now.AddMinutes(-10), 69, 0, 100, 3, 2294),
+                        new(now.AddMinutes(-1), 69, 0, 100, 3, 2294)
+                    ], 6, false, AppLanguage.En);
+                    Assert.False(popup.IsCreditsChartVisible);
+                }
+                finally
+                {
+                    popup.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(threadEx);
+    }
+
     private static QuotaSnapshot CreateSnapshot(
         DateTimeOffset ts,
         int g5,

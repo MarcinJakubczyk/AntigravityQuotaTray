@@ -42,34 +42,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="RangeButtonStyle" TargetType="Button">
-            <Setter Property="Padding" Value="8,3" />
-            <Setter Property="Margin" Value="2,0" />
-            <Setter Property="Background" Value="#27272A" />
-            <Setter Property="Foreground" Value="#A1A1AA" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="5"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3F3F46" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="ActionButtonStyle" TargetType="Button">
             <Setter Property="Padding" Value="10,5" />
             <Setter Property="Background" Value="#27272A" />
@@ -421,33 +393,44 @@
 
             <!-- Prepaid Credits Card -->
             <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,8">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="CreditsLabelText" Text="Prepaid Credits:" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
-                        <TextBlock x:Name="CreditsValueText" Text="--" Foreground="#FAFAFA" FontSize="13" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center" />
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="CreditsLabelText" Text="Prepaid Credits:" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="CreditsValueText" Text="--" Foreground="#FAFAFA" FontSize="13" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
+                            <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+
+                    <!-- Conditional Prepaid Credits Burn-Down Chart -->
+                    <StackPanel x:Name="CreditsChartSection" Visibility="Collapsed" Margin="0,8,0,0">
+                        <Grid Margin="0,0,0,5">
+                            <TextBlock x:Name="CreditsChartSummaryText" Foreground="#FBBF24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="CreditsChartDeltaRangeText" HorizontalAlignment="Right" Foreground="#A1A1AA" FontSize="10.5" VerticalAlignment="Center" />
+                        </Grid>
+                        <ui:CreditsChartControl x:Name="CreditsChart" Height="96" />
                     </StackPanel>
-                    <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
-                        <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
-                    </Border>
-                </Grid>
+                </StackPanel>
             </Border>
 
             <!-- History Chart Card -->
             <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
                 <StackPanel>
                     <Grid Margin="0,0,0,7">
-                        <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button x:Name="Range6hBtn" Content="6h" Style="{StaticResource RangeButtonStyle}" Click="OnRange6hClick" />
-                            <Button x:Name="Range24hBtn" Content="24h" Style="{StaticResource RangeButtonStyle}" Click="OnRange24hClick" />
-                            <Button x:Name="Range7dBtn" Content="7d" Style="{StaticResource RangeButtonStyle}" Click="OnRange7dClick" />
-                            <CheckBox x:Name="ShowClaudeCheck"
-                                      Content="Claude"
-                                      Margin="8,0,0,0"
-                                      VerticalAlignment="Center"
-                                      Checked="OnShowClaudeChanged"
-                                      Unchecked="OnShowClaudeChanged" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#27272A" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="HistoryRangeBadgeText" Text="24h" Foreground="#A1A1AA" FontSize="10" FontWeight="SemiBold" />
+                            </Border>
                         </StackPanel>
+                        <CheckBox x:Name="ShowClaudeCheck"
+                                  Content="Claude"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Center"
+                                  Checked="OnShowClaudeChanged"
+                                  Unchecked="OnShowClaudeChanged" />
                     </Grid>
 
                     <ui:HistoryChartControl x:Name="HistoryChart" Height="132" />
@@ -483,6 +466,13 @@
                         <ComboBoxItem x:Name="Poll15Item" Content="Every 15 minutes" Tag="15" />
                         <ComboBoxItem x:Name="Poll30Item" Content="Every 30 minutes" Tag="30" />
                         <ComboBoxItem x:Name="Poll60Item" Content="Every 60 minutes" Tag="60" />
+                    </ComboBox>
+
+                    <TextBlock x:Name="HistoryRangeLabelText" Text="History range (charts &amp; credits)" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                    <ComboBox x:Name="HistoryRangeCombo" Margin="0,0,0,8" SelectionChanged="OnHistoryRangeChanged">
+                        <ComboBoxItem x:Name="Range6hItem" Content="Last 6 hours (6h)" Tag="6" />
+                        <ComboBoxItem x:Name="Range24hItem" Content="Last 24 hours (24h)" Tag="24" />
+                        <ComboBoxItem x:Name="Range7dItem" Content="Last 7 days (7d)" Tag="168" />
                     </ComboBox>
 
                     <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style (Gemini only)" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />

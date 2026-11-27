@@ -29,10 +29,10 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Right-clicking opens the context menu (`Refresh now`, `Show / Hide window`, `Start with Windows`, `Open data folder`, `Exit`).
   - Automatically clamps to the monitor working area and scrolls smoothly when the settings panel is expanded.
   - Shows progress bars, percentages, local reset timestamps, and countdowns for both **Gemini Models** and **Claude & GPT Models**.
-  - Displays **Prepaid Credits** balance and the `useAiCredits` flag read from `~/.gemini/config/config.json`.
+  - Displays **Prepaid Credits** balance and the `useAiCredits` flag read from `~/.gemini/config/config.json`. When prepaid credits are consumed within the selected history range, a burn-down chart automatically appears inside the Prepaid Credits card showing total credits spent and a hover tooltip with timestamps and active models.
 - **Vector Usage History Chart**
   - Persists every successful reading and renders usage over time with a `20%` warning threshold line.
-  - Time ranges: **`6h`**, **`24h`**, and **`7d`**.
+  - Shared history time range configured in **Settings**: **`6h`**, **`24h`**, and **`7d`** (applies to both the Usage History chart and Prepaid Credits burn-down detection/chart).
   - Optional `Claude 5h` overlay alongside `Gemini 5h` and `Gemini Weekly`.
   - Interactive crosshair cursor with a tooltip showing exact timestamp and percentages.
 - **Localization, Configuration & Autostart**
@@ -97,6 +97,7 @@ AntigravityQuotaTray/
 │   │   ├── TrayIconRenderer.cs         # 32x32 Gemini tray icon renderer (3 styles) and tooltip
 │   │   └── TrayManager.cs              # NotifyIcon, hover/click handling, dark context menu
 │   └── UI/
+│       ├── CreditsChartControl.cs      # Conditional prepaid credits burn-down chart with auto-scaled Y axis
 │       ├── HistoryChartControl.cs      # Vector usage history chart with hover tooltip
 │       └── PopupWindow.xaml / .cs      # Dark draggable/scrollable popup window and settings
 ├── AntigravityQuotaTray.Tests/

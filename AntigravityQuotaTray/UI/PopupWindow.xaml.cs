@@ -17,9 +17,6 @@ public partial class PopupWindow : Window
     private static readonly SolidColorBrush ModerateBrush = CreateFrozen(Color.FromRgb(245, 158, 11));
     private static readonly SolidColorBrush LowBrush = CreateFrozen(Color.FromRgb(239, 68, 68));
     private static readonly SolidColorBrush UnknownBrush = CreateFrozen(Color.FromRgb(148, 163, 184));
-    private static readonly SolidColorBrush ActiveRangeBg = CreateFrozen(Color.FromRgb(37, 99, 235));
-    private static readonly SolidColorBrush InactiveRangeBg = CreateFrozen(Color.FromRgb(39, 39, 42));
-    private static readonly SolidColorBrush ActiveRangeFg = CreateFrozen(Color.FromRgb(255, 255, 255));
     private static readonly SolidColorBrush InactiveRangeFg = CreateFrozen(Color.FromRgb(161, 161, 170));
 
     private AppSettings _settings;
@@ -32,6 +29,7 @@ public partial class PopupWindow : Window
 
     public bool IsPinned { get; private set; }
     public bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
+    public bool IsCreditsChartVisible => CreditsChartSection.Visibility == Visibility.Visible;
 
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
@@ -213,6 +211,7 @@ public partial class PopupWindow : Window
 
         HistoryChart.SetData(_historyPoints, _settings.ChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language, _modelEvents);
         RebuildChartLegend(_settings.Language, _settings.ShowClaudeOnChart);
+        UpdateCreditsChart(_historyPoints, _settings.ChartRangeHours, _settings.Language, _modelEvents);
     }
 
     public void UpdateChartOnly(
@@ -224,9 +223,45 @@ public partial class PopupWindow : Window
     {
         _historyPoints = historyPoints;
         _modelEvents = modelEvents ?? [];
+        HistoryRangeBadgeText.Text = FormatRangeShort(rangeHours);
         HistoryChart.SetData(historyPoints, rangeHours, showClaude, language, _modelEvents);
         RebuildChartLegend(language, showClaude);
+        UpdateCreditsChart(historyPoints, rangeHours, language, _modelEvents);
     }
+
+    private void UpdateCreditsChart(
+        IReadOnlyList<HistoryPoint> historyPoints,
+        int rangeHours,
+        AppLanguage language,
+        IReadOnlyList<ModelUsageEvent> modelEvents)
+    {
+        var summary = CreditsChartControl.AnalyzeCredits(historyPoints);
+        if (!summary.HasConsumption)
+        {
+            CreditsChartSection.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var strings = AppStrings.For(language);
+        var locale = CultureInfo.GetCultureInfo(strings.NumberLocale);
+        CreditsChartSummaryText.Text = string.Format(
+            locale,
+            strings.CreditsUsedInRangeFormat,
+            FormatRangeShort(rangeHours),
+            summary.TotalConsumed.ToString("N0", locale));
+        CreditsChartDeltaRangeText.Text =
+            $"{summary.FirstCredits.ToString("N0", locale)} → {summary.LastCredits.ToString("N0", locale)}";
+
+        CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
+        CreditsChartSection.Visibility = Visibility.Visible;
+    }
+
+    private static string FormatRangeShort(int rangeHours) => rangeHours switch
+    {
+        6 => "6h",
+        168 => "7d",
+        _ => "24h"
+    };
 
     private void RebuildChartLegend(AppLanguage language, bool showClaude)
     {
@@ -329,12 +364,13 @@ public partial class PopupWindow : Window
             ApplyLanguage(settings.Language);
             SelectComboByTag(LanguageCombo, settings.Language.ToString());
             SelectComboByTag(PollIntervalCombo, settings.PollIntervalMinutes.ToString(CultureInfo.InvariantCulture));
+            SelectComboByTag(HistoryRangeCombo, settings.ChartRangeHours.ToString(CultureInfo.InvariantCulture));
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
             ShowClaudeCheck.IsChecked = settings.ShowClaudeOnChart;
+            HistoryRangeBadgeText.Text = FormatRangeShort(settings.ChartRangeHours);
             RebuildChartLegend(settings.Language, settings.ShowClaudeOnChart);
-            UpdateRangeButtons(settings.ChartRangeHours);
         }
         finally
         {
@@ -370,6 +406,11 @@ public partial class PopupWindow : Window
         Poll30Item.Content = s.Poll30Min;
         Poll60Item.Content = s.Poll60Min;
 
+        HistoryRangeLabelText.Text = s.HistoryRangeLabel;
+        Range6hItem.Content = s.HistoryRange6h;
+        Range24hItem.Content = s.HistoryRange24h;
+        Range7dItem.Content = s.HistoryRange7d;
+
         TrayStyleLabelText.Text = s.TrayStyleLabel;
         StyleNumberItem.Content = s.StyleNumberWithWeeklyBar;
         StyleDualBarsItem.Content = s.StyleDualBars;
@@ -379,19 +420,6 @@ public partial class PopupWindow : Window
         AutostartCheck.Content = s.AutostartCheck;
         OpenDataFolderBtn.Content = s.OpenDataFolderBtn;
         ExitAppBtn.Content = s.ExitAppBtn;
-    }
-
-    private void UpdateRangeButtons(int rangeHours)
-    {
-        SetRangeButtonState(Range6hBtn, rangeHours == 6);
-        SetRangeButtonState(Range24hBtn, rangeHours == 24);
-        SetRangeButtonState(Range7dBtn, rangeHours == 168);
-    }
-
-    private static void SetRangeButtonState(Button btn, bool active)
-    {
-        btn.Background = active ? ActiveRangeBg : InactiveRangeBg;
-        btn.Foreground = active ? ActiveRangeFg : InactiveRangeFg;
     }
 
     private static void SelectComboByTag(ComboBox combo, string tag)
@@ -540,16 +568,17 @@ public partial class PopupWindow : Window
         }
     }
 
-    private void OnRange6hClick(object sender, RoutedEventArgs e) => ChangeChartRange(6);
-    private void OnRange24hClick(object sender, RoutedEventArgs e) => ChangeChartRange(24);
-    private void OnRange7dClick(object sender, RoutedEventArgs e) => ChangeChartRange(168);
-
-    private void ChangeChartRange(int hours)
+    private void OnHistoryRangeChanged(object sender, SelectionChangedEventArgs e)
     {
-        _settings.ChartRangeHours = hours;
-        UpdateRangeButtons(hours);
-        SettingsChanged?.Invoke(_settings);
-        ChartRangeChanged?.Invoke(hours);
+        if (_suppressSettingEvents) return;
+        if (HistoryRangeCombo.SelectedItem is ComboBoxItem cbi &&
+            int.TryParse(cbi.Tag?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours))
+        {
+            _settings.ChartRangeHours = hours;
+            HistoryRangeBadgeText.Text = FormatRangeShort(hours);
+            SettingsChanged?.Invoke(_settings);
+            ChartRangeChanged?.Invoke(hours);
+        }
     }
 
     private void OnShowClaudeChanged(object sender, RoutedEventArgs e)
