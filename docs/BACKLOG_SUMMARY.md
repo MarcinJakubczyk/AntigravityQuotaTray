@@ -6,19 +6,19 @@
 
 ```ini
 project=AntigravityQuotaTray
-updated_at=2026-11-27T16:25:09+01:00
-source_fingerprint=639313899097564318:274:639313899097574390:196:0
+updated_at=2026-11-27T16:30:50+01:00
+source_fingerprint=639313902244910482:696:639313899097574390:196:1
 inbox_count=0
-todo_count=0
+todo_count=1
 clarify_count=0
 done_count=0
-next_id=B-01
+next_id=B-02
 ```
 
 | Sekcja | Liczba pozycji |
 | :--- | ---: |
 | **Inbox (do przeanalizowania)** | 0 |
-| **Do zrobienia (gotowe opisy)** | 0 |
+| **Do zrobienia (gotowe opisy)** | 1 |
 | **Do doprecyzowania** | 0 |
 | **Zrobione (`BACKLOG_DONE.md`)** | 0 |
-| **Następny wolny numer ID** | `B-01` |
+| **Następny wolny numer ID** | `B-02` |
