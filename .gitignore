@@ -20,3 +20,7 @@ publish/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local-only project backlog (keep public repo clean)
+docs/BACKLOG*.md
+docs/backlog/
