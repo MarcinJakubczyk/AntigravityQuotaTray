@@ -242,6 +242,7 @@ public sealed class AppSettings
     public SessionIconStyle SessionIconStyle { get; set; } = SessionIconStyle.ContextFireIceRing;
     public bool EnableLiveHudNotifications { get; set; } = true;
     public bool ShowCacheTtlHudCountdown { get; set; } = true;
+    public bool ShowToolLoopHudNotifications { get; set; } = true;
     public bool OpenOnHover { get; set; } = true;
     public bool AutostartEnabled { get; set; } = true;
     public int ChartRangeHours { get; set; } = 24;

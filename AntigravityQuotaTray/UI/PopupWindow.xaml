@@ -510,6 +510,8 @@
 
                     <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
                               Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
+                    <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
+                              Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
                     <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
                               Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
 

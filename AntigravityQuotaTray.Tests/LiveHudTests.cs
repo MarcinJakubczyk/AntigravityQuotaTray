@@ -1,5 +1,8 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.UI;
@@ -129,6 +132,7 @@ public sealed class LiveHudTests
     public void SettingsDisableHudOrCacheTtlCountdown()
     {
         var controller = new LiveHudStateController();
+        var settings = new AppSettings { Language = AppLanguage.Pl, ShowCacheTtlHudCountdown = false };
         var session = BuildSession(
             AiProvider.Antigravity, "s-3", "Cache countdown", SessionRunState.Idle,
             CacheWarmthState.Hot, TimeSpan.FromMinutes(4), 95_000,
@@ -138,15 +142,90 @@ public sealed class LiveHudTests
         Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
         Assert.Equal(LiveHudKind.CacheHot, controller.ActiveNotification!.Kind);
 
-        Assert.True(controller.UpdateSettings(enabled: true, showCacheTtlCountdown: false, AppLanguage.Pl, BaseTime));
+        Assert.True(controller.UpdateSettings(settings, BaseTime));
         Assert.Null(controller.ActiveNotification);
 
-        Assert.True(controller.UpdateSettings(enabled: true, showCacheTtlCountdown: true, AppLanguage.Pl, BaseTime));
+        settings.ShowCacheTtlHudCountdown = true;
+        Assert.True(controller.UpdateSettings(settings, BaseTime));
         Assert.NotNull(controller.ActiveNotification);
         Assert.Contains("Oszczędź", controller.ActiveNotification!.HeadlineMetric);
 
-        Assert.True(controller.UpdateSettings(enabled: false, showCacheTtlCountdown: true, AppLanguage.Pl, BaseTime));
+        settings.EnableLiveHudNotifications = false;
+        Assert.True(controller.UpdateSettings(settings, BaseTime));
         Assert.Null(controller.ActiveNotification);
+    }
+
+    [Fact]
+    public void ToolLoopSettingSuppressesNewNotificationsAndClearsAnActiveLoop()
+    {
+        var controller = new LiveHudStateController();
+        var settings = new AppSettings { ShowToolLoopHudNotifications = false };
+        var session = BuildToolLoopSession();
+
+        controller.UpdateSettings(settings, BaseTime);
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        Assert.Null(controller.ActiveNotification);
+
+        settings.ShowToolLoopHudNotifications = true;
+        Assert.True(controller.UpdateSettings(settings, BaseTime));
+        Assert.Equal(LiveHudKind.ToolLoop, controller.ActiveNotification!.Kind);
+
+        settings.ShowToolLoopHudNotifications = false;
+        Assert.True(controller.UpdateSettings(settings, BaseTime));
+        Assert.Null(controller.ActiveNotification);
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddSeconds(1), session)));
+        Assert.Null(controller.ActiveNotification);
+    }
+
+    [Fact]
+    public void ToolLoopRefreshKeepsTheToastVisibleAndUpdatesItsTextInPlace()
+    {
+        var controller = new LiveHudStateController();
+        var session = BuildToolLoopSession();
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        var first = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddMilliseconds(500), session)));
+
+        var updatedSession = session with
+        {
+            Receipts = [session.Receipts[0] with { StepCount = 17 }],
+            Log = session.Log with { LastActivityUtc = BaseTime.AddSeconds(1) }
+        };
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddSeconds(1), updatedSession)));
+        var updated = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal(first.EventKey, updated.EventKey);
+
+        var finishedSession = updatedSession with { RunState = SessionRunState.Idle };
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddSeconds(2), finishedSession)));
+        Assert.Null(controller.ActiveNotification);
+
+        RunSta(() =>
+        {
+            var window = new LiveHudToastWindow();
+            try
+            {
+                window.ShowNotification(first);
+                WaitForHudAnimation();
+                Assert.True(window.IsVisible);
+                Assert.Equal(1.0, window.Opacity);
+
+                window.ShowNotification(first);
+                Assert.Equal(1.0, window.Opacity);
+
+                window.ShowNotification(updated);
+                Assert.True(window.IsVisible);
+                Assert.Equal(1.0, window.Opacity);
+                Assert.Equal(updated.Title, Assert.IsType<TextBlock>(window.FindName("TitleText")).Text);
+
+                window.HideAnimated();
+                WaitForHudAnimation();
+                Assert.False(window.IsVisible);
+            }
+            finally
+            {
+                window.CloseForShutdown();
+            }
+        });
     }
 
     [Fact]
@@ -156,15 +235,26 @@ public sealed class LiveHudTests
         try
         {
             var store = new SettingsStore(dir);
+            Assert.True(store.Load().ShowToolLoopHudNotifications);
             var settings = new AppSettings
             {
                 EnableLiveHudNotifications = false,
-                ShowCacheTtlHudCountdown = false
+                ShowCacheTtlHudCountdown = false,
+                ShowToolLoopHudNotifications = false
             };
             store.Save(settings);
             var reloaded = store.Load();
             Assert.False(reloaded.EnableLiveHudNotifications);
             Assert.False(reloaded.ShowCacheTtlHudCountdown);
+            Assert.False(reloaded.ShowToolLoopHudNotifications);
+
+            using var json = JsonDocument.Parse(File.ReadAllText(store.FilePath));
+            Assert.False(json.RootElement.GetProperty(nameof(AppSettings.ShowToolLoopHudNotifications)).GetBoolean());
+
+            File.WriteAllText(store.FilePath, """{"EnableLiveHudNotifications":false}""");
+            var legacy = store.Load();
+            Assert.False(legacy.EnableLiveHudNotifications);
+            Assert.True(legacy.ShowToolLoopHudNotifications);
         }
         finally
         {
@@ -198,6 +288,36 @@ public sealed class LiveHudTests
                 Assert.True(img.PixelHeight > 0, $"Asset {file} should have non-zero height.");
             }
         });
+    }
+
+    private static ConversationSession BuildToolLoopSession()
+    {
+        var receipt = new UserPromptReceipt(
+            new SessionPrompt(1, "Inspect session logs", BaseTime.AddMinutes(-1), BaseTime),
+            StepCount: 16,
+            Tokens: new SessionTokenUsage(8_000, 0, 1_000),
+            WeightedTokens: 9_000,
+            Cost: new QuotaCost(0.5, 0.1),
+            ObservedFiveHour: false,
+            ObservedWeekly: false,
+            SessionCostShare: 1.0,
+            Tags: [PromptCostTag.ToolLoop],
+            Delegations: []);
+        return BuildSession(AiProvider.Codex, "loop", "Session logs", SessionRunState.RunningTools,
+            CacheWarmthState.Hot, null, 10_000, [], [receipt], BaseTime);
+    }
+
+    private static void WaitForHudAnimation()
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
     }
 
     private static ConversationSession BuildSession(

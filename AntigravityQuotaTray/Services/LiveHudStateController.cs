@@ -46,17 +46,22 @@ public sealed class LiveHudStateController
     private ProviderAvailability _providers = new(true, true);
     private bool _enabled = true;
     private bool _showCacheTtlCountdown = true;
+    private bool _showToolLoopNotifications = true;
     private AppLanguage _language = AppLanguage.En;
     private bool _hasPrimed;
 
     public LiveHudNotification? ActiveNotification { get; private set; }
 
-    public bool UpdateSettings(bool enabled, bool showCacheTtlCountdown, AppLanguage language, DateTimeOffset? nowUtc = null)
+    public bool UpdateSettings(AppSettings settings, DateTimeOffset? nowUtc = null)
     {
-        var changed = _enabled != enabled || _showCacheTtlCountdown != showCacheTtlCountdown || _language != language;
-        _enabled = enabled;
-        _showCacheTtlCountdown = showCacheTtlCountdown;
-        _language = language;
+        var changed = _enabled != settings.EnableLiveHudNotifications ||
+            _showCacheTtlCountdown != settings.ShowCacheTtlHudCountdown ||
+            _showToolLoopNotifications != settings.ShowToolLoopHudNotifications ||
+            _language != settings.Language;
+        _enabled = settings.EnableLiveHudNotifications;
+        _showCacheTtlCountdown = settings.ShowCacheTtlHudCountdown;
+        _showToolLoopNotifications = settings.ShowToolLoopHudNotifications;
+        _language = settings.Language;
 
         if (!_enabled)
         {
@@ -256,7 +261,7 @@ public sealed class LiveHudStateController
                 }
                 return false;
             case LiveHudKind.ToolLoop:
-                return !session.IsRunning;
+                return !_showToolLoopNotifications || !session.IsRunning;
             case LiveHudKind.CacheBust:
                 if (startedNewActivity && session.Turns.LastOrDefault()?.CacheBust != true)
                 {
@@ -309,7 +314,7 @@ public sealed class LiveHudStateController
         }
 
         // 2. Long tool loop in progress
-        if (session.IsRunning && lastReceipt is { StepCount: >= ToolLoopStepThreshold })
+        if (_showToolLoopNotifications && session.IsRunning && lastReceipt is { StepCount: >= ToolLoopStepThreshold })
         {
             var loopMetric = FormatPercent(lastReceipt.Cost.FiveHourPercent, culture, pl ? "-{0} limitu 5h" : "-{0} 5h quota");
             target.Add(new LiveHudNotification(

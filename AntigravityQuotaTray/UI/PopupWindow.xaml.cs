@@ -388,6 +388,8 @@ public partial class PopupWindow : Window
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
             SelectComboByTag(SessionStyleCombo, settings.SessionIconStyle.ToString());
             EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
+            ShowToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
+            ShowToolLoopHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
             ShowCacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
             ShowCacheTtlHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
@@ -468,6 +470,9 @@ public partial class PopupWindow : Window
         EnableLiveHudCheck.Content = language == AppLanguage.Pl
             ? "Pływające powiadomienia HUD „Ogień i Lód”"
             : "Floating Fire & Ice HUD notifications";
+        ShowToolLoopHudCheck.Content = language == AppLanguage.Pl
+            ? "Powiadomienia HUD o długich pętlach"
+            : "HUD notifications for long tool loops";
         ShowCacheTtlHudCheck.Content = language == AppLanguage.Pl
             ? "Odliczanie 5-min TTL cache na HUD"
             : "Show 5-min cache TTL countdown on HUD";
@@ -741,7 +746,15 @@ public partial class PopupWindow : Window
     {
         if (_suppressSettingEvents) return;
         _settings.EnableLiveHudNotifications = EnableLiveHudCheck.IsChecked == true;
+        ShowToolLoopHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
         ShowCacheTtlHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnShowToolLoopHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.ShowToolLoopHudNotifications = ShowToolLoopHudCheck.IsChecked == true;
         SettingsChanged?.Invoke(_settings);
     }
 

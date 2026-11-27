@@ -97,7 +97,7 @@ public partial class App : Application
             _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, popupCoordinator);
             _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
             _hudController = new LiveHudStateController();
-            _hudController.UpdateSettings(_settings.EnableLiveHudNotifications, _settings.ShowCacheTtlHudCountdown, _settings.Language);
+            _hudController.UpdateSettings(_settings);
             _hudWindow = new LiveHudToastWindow();
             _hudTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _hudTimer.Tick += (_, _) => OnHudTimerTick();
@@ -488,8 +488,7 @@ public partial class App : Application
         _settings = updated;
         _settingsStore?.Save(updated);
         _sessionTrayManager?.ApplySettings(updated);
-        if (_hudController is not null &&
-            _hudController.UpdateSettings(updated.EnableLiveHudNotifications, updated.ShowCacheTtlHudCountdown, updated.Language))
+        if (_hudController is not null && _hudController.UpdateSettings(updated))
         {
             SyncHudWindow();
         }

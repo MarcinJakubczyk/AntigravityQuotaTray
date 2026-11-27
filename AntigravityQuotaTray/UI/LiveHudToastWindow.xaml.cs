@@ -54,9 +54,18 @@ public partial class LiveHudToastWindow : Window
 
     public void ShowNotification(LiveHudNotification notification, params Window?[] avoidWindows)
     {
-        _current = notification;
+        var wasVisible = IsVisible;
+        if (wasVisible && !_hiding && _current is { } current &&
+            current == (notification with { CreatedAtUtc = current.CreatedAtUtc }))
+        {
+            PositionAboveTray(avoidWindows);
+            return;
+        }
+
+        var shouldFadeIn = !wasVisible || _hiding;
+        var initialOpacity = wasVisible ? Opacity : 0;
         _hiding = false;
-        BeginAnimation(OpacityProperty, null);
+        _current = notification;
 
         var accent = ParseColor(notification.AccentHex);
         var accentBrush = CreateFrozenBrush(accent);
@@ -107,7 +116,6 @@ public partial class LiveHudToastWindow : Window
             TtlBadge.Visibility = Visibility.Collapsed;
         }
 
-        var wasVisible = IsVisible;
         if (!wasVisible)
         {
             Opacity = 0;
@@ -118,13 +126,15 @@ public partial class LiveHudToastWindow : Window
         UpdateLayout();
         PositionAboveTray(avoidWindows);
 
-        if (!wasVisible || Opacity < 0.99)
+        if (shouldFadeIn)
         {
-            var fadeIn = new DoubleAnimation(Opacity, 1.0, TimeSpan.FromMilliseconds(160))
+            var fadeIn = new DoubleAnimation(initialOpacity, 1.0, TimeSpan.FromMilliseconds(160))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
             };
             BeginAnimation(OpacityProperty, fadeIn);
+            Opacity = 1;
         }
     }
 
@@ -136,6 +146,7 @@ public partial class LiveHudToastWindow : Window
         }
 
         _hiding = true;
+        _current = null;
         var fadeOut = new DoubleAnimation(Opacity, 0.0, TimeSpan.FromMilliseconds(180))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
@@ -145,6 +156,7 @@ public partial class LiveHudToastWindow : Window
             if (_hiding)
             {
                 Hide();
+                BeginAnimation(OpacityProperty, null);
                 _hiding = false;
             }
         };
@@ -214,7 +226,10 @@ public partial class LiveHudToastWindow : Window
 
         left = Math.Clamp(left, workArea.Left + margin, Math.Max(workArea.Left + margin, workArea.Right - width - margin));
         top = Math.Clamp(top, workArea.Top + margin, Math.Max(workArea.Top + margin, workArea.Bottom - height - margin));
-        NativeMethods.MoveWindowWithoutActivation(handle, left, top);
+        if (left != selfRect.Left || top != selfRect.Top)
+        {
+            NativeMethods.MoveWindowWithoutActivation(handle, left, top);
+        }
     }
 
     private void OnCardClick(object sender, MouseButtonEventArgs e)
