@@ -212,6 +212,15 @@ public sealed record HistoryPoint(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? CodexActiveModels = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Gemini5hResetUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? GeminiWeeklyResetUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Claude5hResetUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ClaudeWeeklyResetUtc { get; init; }
+
     [JsonIgnore]
     public bool HasAntigravityData => G5.HasValue || Gw.HasValue || C5.HasValue || Cw.HasValue || Cr.HasValue;
 

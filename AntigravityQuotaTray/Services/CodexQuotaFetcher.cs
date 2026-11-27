@@ -225,7 +225,7 @@ public sealed class CodexQuotaFetcher
         }
     }
 
-    private static CodexQuotaReading? ReadQuota(JsonElement payload, DateTimeOffset timestamp)
+    internal static CodexQuotaReading? ReadQuota(JsonElement payload, DateTimeOffset timestamp)
     {
         var limits = Property(payload, "rate_limits");
         var id = Text(limits, "limit_id");

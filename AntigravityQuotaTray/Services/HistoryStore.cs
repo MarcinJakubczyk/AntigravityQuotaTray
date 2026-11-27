@@ -39,7 +39,13 @@ public sealed class HistoryStore
             string.IsNullOrWhiteSpace(activeModelsSummary) ? null : activeModelsSummary,
             snapshot.Codex5h?.RemainingPercent,
             snapshot.CodexWeekly?.RemainingPercent,
-            string.IsNullOrWhiteSpace(codexActiveModelsSummary) ? null : codexActiveModelsSummary);
+            string.IsNullOrWhiteSpace(codexActiveModelsSummary) ? null : codexActiveModelsSummary)
+        {
+            Gemini5hResetUtc = Reset(snapshot.Gemini5h),
+            GeminiWeeklyResetUtc = Reset(snapshot.GeminiWeekly),
+            Claude5hResetUtc = Reset(snapshot.Claude5h),
+            ClaudeWeeklyResetUtc = Reset(snapshot.ClaudeWeekly)
+        };
 
         if (!point.HasAntigravityData && !point.HasCodexData)
         {
@@ -67,7 +73,9 @@ public sealed class HistoryStore
                 return points;
             }
 
-            foreach (var rawLine in File.ReadLines(FilePath, Encoding.UTF8))
+            using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, SessionLogReader.Sharing);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (reader.ReadLine() is { } rawLine)
             {
                 if (string.IsNullOrWhiteSpace(rawLine))
                 {
@@ -92,6 +100,8 @@ public sealed class HistoryStore
         points.Sort((a, b) => a.T.CompareTo(b.T));
         return points;
     }
+
+    private static DateTimeOffset? Reset(QuotaBucket? bucket) => bucket is { HasResetTime: true } ? bucket.ResetUtc : null;
 
     public void PruneOlderThan(TimeSpan retention, DateTimeOffset? nowUtc = null)
     {

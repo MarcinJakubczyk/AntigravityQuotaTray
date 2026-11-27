@@ -1,0 +1,262 @@
+using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.Services;
+
+namespace AntigravityQuotaTray.Tests;
+
+public sealed class SessionTelemetryAnalysisTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+    private readonly QuotaCapacityCalibrator _calibrator = new();
+
+    [Fact]
+    public void AntigravityCalibratesBothWindowsAndIgnoresResetIntervals()
+    {
+        var session = Log(AiProvider.Antigravity,
+            [Turn(-7, 20_000), Turn(-5, 20_000), Turn(-3, 500_000), Turn(-1, 20_000)]);
+        var legacyReset = new HistoryPoint(Now.AddMinutes(-4), 99, 99, null, null, null);
+        var reset = Now.AddHours(2);
+        var points = new[]
+        {
+            new HistoryPoint(Now.AddMinutes(-8), 100, 100, null, null, null),
+            new HistoryPoint(Now.AddMinutes(-6), 99, 100, null, null, null),
+            new HistoryPoint(Now.AddMinutes(-5), 98, 99, null, null, null),
+            legacyReset with { Gemini5hResetUtc = reset, GeminiWeeklyResetUtc = reset },
+            // A net drop across a reset is skipped even if consumption already exceeded the prior reading.
+            new HistoryPoint(Now.AddMinutes(-2), 97, 97, null, null, null)
+                { Gemini5hResetUtc = reset.AddHours(1), GeminiWeeklyResetUtc = reset.AddDays(1) },
+            new HistoryPoint(Now, 96, 97, null, null, null)
+        };
+
+        var estimates = _calibrator.Calibrate([session], points);
+        var agy = estimates[AiProvider.Antigravity];
+        Assert.Equal(2_000_000, agy.Estimated5hPoolWeightedTokens);
+        Assert.Equal(4_000_000, agy.EstimatedWeeklyPoolWeightedTokens);
+        Assert.Equal(3, agy.FiveHourSampleCount);
+        Assert.Equal(1, agy.WeeklySampleCount);
+        Assert.Equal(2, agy.FiveHourWindowsPerWeek);
+        Assert.Contains("3 samples", agy.ReferenceSummary);
+        Assert.Equal(QuotaCapacityCalibrator.StartingPool(AiProvider.Codex), estimates[AiProvider.Codex]);
+    }
+
+    [Fact]
+    public void CalibrationUsesProviderAndModelFamilyWeights()
+    {
+        var usage = new SessionTokenUsage(500, 500, 200, 100);
+        var agy = QuotaCapacityCalibrator.StartingPool(AiProvider.Antigravity);
+        var codex = QuotaCapacityCalibrator.StartingPool(AiProvider.Codex);
+        Assert.Equal(2700, QuotaCapacityEstimate.WeightTokens(AiProvider.Antigravity, usage, "claude-opus-5-high"));
+        Assert.Equal(675, QuotaCapacityEstimate.WeightTokens(AiProvider.Antigravity, usage, "gemini-flash"));
+        Assert.Equal(750, QuotaCapacityEstimate.WeightTokens(AiProvider.Codex, usage, "gpt-test"));
+        Assert.Equal(375, QuotaCapacityEstimate.WeightTokens(AiProvider.Codex, usage, "gpt-test-mini"));
+        Assert.Equal(100.0 * 2700 / agy.Estimated5hPoolWeightedTokens, agy.Estimate5hPercent(usage, "claude-opus"));
+        Assert.Equal(100.0 * 375 / codex.EstimatedWeeklyPoolWeightedTokens, codex.EstimateWeeklyPercent(usage, "gpt-test-mini"));
+
+        var session = Log(AiProvider.Antigravity, [Turn(-1, 20_000, model: "claude-opus")]);
+        var points = new HistoryPoint[]
+        {
+            new(Now.AddMinutes(-2), 100, null, 100, null, null),
+            new(Now, 50, null, 98, null, null)
+        };
+        var estimate = _calibrator.Calibrate([session], points)[AiProvider.Antigravity];
+        Assert.Equal(2_000_000, estimate.Estimated5hPoolWeightedTokens);
+        Assert.Equal(1, estimate.FiveHourSampleCount);
+        Assert.Equal(agy.EstimatedWeeklyPoolWeightedTokens, estimate.EstimatedWeeklyPoolWeightedTokens);
+    }
+
+    [Fact]
+    public void CodexCorrelatesFractionalUsageAcrossSessionsAndRetainsObservedReceipts()
+    {
+        var prompt = new SessionPrompt(0, "First", Now.AddMinutes(-8), Now.AddMinutes(-6));
+        var first = Log(AiProvider.Codex, [Turn(-6, 20_000), Turn(-5, 10_000)], [prompt], quotas:
+            [Reading(-9, 5, 1), Reading(-6, 7.5, 1.5)]) with { Id = "first" };
+        var second = Log(AiProvider.Codex, [Turn(-4, 50_000)], [prompt], quotas: [Reading(-4, 12.5, 2.5)]) with { Id = "second" };
+        var calibration = QuotaCapacityCalibrator.Analyze([first, second], []);
+        var capacity = calibration.Capacities[AiProvider.Codex];
+        Assert.Equal(1_000_000, capacity.Estimated5hPoolWeightedTokens, 5);
+        Assert.Equal(5_000_000, capacity.EstimatedWeeklyPoolWeightedTokens, 5);
+        Assert.Equal(2, capacity.FiveHourSampleCount);
+        Assert.Equal(2, capacity.WeeklySampleCount);
+        var receipt = Assert.Single(SessionReceiptBuilder.Build(first, calibration, [], Now).Receipts);
+        Assert.True(receipt.ObservedFiveHour);
+        Assert.True(receipt.ObservedWeekly);
+        Assert.Equal(3.5, receipt.Cost.FiveHourPercent, 7);
+        Assert.Equal(0.7, receipt.Cost.WeeklyPercent, 7);
+        Assert.Contains(PromptCostTag.HeavyPrompt, receipt.Tags);
+
+        var sharedSample = Assert.Single(SessionReceiptBuilder.Build(second, calibration, [], Now).Receipts);
+        Assert.False(sharedSample.ObservedFiveHour);
+        Assert.False(sharedSample.ObservedWeekly);
+        Assert.Equal(5, sharedSample.Cost.FiveHourPercent, 7);
+    }
+
+    [Fact]
+    public void WasteBreakdownPartitionsTokensAndUsesIndependentQuotaRates()
+    {
+        var primary = new List<SessionTurn>
+        {
+            Turn(-60, 80_001),
+            Turn(-59, 20_000) with { ModelChanged = true },
+            Turn(-50, 20_000) with { SincePreviousTurn = TimeSpan.FromMinutes(6) },
+            Turn(-49, 80_000) with { SincePreviousTurn = TimeSpan.FromMinutes(5) }
+        };
+        primary.AddRange(Enumerable.Range(0, 16).Select(i =>
+            Turn(-30 + i, 100, index: 1, tools: ["tool"]) with { Effort = "xhigh" }));
+        primary.Add(Turn(-20, 1_000, cache: 500, index: 2) with { SincePreviousTurn = TimeSpan.FromMinutes(6) });
+        var sessions = new[]
+        {
+            Log(AiProvider.Antigravity, primary),
+            Log(AiProvider.Codex, [Turn(-1440, 50_000, model: "gpt-test"), Turn(1, 1_000_000)]),
+            Log(AiProvider.Codex, [Turn(-2 * 1440, 1)]),
+            Log(AiProvider.Codex, [Turn(-10 * 1440, 1)]),
+            Log(AiProvider.Codex, [Turn(-22 * 1440, 1)])
+        };
+        var capacities = _calibrator.Calibrate([], []);
+        var calculator = new WasteBreakdownCalculator();
+        var day = calculator.Calculate(sessions, WasteWindow.Last24Hours, Now, capacities);
+        Assert.Equal(5, day.ByCategory.Count);
+        Assert.Equal(80_001, Slice(WasteCategory.NeedsCompaction).Tokens.Total);
+        Assert.Equal(20_000, Slice(WasteCategory.ModelSwitch).Tokens.Total);
+        Assert.Equal(20_000, Slice(WasteCategory.ColdCache).Tokens.Total);
+        Assert.Equal(100, Slice(WasteCategory.ToolLoop).Tokens.Total);
+        Assert.Equal(133_000, Slice(WasteCategory.Optimal).Tokens.Total);
+        Assert.Equal(1, day.ByCategory.Sum(slice => slice.Share), 10);
+        Assert.Equal(1, day.ByModel.Sum(slice => slice.Share), 10);
+        Assert.Contains(day.ByModel, slice => slice.Key.Contains("xhigh", StringComparison.Ordinal));
+        Assert.Equal(1, day.BySessionWeight.Sum(slice => slice.Share), 10);
+        Assert.Equal(50_000, Assert.Single(day.BySessionWeight, slice => slice.Key == SessionWeight.From50kTo100k).Tokens.Total);
+        Assert.Equal(2, day.ByProvider.Count);
+
+        var providerSlice = Assert.Single(day.ByProvider, slice => slice.Key == AiProvider.Codex);
+        var codex = Assert.Single(providerSlice.CostByProvider).Value;
+        Assert.Equal(5, codex.FiveHourPercent);
+        Assert.Equal(1, codex.WeeklyPercent);
+        Assert.Equal(50_001, CodexTokens(WasteWindow.Last7Days));
+        Assert.Equal(50_002, CodexTokens(WasteWindow.Last21Days));
+        Assert.Empty(calculator.Calculate([], WasteWindow.Last24Hours, Now, capacities).ByCategory);
+
+        WasteSlice<WasteCategory> Slice(WasteCategory category) => Assert.Single(day.ByCategory, slice => slice.Key == category);
+        long CodexTokens(WasteWindow window) =>
+            Assert.Single(calculator.Calculate(sessions, window, Now, capacities).ByProvider,
+                slice => slice.Key == AiProvider.Codex).Tokens.Total;
+    }
+
+    [Theory]
+    [InlineData(49_999, SessionWeight.Under50k)]
+    [InlineData(50_000, SessionWeight.From50kTo100k)]
+    [InlineData(100_000, SessionWeight.From100kTo250k)]
+    [InlineData(250_000, SessionWeight.From100kTo250k)]
+    [InlineData(250_001, SessionWeight.Over250k)]
+    public void WasteSessionWeightBoundaries(long size, SessionWeight expected)
+    {
+        var log = Log(AiProvider.Codex, [Turn(-1, size)]);
+        var result = new WasteBreakdownCalculator().Calculate([log], WasteWindow.Last24Hours, Now,
+            _calibrator.Calibrate([], []));
+        Assert.Equal(expected, Assert.Single(result.BySessionWeight).Key);
+    }
+
+    [Theory]
+    [InlineData(0, CacheWarmthState.Hot, SessionAdviceKind.CacheHot)]
+    [InlineData(240, CacheWarmthState.Hot, SessionAdviceKind.CacheHot)]
+    [InlineData(241, CacheWarmthState.Cooling, SessionAdviceKind.CacheCooling)]
+    [InlineData(330, CacheWarmthState.Cooling, SessionAdviceKind.CacheCooling)]
+    [InlineData(331, CacheWarmthState.Cold, SessionAdviceKind.CacheCold)]
+    public void CoachTracksCachePhasesWithTokenAndQuotaEstimates(int elapsed, CacheWarmthState warmth, SessionAdviceKind kind)
+    {
+        var log = Log(AiProvider.Codex, [Turn(0, 25_000)]);
+        var session = Project(log, Now.AddSeconds(elapsed));
+        Assert.Equal(warmth, session.CacheWarmth);
+        Assert.Equal(TimeSpan.FromSeconds(Math.Max(0, 330 - elapsed)), session.CacheTtl);
+        var advice = Assert.Single(Evaluate(session));
+        Assert.Equal(kind, advice.Kind);
+        Assert.Equal(25_000, advice.Tokens.Fresh);
+        Assert.Equal(2.25, advice.Cost.FiveHourPercent, 8);
+        Assert.Equal(0.45, advice.Cost.WeeklyPercent, 8);
+    }
+
+    [Fact]
+    public void CoachCoversModelSwitchHeavyContextHeavyPromptAndCacheHitBoundaries()
+    {
+        var completed = new SessionPrompt(0, "Question", Now.AddMinutes(-1), Now);
+        var cold = Turn(0, 100_000) with { ModelChanged = true };
+        var switched = Project(Log(AiProvider.Codex, [cold], [completed]) with { CacheInvalidated = true });
+        var advice = Evaluate(switched);
+        Assert.Equal(CacheWarmthState.Cold, switched.CacheWarmth);
+        Assert.Equal(TimeSpan.Zero, switched.CacheTtl);
+        Assert.Contains(advice, entry => entry.Kind == SessionAdviceKind.ModelSwitch && entry.Cost.FiveHourPercent == 10);
+        Assert.Contains(advice, entry => entry.Kind == SessionAdviceKind.HeavyContext);
+        Assert.Contains(advice, entry => entry.Kind == SessionAdviceKind.HeavyPrompt && entry.Cost.WeeklyPercent == 2);
+        Assert.DoesNotContain(advice, entry => entry.Kind == SessionAdviceKind.HighCacheHit);
+        Assert.Contains(PromptCostTag.ModelSwitch, Assert.Single(switched.Receipts).Tags);
+
+        var threshold = Project(Log(AiProvider.Codex, [Turn(0, 24_999) with { Tokens = new SessionTokenUsage(24_999, 0, 1) }], [completed]));
+        Assert.Null(threshold.CacheTtl);
+        Assert.Equal(2.5, Assert.Single(Evaluate(threshold)).Cost.FiveHourPercent);
+        var below = Project(Log(AiProvider.Codex, [Turn(0, 24_999)], [completed]));
+        Assert.Empty(Evaluate(below));
+
+        var warm = Project(Log(AiProvider.Codex, [Turn(0, 5_000, cache: 20_000) with { ModelChanged = true }], [completed]));
+        Assert.Contains(Evaluate(warm), entry => entry.Kind == SessionAdviceKind.HighCacheHit && entry.Tokens.Cache == 20_000);
+        Assert.DoesNotContain(Evaluate(warm), entry => entry.Kind == SessionAdviceKind.ModelSwitch);
+        var nearly = Project(Log(AiProvider.Codex, [Turn(0, 5_001, cache: 19_999)], [completed]));
+        Assert.DoesNotContain(Evaluate(nearly), entry => entry.Kind == SessionAdviceKind.HighCacheHit);
+    }
+
+    [Theory]
+    [InlineData(19, 0)]
+    [InlineData(20, 20)]
+    [InlineData(39, 20)]
+    [InlineData(40, 40)]
+    [InlineData(74, 40)]
+    [InlineData(75, 75)]
+    public void CoachOnlyWarnsAboutLiveToolLoopsAtSpecifiedThresholds(int steps, int expected)
+    {
+        var prompt = new SessionPrompt(0, "Tool task", Now.AddMinutes(-1), null);
+        var turns = Enumerable.Repeat(Turn(0, 100, tools: ["shell"]), steps).ToArray();
+        var log = Log(AiProvider.Antigravity, turns, [prompt]) with { RunState = SessionRunState.RunningTools };
+        var advice = Evaluate(Project(log));
+        if (expected == 0)
+        {
+            Assert.Empty(advice);
+        }
+        else
+        {
+            var warning = Assert.Single(advice);
+            Assert.Equal(SessionAdviceKind.ToolLoop, warning.Kind);
+            Assert.Equal(expected, warning.StepThreshold);
+            Assert.Equal(steps * 100, warning.Tokens.Fresh);
+            Assert.True(warning.Cost.FiveHourPercent > 0);
+            Assert.True(warning.Cost.WeeklyPercent > 0);
+        }
+
+        Assert.DoesNotContain(Evaluate(Project(log, Now.AddMinutes(3))), entry => entry.Kind == SessionAdviceKind.ToolLoop);
+    }
+
+    private static ConversationSession Project(SessionTelemetryLog log, DateTimeOffset? now = null) =>
+        SessionReceiptBuilder.Build(log, QuotaCapacityCalibrator.Analyze([], []), [], now ?? Now);
+
+    private static IReadOnlyList<SessionAdvice> Evaluate(ConversationSession session) =>
+        new SessionCostAdvisor().Evaluate(session, QuotaCapacityCalibrator.StartingPool(session.Provider));
+
+    private static SessionTelemetryLog Log(AiProvider provider, IReadOnlyList<SessionTurn> turns,
+        IReadOnlyList<SessionPrompt>? prompts = null, IReadOnlyList<SessionQuotaReading>? quotas = null)
+    {
+        var last = turns.LastOrDefault();
+        return new SessionTelemetryLog(provider, provider.ToString(), "Telemetry", last?.Model, last?.TimestampUtc ?? Now,
+            SessionRunState.Idle, turns, prompts ?? [], quotas ?? [])
+        {
+            ContextTokens = last?.Tokens.Context ?? 0,
+            LastCacheActivityUtc = last?.TimestampUtc
+        };
+    }
+
+    private static SessionTurn Turn(int minutes, long fresh, long cache = 0, string model = "standard",
+        int index = 0, IReadOnlyList<string>? tools = null) =>
+        new(Now.AddMinutes(minutes), model, new SessionTokenUsage(fresh, cache, 0), index, tools);
+
+    private static SessionQuotaReading Reading(int minutes, double fiveHourUsed, double weeklyUsed) =>
+        new(Now.AddMinutes(minutes), Bucket("5h", fiveHourUsed), Bucket("weekly", weeklyUsed));
+
+    private static QuotaBucket Bucket(string window, double used) =>
+        new("Codex", "subscription", window, (100 - used) / 100, (int)(100 - used), QuotaStatus.Ok, DateTimeOffset.UnixEpoch);
+}
+

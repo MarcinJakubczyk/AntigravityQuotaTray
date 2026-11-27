@@ -1,0 +1,193 @@
+using AntigravityQuotaTray.Models;
+
+namespace AntigravityQuotaTray.Services;
+
+internal sealed class SessionLogBuilder
+{
+    private readonly List<SessionTurn> _turns = [];
+    private readonly List<SessionPrompt> _prompts = [];
+    private readonly List<SessionQuotaReading> _quota = [];
+    private readonly List<SessionDelegationCommand> _commands = [];
+    private int? _promptIndex;
+    private bool _cacheInvalidated;
+    private string? _lastTurnModel;
+    private DateTimeOffset? _lastCacheActivity;
+    private long _contextTokens;
+
+    internal string? Id { get; set; }
+    internal string? Title { get; set; }
+    internal string? Model { get; private set; }
+    internal string? Effort { get; set; }
+    internal DateTimeOffset LastActivity { get; private set; }
+    internal SessionRunState State { get; private set; }
+    internal SessionTokenUsage? CodexLastTotal { get; set; }
+    internal long? CodexLastTotalCount { get; set; }
+
+    private readonly List<string> _pendingTools = [];
+    private DateTimeOffset _lastToolCall;
+    private bool? _promptFromEvent;
+
+    internal void StartCodexPrompt(string? text, DateTimeOffset timestamp, bool fromEvent)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        if (_promptIndex is int index && _promptFromEvent is bool source && source != fromEvent &&
+            string.Equals(_prompts[index].Text.Trim(), text.Trim(), StringComparison.Ordinal) &&
+            (timestamp - _prompts[index].StartedUtc).Duration() <= TimeSpan.FromSeconds(5))
+        {
+            _promptFromEvent = null;
+            return;
+        }
+
+        FlushTools(timestamp);
+        StartPrompt(text, timestamp);
+        _promptFromEvent = fromEvent;
+    }
+
+    internal void QueueTool(string name, DateTimeOffset timestamp)
+    {
+        _pendingTools.Add(name);
+        _lastToolCall = timestamp;
+        RunTools(timestamp);
+    }
+
+    internal IReadOnlyList<string> TakeTools()
+    {
+        var tools = Array.AsReadOnly(_pendingTools.ToArray());
+        _pendingTools.Clear();
+        return tools;
+    }
+
+    internal void FlushTools(DateTimeOffset timestamp)
+    {
+        if (_pendingTools.Count > 0)
+        {
+            AddTurn(_lastToolCall > timestamp ? timestamp : _lastToolCall, default, TakeTools());
+        }
+    }
+
+    internal void StartPrompt(string text, DateTimeOffset timestamp)
+    {
+        Think(timestamp);
+        CompletePrompt(timestamp);
+        _promptIndex = _prompts.Count;
+        _prompts.Add(new SessionPrompt(_prompts.Count, text, timestamp, null));
+    }
+
+    internal void Think(DateTimeOffset timestamp)
+    {
+        Touch(timestamp);
+        State = SessionRunState.Thinking;
+    }
+
+    internal void ChangeModel(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            return;
+        }
+
+        Model = model.Trim();
+        _cacheInvalidated |= _lastTurnModel is not null &&
+            !string.Equals(Model, _lastTurnModel, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal void AddTurn(DateTimeOffset timestamp, SessionTokenUsage tokens, IReadOnlyList<string> tools, bool hasThinking = false)
+    {
+        Touch(timestamp);
+        var gap = _lastCacheActivity is { } previous && timestamp >= previous ? timestamp - previous : (TimeSpan?)null;
+        _turns.Add(new SessionTurn(timestamp, Model, tokens, _promptIndex, tools, gap, _cacheInvalidated, Effort) { HasThinking = hasThinking || tokens.Reasoning > 0 });
+        if (tokens.Context > 0)
+        {
+            _contextTokens = tokens.Context;
+            if (_lastCacheActivity is null || timestamp >= _lastCacheActivity)
+            {
+                _lastCacheActivity = timestamp;
+                _lastTurnModel = Model;
+                _cacheInvalidated = false;
+            }
+        }
+    }
+
+    internal void Compact(DateTimeOffset timestamp)
+    {
+        Touch(timestamp);
+        _contextTokens = 0;
+        _lastCacheActivity = null;
+    }
+
+    internal void RecordCommand(DateTimeOffset timestamp, string? command)
+    {
+        if (!string.IsNullOrWhiteSpace(command))
+        {
+            _commands.Add(new SessionDelegationCommand(_promptIndex, timestamp, command));
+        }
+    }
+
+    internal void RunTools(DateTimeOffset timestamp)
+    {
+        Touch(timestamp);
+        State = SessionRunState.RunningTools;
+    }
+
+    internal void Complete(DateTimeOffset timestamp)
+    {
+        Touch(timestamp);
+        State = SessionRunState.Idle;
+        CompletePrompt(timestamp);
+    }
+
+    internal void AddQuota(SessionQuotaReading quota)
+    {
+        // Quota-only repeats do not extend the lifetime of a running prompt.
+        _quota.Add(quota);
+    }
+
+    internal SessionTelemetryLog Snapshot(AiProvider provider, string fallbackId, long offset)
+    {
+        var id = Id ?? fallbackId;
+        return new SessionTelemetryLog(provider, id, CleanTitle(Title) ?? CleanTitle(_prompts.FirstOrDefault()?.Text) ?? id,
+            Model, LastActivity, State, Array.AsReadOnly(_turns.ToArray()), Array.AsReadOnly(_prompts.ToArray()),
+            Array.AsReadOnly(_quota.ToArray()))
+        {
+            LastByteOffset = offset,
+            ContextTokens = _contextTokens,
+            LastCacheActivityUtc = _lastCacheActivity,
+            CacheInvalidated = _cacheInvalidated,
+            DelegationCommands = Array.AsReadOnly(_commands.ToArray())
+        };
+    }
+
+    internal static string? CleanTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        var normalized = string.Join(" ", title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Trim('\uFEFF', '\u200B');
+        return normalized.Length == 0 ? null : string.Concat(normalized.EnumerateRunes().Take(120));
+    }
+
+    private void CompletePrompt(DateTimeOffset timestamp)
+    {
+        if (_promptIndex is int index)
+        {
+            var prompt = _prompts[index];
+            _prompts[index] = prompt with { CompletedUtc = timestamp < prompt.StartedUtc ? prompt.StartedUtc : timestamp };
+            _promptIndex = null;
+        }
+    }
+
+    private void Touch(DateTimeOffset timestamp)
+    {
+        if (timestamp > LastActivity)
+        {
+            LastActivity = timestamp;
+        }
+    }
+}

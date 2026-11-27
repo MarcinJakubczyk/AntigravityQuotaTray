@@ -1,6 +1,6 @@
 # B-02 — Silnik telemetrii sesji na żywo, Kalibrator Puli Startowej (%) i Cost Coach (Antigravity & Codex)
 
-- **Status:** `Do zrobienia`
+- **Status:** `Zrobione` (`2026-11-27`)
 - **Obszar:** `Models/SessionTelemetryModels.cs`, `Services/Session*`, `Services/QuotaCapacityCalibrator.cs`, `Services/WasteBreakdownCalculator.cs`, `AntigravityQuotaTray.Tests/`
 - **Data utworzenia:** `2026-11-27`
 
@@ -51,6 +51,6 @@ Zbudowanie i pełne przetestowanie jednostkowe w 100% lokalnej warstwy domenowej
 
 ## 4. Kryteria akceptacji i weryfikacja
 
-- [ ] Wszystkie serwisy działają w 100% na lokalnych plikach bez wywołań sieciowych i bez blokowania plików zapisywanych przez Antigravity lub Codex (`FileShare.ReadWrite | FileShare.Delete`).
-- [ ] Inkrementalne dopisanie linii do `transcript.jsonl` / `rollout-*.jsonl` aktualizuje stan `SessionRunState`, rachunki `UserPromptReceipt` oraz zegar `CacheWarmthState` bez ponownego parsowania całego pliku.
-- [ ] Kompleksowy zestaw testów jednostkowych `xUnit` w `AntigravityQuotaTray.Tests` weryfikuje: `AntigravityTranscriptReader` (w tym `.pbtxt` z polskimi znakami i `3 min` staleness timeout), `CodexRolloutReader`, `QuotaCapacityCalibrator`, `WasteBreakdownCalculator` oraz wszystkie reguły `SessionCostAdvisor` (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`).
+- [x] Wszystkie serwisy działają w 100% na lokalnych plikach bez wywołań sieciowych i bez blokowania plików zapisywanych przez Antigravity lub Codex (`FileShare.ReadWrite | FileShare.Delete`).
+- [x] Inkrementalne dopisanie linii do `transcript.jsonl` / `rollout-*.jsonl` aktualizuje stan `SessionRunState`, rachunki `UserPromptReceipt` oraz zegar `CacheWarmthState` bez ponownego parsowania całego pliku.
+- [x] Kompleksowy zestaw testów jednostkowych `xUnit` w `AntigravityQuotaTray.Tests` weryfikuje: `AntigravityTranscriptReader` (w tym `.pbtxt` z polskimi znakami i `3 min` staleness timeout), `CodexRolloutReader`, `QuotaCapacityCalibrator`, `WasteBreakdownCalculator` oraz wszystkie reguły `SessionCostAdvisor` (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`).

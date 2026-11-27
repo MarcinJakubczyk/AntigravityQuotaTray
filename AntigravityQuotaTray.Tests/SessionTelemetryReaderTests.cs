@@ -1,0 +1,347 @@
+using System.Text;
+using System.Text.Json;
+using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.Services;
+
+namespace AntigravityQuotaTray.Tests;
+
+public sealed class SessionTelemetryReaderTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "TelemetryTests", Guid.NewGuid().ToString("N"));
+    private string AntigravityRoot => Path.Combine(_root, "antigravity");
+    private string CodexRoot => Path.Combine(_root, "codex");
+    private HistoryStore History => new(Path.Combine(_root, "history"));
+
+    [Fact]
+    public void AntigravityTracksExactUtf8OffsetsAndCompletesReceiptsWithoutReplaying()
+    {
+        var path = Transcript("antigravity-id");
+        var annotation = Path.Combine(AntigravityRoot, "annotations", "antigravity-id.pbtxt");
+        Directory.CreateDirectory(Path.GetDirectoryName(annotation)!);
+        File.WriteAllText(annotation, """
+            # title: "Ignored"
+            description: "title: ignored" title: "Zaż\303\263łć " # Adjacent protobuf strings
+                'gęślą \"jaźń\" \u0141 \xC4\x85'
+            """);
+        var input = Agy("USER_INPUT", Now, "  Sprawdź\n    rozliczenie  ");
+        File.WriteAllText(path, input + "\r\n", new UTF8Encoding(true));
+        var reader = new AntigravityTranscriptReader(AntigravityRoot);
+        var clock = new ManualClock(Now);
+        using var monitor = Monitor(clock, reader);
+        var initial = Assert.Single(monitor.Refresh().Sessions);
+        Assert.Equal("Zażółć gęślą \"jaźń\" Ł ą", initial.Title);
+        Assert.Equal(SessionRunState.Thinking, initial.RunState);
+        Assert.Equal(new FileInfo(path).Length, initial.Log.LastByteOffset);
+        Assert.Null(Assert.Single(initial.Receipts).Prompt.CompletedUtc);
+
+        var response = Agy("PLANNER_RESPONSE", Now.AddSeconds(1), model: "gemini-pro",
+            fresh: 8_000, cache: 32_000, output: 150, calls: [new { name = "run_command", args = new { CommandLine = "dir" } }]);
+        var responseBytes = Encoding.UTF8.GetBytes(response);
+        using (var producer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            producer.Write(responseBytes.AsSpan(0, responseBytes.Length - 1));
+            producer.Flush();
+            Assert.Equal(initial.Log.LastByteOffset, Assert.Single(monitor.Refresh().Sessions).Log.LastByteOffset);
+
+            producer.Write(responseBytes.AsSpan(responseBytes.Length - 1));
+            producer.Flush();
+            clock.Now = Now.AddSeconds(1);
+            var running = Assert.Single(monitor.Refresh().Sessions);
+            Assert.Equal(SessionRunState.RunningTools, running.RunState);
+            Assert.Equal("run_command", Assert.Single(Assert.Single(running.Turns).ToolCalls!));
+            Assert.Equal(CacheWarmthState.Hot, running.CacheWarmth);
+            Assert.Equal(TimeSpan.FromMinutes(5.5), running.CacheTtl);
+            Assert.Equal(new FileInfo(path).Length, running.Log.LastByteOffset);
+        }
+
+        Append(path, "\n{malformed}", Agy("GENERIC", Now.AddSeconds(2)));
+        clock.Now = Now.AddSeconds(2);
+        Assert.Equal(SessionRunState.Thinking, Assert.Single(monitor.Refresh().Sessions).RunState);
+        Append(path, Agy("PLANNER_RESPONSE", Now.AddSeconds(3), model: "gemini-pro", fresh: 500, cache: 39_500, output: 100));
+        clock.Now = Now.AddSeconds(3);
+        var completed = Assert.Single(monitor.Refresh().Sessions);
+        Assert.False(completed.IsRunning);
+        var receipt = Assert.Single(completed.Receipts);
+        Assert.Equal("  Sprawdź\n    rozliczenie  ", receipt.Prompt.Text);
+        Assert.Equal(clock.Now, receipt.Prompt.CompletedUtc);
+        Assert.Equal(2, receipt.StepCount);
+        Assert.Equal(new SessionTokenUsage(8_500, 71_500, 250), receipt.Tokens);
+        Assert.Equal(1, receipt.SessionCostShare);
+        Assert.Contains(PromptCostTag.HighCacheHit, receipt.Tags);
+        Assert.Same(completed.Log, Assert.Single(monitor.Refresh().Sessions).Log);
+    }
+
+    [Fact]
+    public void AntigravityCombinesStreamActivityWithStalenessAndTitleFallback()
+    {
+        var path = Transcript("id");
+        File.WriteAllLines(path, [Agy("USER_INPUT", Now, "  Zażółć \r\n gęślą ")]);
+        File.SetLastWriteTimeUtc(path, Now.UtcDateTime);
+        var chunkFolder = Path.Combine(Path.GetDirectoryName(path)!, "chunks", "transcript_full");
+        Directory.CreateDirectory(chunkFolder);
+        var chunk = Path.Combine(chunkFolder, "0");
+        File.WriteAllText(chunk, "streaming");
+        File.SetLastWriteTimeUtc(chunk, Now.AddMinutes(2).UtcDateTime);
+        var clock = new ManualClock(Now.AddMinutes(4));
+        using var monitor = Monitor(clock, new AntigravityTranscriptReader(AntigravityRoot));
+        var running = Assert.Single(monitor.Refresh().Sessions);
+        Assert.Equal("Zażółć gęślą", running.Title);
+        Assert.True(running.IsRunning);
+        Assert.Null(running.CacheTtl);
+
+        clock.Now = Now.AddMinutes(5);
+        Assert.False(Assert.Single(monitor.GetSnapshot(SessionWindow.Last30Minutes).Sessions).IsRunning);
+
+        Append(path, Agy("PLANNER_RESPONSE", Now.AddMinutes(6), "answer"));
+        File.SetLastWriteTimeUtc(path, Now.AddMinutes(6).AddSeconds(1).UtcDateTime);
+        File.SetLastWriteTimeUtc(chunk, Now.AddMinutes(6).AddMilliseconds(100).UtcDateTime);
+        clock.Now = Now.AddMinutes(6).AddSeconds(2);
+        Assert.False(Assert.Single(monitor.Refresh().Sessions).IsRunning);
+    }
+
+    [Fact]
+    public void AntigravityDetectsTruncationAndReplacementWithoutDuplicatingTurns()
+    {
+        var path = Transcript("id");
+        File.WriteAllLines(path, [Agy("USER_INPUT", Now, "first"), Agy("PLANNER_RESPONSE", Now, fresh: 100)]);
+        var reader = new AntigravityTranscriptReader(AntigravityRoot);
+        Assert.Single(Assert.Single(reader.ReadSessions()).Turns);
+
+        File.WriteAllLines(path, [Agy("USER_INPUT", Now, "replacement")]);
+        var replacement = Assert.Single(reader.ReadSessions());
+        Assert.Empty(replacement.Turns);
+        Assert.Equal("replacement", replacement.Title);
+
+        File.WriteAllLines(path, [Agy("USER_INPUT", Now, new string('x', 300)), Agy("PLANNER_RESPONSE", Now, fresh: 200)]);
+        Assert.Equal(200, Assert.Single(Assert.Single(reader.ReadSessions()).Turns).Tokens.Fresh);
+        File.Delete(path);
+        Assert.Empty(reader.ReadSessions());
+    }
+
+    [Fact]
+    public void CodexReadsNamesToolStepsReasoningAndQuotaOnlyUpdates()
+    {
+        var path = Rollout("id");
+        Append(path, Codex(Now, "session_meta", new { id = "codex-id" }),
+            Event(Now, new { type = "task_started" }),
+            Codex(Now, "response_item", new { type = "message", role = "user", content = new[] { new { text = "Check telemetry" } } }),
+            Event(Now, new { type = "user_message", message = "Check telemetry" }),
+            Codex(Now, "turn_context", new { model = "gpt-test", effort = "xhigh" }));
+        var reader = new CodexRolloutReader(CodexRoot);
+        var clock = new ManualClock(Now);
+        using var monitor = Monitor(clock, reader);
+        Assert.Equal(SessionRunState.Thinking, Assert.Single(monitor.Refresh().Sessions).RunState);
+
+        Append(path, Codex(Now.AddSeconds(1), "response_item", new { type = "function_call", name = "exec_command",
+            arguments = """{"cmd":"dir"}""" }),
+            TokenCount(Now.AddSeconds(2), 50_200, 50_000, 40_000, 200, 75, 10, 2));
+        clock.Now = Now.AddSeconds(2);
+        var running = Assert.Single(monitor.Refresh().Sessions);
+        Assert.Equal(SessionRunState.RunningTools, running.RunState);
+        Assert.Equal("codex-id", running.Id);
+        Assert.Equal("Check telemetry", running.Title);
+        var turn = Assert.Single(running.Turns);
+        Assert.Equal(new SessionTokenUsage(10_000, 40_000, 200, 75), turn.Tokens);
+        Assert.Equal("exec_command", Assert.Single(turn.ToolCalls!));
+        Assert.Equal("xhigh", turn.Effort);
+        Assert.Equal(CacheWarmthState.Hot, running.CacheWarmth);
+
+        Append(path, TokenCount(Now.AddSeconds(3), 50_200, 50_000, 40_000, 200, 75, 11.25, 2.5),
+            Event(Now.AddSeconds(4), new { type = "thread_name_updated", thread_name = "Codex telemetry" }),
+            Event(Now.AddSeconds(5), new { type = "task_complete" }));
+        clock.Now = Now.AddSeconds(5);
+        var completed = Assert.Single(monitor.Refresh().Sessions);
+        Assert.False(completed.IsRunning);
+        Assert.Equal("Codex telemetry", completed.Title);
+        Assert.Equal(new FileInfo(path).Length, completed.Log.LastByteOffset);
+        Assert.Equal(clock.Now, Assert.Single(completed.Receipts).Prompt.CompletedUtc);
+        Assert.Single(completed.Turns);
+        Assert.Equal(2, completed.Log.QuotaReadings.Count);
+        Assert.Equal(0.8875, completed.Log.QuotaReadings[1].FiveHour!.RemainingFraction, 8);
+        Assert.Equal(97.5, completed.Log.QuotaReadings[1].Weekly!.RemainingFraction * 100, 8);
+    }
+
+    [Fact]
+    public void CodexUpdatesReceiptsBeforeTheQuotaEventWithoutCountingTheUsageTwice()
+    {
+        var path = Rollout("separate-usage");
+        var usage = new
+        {
+            total_tokens = 30_100, input_tokens = 30_000, cached_input_tokens = 20_000,
+            output_tokens = 100, reasoning_output_tokens = 50
+        };
+        Append(path, Event(Now, new { type = "user_message", message = "Check usage" }),
+            Codex(Now, "turn_context", new { model = "gpt-test" }),
+            Codex(Now, "response_item", new { type = "function_call", name = "exec_command" }),
+            Codex(Now, "token_usage_record", new { usage, thread_token_usage = usage }));
+
+        var clock = new ManualClock(Now);
+        using var monitor = Monitor(clock, new CodexRolloutReader(CodexRoot));
+        var first = Assert.Single(monitor.Refresh().Sessions);
+        Assert.Equal(SessionRunState.RunningTools, first.RunState);
+        Assert.Equal(CacheWarmthState.Hot, first.CacheWarmth);
+        Assert.Equal(TimeSpan.FromMinutes(5.5), first.CacheTtl);
+        var receipt = Assert.Single(first.Receipts);
+        Assert.Equal(1, receipt.StepCount);
+        Assert.Equal(new SessionTokenUsage(10_000, 20_000, 100, 50), receipt.Tokens);
+        Assert.Equal("exec_command", Assert.Single(Assert.Single(first.Turns).ToolCalls!));
+        Assert.Empty(first.Log.QuotaReadings);
+
+        clock.Now = Now.AddSeconds(1);
+        Append(path, TokenCount(clock.Now, 30_100, 30_000, 20_000, 100, 50, 10, 2));
+        var second = Assert.Single(monitor.Refresh().Sessions);
+        Assert.Equal(receipt.Tokens, Assert.Single(second.Receipts).Tokens);
+        Assert.Single(second.Turns);
+        Assert.Single(second.Log.QuotaReadings);
+        Assert.Equal(TimeSpan.FromMinutes(5.5) - TimeSpan.FromSeconds(1), second.CacheTtl);
+    }
+
+    [Fact]
+    public void CodexKeepsPartialRecordsForNextReadAndDerivesDeltasFromTotals()
+    {
+        var path = Rollout("partial");
+        Append(path, Codex(Now, "turn_context", new { model = "gpt-test" }));
+        var reader = new CodexRolloutReader(CodexRoot);
+        var initial = Assert.Single(reader.ReadSessions());
+        var record = Event(Now, new { type = "token_count", info = new { total_token_usage = new
+        {
+            total_tokens = 130, input_tokens = 100, cached_input_tokens = 25, output_tokens = 30, reasoning_output_tokens = 10
+        } } });
+        File.AppendAllText(path, record[..^1]);
+        Assert.Equal(initial.LastByteOffset, Assert.Single(reader.ReadSessions()).LastByteOffset);
+        File.AppendAllText(path, "}\n");
+        Append(path, Event(Now.AddSeconds(1), new { type = "token_count", info = new { total_token_usage = new
+        {
+            total_tokens = 195, input_tokens = 150, cached_input_tokens = 50, output_tokens = 45, reasoning_output_tokens = 12
+        } } }));
+        var log = Assert.Single(reader.ReadSessions());
+        Assert.Equal(new FileInfo(path).Length, log.LastByteOffset);
+        Assert.Equal(new SessionTokenUsage(75, 25, 30, 10), log.Turns[0].Tokens);
+        Assert.Equal(new SessionTokenUsage(25, 25, 15, 2), log.Turns[1].Tokens);
+    }
+
+    [Fact]
+    public void MonitorLinksCliDelegationsInBothDirectionsAndDoesNotChargeOtherProvider()
+    {
+        var agy = Transcript("agy-id");
+        var codex = Rollout("codex");
+        Append(agy, Agy("USER_INPUT", Now, "Start project"),
+            Agy("PLANNER_RESPONSE", Now.AddSeconds(1), fresh: 200, calls:
+                [new { name = "run_command", args = new { CommandLine = "codex exec \"Audit telemetry\"" } }]));
+        Append(codex, Codex(Now.AddSeconds(2), "session_meta", new { id = "codex-id" }),
+            Event(Now.AddSeconds(2), new { type = "user_message", message = "Audit telemetry" }),
+            Codex(Now.AddSeconds(3), "response_item", new { type = "function_call", name = "exec_command",
+                arguments = """{"cmd":"antigravity --session-id agy-id"}""" }),
+            TokenCount(Now.AddSeconds(4), 350, 300, 0, 50, 10, 4, 2));
+        using var monitor = Monitor(new ManualClock(Now.AddSeconds(5)),
+            new AntigravityTranscriptReader(AntigravityRoot), new CodexRolloutReader(CodexRoot));
+        var snapshot = monitor.Refresh();
+        var first = Assert.Single(snapshot.Sessions, s => s.Provider == AiProvider.Antigravity);
+        var second = Assert.Single(snapshot.Sessions, s => s.Provider == AiProvider.Codex);
+        Assert.Equal(200, first.Tokens.Fresh);
+        Assert.Equal(350, second.Tokens.Total);
+        Assert.Contains(first.Delegations, d => d.IsOutgoing && d.SessionId == "codex-id");
+        Assert.Contains(first.Delegations, d => !d.IsOutgoing && d.SessionId == "codex-id");
+        Assert.Contains(second.Delegations, d => d.IsOutgoing && d.SessionId == "agy-id");
+        Assert.Contains(second.Delegations, d => !d.IsOutgoing && d.SessionId == "agy-id");
+        Assert.Equal(2, Assert.Single(first.Receipts).Delegations.Count);
+        Assert.Equal(2, Assert.Single(second.Receipts).Delegations.Count);
+    }
+
+    [Fact]
+    public void MonitorFiltersTimeAndProviderAndFallsBackOnlyForThirtyMinutes()
+    {
+        var minutes = new[] { 31, 90, 180, 600, 1500 };
+        foreach (var age in minutes)
+        {
+            var time = Now.AddMinutes(-age);
+            File.WriteAllLines(Transcript($"agy-{age}"), [Agy("USER_INPUT", time, "Antigravity")]);
+            File.WriteAllLines(Rollout($"codex-{age}"), [Event(time, new { type = "user_message", message = "Codex" })]);
+        }
+
+        using var monitor = Monitor(new ManualClock(Now),
+            new AntigravityTranscriptReader(AntigravityRoot), new CodexRolloutReader(CodexRoot));
+        monitor.Refresh();
+        Assert.Equal(new[] { "codex-31", "codex-90", "codex-180" },
+            monitor.GetSnapshot(SessionWindow.Last30Minutes, AiProvider.Codex).Sessions.Select(s => s.Id));
+        Assert.Equal(4, monitor.GetSnapshot(SessionWindow.Last2Hours).Sessions.Count);
+        Assert.Equal(8, monitor.GetSnapshot(SessionWindow.Last24Hours).Sessions.Count);
+    }
+
+    [Fact]
+    public async Task WatcherPublishesAppendedTurnsWithoutManualRefresh()
+    {
+        var path = Transcript("watched");
+        Append(path, Agy("USER_INPUT", Now, "Check watcher"));
+        using var monitor = Monitor(new ManualClock(Now), new AntigravityTranscriptReader(AntigravityRoot));
+        var result = new TaskCompletionSource<SessionMonitorSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        monitor.SnapshotChanged += (_, snapshot) =>
+        {
+            if (snapshot.Sessions.SingleOrDefault()?.Receipts.SingleOrDefault()?.StepCount == 1)
+            {
+                result.TrySetResult(snapshot);
+            }
+        };
+        monitor.Start();
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Append(path, Agy("PLANNER_RESPONSE", Now, fresh: 500));
+        var updated = await result.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(timer.Elapsed >= TimeSpan.FromMilliseconds(200));
+        Assert.False(Assert.Single(updated.Sessions).IsRunning);
+    }
+
+    private SessionMonitorService Monitor(ManualClock clock, params ISessionTelemetrySource[] sources) =>
+        new(sources, History, clock);
+
+    private string Transcript(string name) => MakePath(AntigravityRoot, "brain", name, ".system_generated", "logs", "transcript.jsonl");
+    private string Rollout(string name) => MakePath(CodexRoot, "sessions", "2026", "11", "27", $"rollout-{name}.jsonl");
+
+    private static string MakePath(params string[] segments)
+    {
+        var path = Path.Combine(segments);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
+    }
+
+    private static void Append(string path, params string[] records) => File.AppendAllLines(path, records);
+
+    private static string Agy(string type, DateTimeOffset time, string? content = null, string? model = null,
+        long fresh = 0, long cache = 0, long output = 0, object[]? calls = null) =>
+        JsonSerializer.Serialize(new { type, created_at = time, content, model, input_tokens = fresh,
+            cache_read_tokens = cache, output_tokens = output, tool_calls = calls });
+
+    private static string Codex(DateTimeOffset timestamp, string type, object payload) => JsonSerializer.Serialize(new { timestamp, type, payload });
+    private static string Event(DateTimeOffset timestamp, object payload) => Codex(timestamp, "event_msg", payload);
+    private static string TokenCount(DateTimeOffset timestamp, long total, long input, long cache, long output, long reasoning,
+        double fiveHour, double weekly) => Event(timestamp, new
+    {
+        type = "token_count",
+        info = new
+        {
+            total_token_usage = new { total_tokens = total },
+            last_token_usage = new { input_tokens = input, cached_input_tokens = cache, output_tokens = output, reasoning_output_tokens = reasoning }
+        },
+        rate_limits = new
+        {
+            primary = new { used_percent = fiveHour, window_minutes = 300 },
+            secondary = new { used_percent = weekly, window_minutes = 10080 }
+        }
+    });
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+}
+

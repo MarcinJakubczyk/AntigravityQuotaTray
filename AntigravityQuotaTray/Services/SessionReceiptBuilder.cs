@@ -1,0 +1,110 @@
+using AntigravityQuotaTray.Models;
+using static AntigravityQuotaTray.Services.QuotaCapacityCalibrator;
+
+namespace AntigravityQuotaTray.Services;
+
+internal static class SessionReceiptBuilder
+{
+    internal static ConversationSession Build(SessionTelemetryLog log, Calibration calibration,
+        IReadOnlyList<SessionDelegationMatcher.Delegation> links, DateTimeOffset now)
+    {
+        var estimate = calibration.Capacities[log.Provider];
+        var turnsByPrompt = log.Turns.ToLookup(turn => turn.PromptIndex);
+        var (sessionTokens, sessionWeight) = Sum(log.Turns, log.Provider);
+        var sessionCost = estimate.Estimate(Sum(turnsByPrompt[null], log.Provider).Weight);
+        var receipts = new List<UserPromptReceipt>(log.Prompts.Count);
+
+        foreach (var prompt in log.Prompts)
+        {
+            var turns = turnsByPrompt[prompt.Index].ToArray();
+            var (tokens, weight) = Sum(turns, log.Provider);
+            var observed = calibration.Observations.GetValueOrDefault(new ReceiptKey(log.Provider, log.Id, prompt.Index));
+            var cost = observed.Combine(weight, estimate);
+            sessionCost = new QuotaCost(sessionCost.FiveHourPercent + cost.FiveHourPercent,
+                sessionCost.WeeklyPercent + cost.WeeklyPercent);
+            receipts.Add(new UserPromptReceipt(prompt, turns.Length, tokens, weight, cost, observed.FiveHourWeight > 0,
+                observed.WeeklyWeight > 0, sessionWeight == 0 ? 0 : weight / sessionWeight,
+                Tags(turns, tokens, cost, prompt.CompletedUtc.HasValue), Summaries(log, links, prompt.Index)));
+        }
+
+        var (warmth, ttl) = SessionAnalysisRules.Cache(log, now);
+        return new ConversationSession(log, SessionAnalysisRules.RunState(log, now), warmth, ttl, log.ContextTokens,
+            sessionTokens, sessionWeight, sessionCost, receipts.AsReadOnly(), Summaries(log, links));
+    }
+
+    private static (SessionTokenUsage Tokens, double Weight) Sum(IEnumerable<SessionTurn> turns, AiProvider provider)
+    {
+        var tokens = new SessionTokenUsage();
+        var weight = 0.0;
+        foreach (var turn in turns)
+        {
+            tokens += turn.Tokens;
+            weight += QuotaCapacityEstimate.WeightTokens(provider, turn.Tokens, turn.Model);
+        }
+
+        return (tokens, weight);
+    }
+
+    private static IReadOnlyList<PromptCostTag> Tags(SessionTurn[] turns, SessionTokenUsage tokens, QuotaCost cost,
+        bool complete)
+    {
+        var tags = new List<PromptCostTag>();
+        if (complete && cost.FiveHourPercent >= SessionAnalysisRules.HeavyPromptPercent)
+        {
+            tags.Add(PromptCostTag.HeavyPrompt);
+        }
+
+        if (turns.Any(turn => turn.Tokens.Context >= SessionAnalysisRules.HeavyContextThreshold))
+        {
+            tags.Add(PromptCostTag.HeavyContext);
+        }
+
+        if (turns.Any(turn => turn.CacheBust))
+        {
+            tags.Add(PromptCostTag.ModelSwitch);
+        }
+
+        if (turns.Any(SessionAnalysisRules.ColdMiss))
+        {
+            tags.Add(PromptCostTag.ColdCache);
+        }
+
+        if (turns.Length > SessionAnalysisRules.WasteLoopThreshold && turns.Any(HasToolsOrHighEffort))
+        {
+            tags.Add(PromptCostTag.ToolLoop);
+        }
+
+        if (tokens.CacheHit >= SessionAnalysisRules.HighCacheHit)
+        {
+            tags.Add(PromptCostTag.HighCacheHit);
+        }
+
+        return tags.AsReadOnly();
+    }
+
+    internal static bool HasToolsOrHighEffort(SessionTurn turn) =>
+        turn.ToolCalls is { Count: > 0 } ||
+        (turn.Effort?.Contains("xhigh", StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (turn.Model?.Contains("xhigh", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private static IReadOnlyList<LinkedDelegationSummary> Summaries(SessionTelemetryLog log,
+        IReadOnlyList<SessionDelegationMatcher.Delegation> links, int? promptIndex = null)
+    {
+        var summaries = new List<LinkedDelegationSummary>();
+        foreach (var link in links)
+        {
+            if (ReferenceEquals(link.Source, log) && (promptIndex is null || link.PromptIndex == promptIndex))
+            {
+                summaries.Add(new LinkedDelegationSummary(link.Target.Provider, link.Target.Id, link.Target.Title, true));
+            }
+
+            if (ReferenceEquals(link.Target, log) && (promptIndex is null || promptIndex == log.Prompts.FirstOrDefault()?.Index))
+            {
+                summaries.Add(new LinkedDelegationSummary(link.Source.Provider, link.Source.Id, link.Source.Title, false));
+            }
+        }
+
+        return Array.AsReadOnly(summaries.Distinct().ToArray());
+    }
+}
+
