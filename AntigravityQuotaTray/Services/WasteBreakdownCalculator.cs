@@ -17,14 +17,7 @@ public sealed class WasteBreakdownCalculator
     public WasteBreakdown Calculate(IEnumerable<SessionTelemetryLog> sessions, WasteWindow window, DateTimeOffset now,
         IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> capacities)
     {
-        var days = window switch
-        {
-            WasteWindow.Last24Hours => 1,
-            WasteWindow.Last7Days => 7,
-            WasteWindow.Last21Days => 21,
-            _ => throw new ArgumentOutOfRangeException(nameof(window))
-        };
-        var cutoff = now.AddDays(-days);
+        var cutoff = now - WindowLength(window);
         var usage = sessions.SelectMany(session => Classify(session, cutoff, now)).ToArray();
         var total = usage.Sum(entry => entry.Weight);
         return new WasteBreakdown(
@@ -33,6 +26,14 @@ public sealed class WasteBreakdownCalculator
             Summarize(usage, entry => entry.SessionWeight, total, capacities),
             Summarize(usage, entry => entry.Provider, total, capacities));
     }
+
+    internal static TimeSpan WindowLength(WasteWindow window) => TimeSpan.FromDays(window switch
+    {
+        WasteWindow.Last24Hours => 1,
+        WasteWindow.Last7Days => 7,
+        WasteWindow.Last21Days => 21,
+        _ => throw new ArgumentOutOfRangeException(nameof(window))
+    });
 
     private static IEnumerable<Usage> Classify(SessionTelemetryLog session, DateTimeOffset start, DateTimeOffset end)
     {

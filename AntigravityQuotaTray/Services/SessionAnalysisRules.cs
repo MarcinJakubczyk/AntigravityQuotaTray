@@ -15,11 +15,25 @@ internal static class SessionAnalysisRules
     internal static readonly TimeSpan ColdGap = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5.5);
 
+    internal static DateTimeOffset Cutoff(DateTimeOffset now, SessionWindow window) => window switch
+    {
+        SessionWindow.Last30Minutes => now.AddMinutes(-30),
+        SessionWindow.Last2Hours => now.AddHours(-2),
+        SessionWindow.Last24Hours => now.AddHours(-24),
+        _ => throw new ArgumentOutOfRangeException(nameof(window))
+    };
+
     internal static bool ColdMiss(SessionTurn turn) =>
         turn.SincePreviousTurn > ColdGap && turn.Tokens.Context > 0 && turn.Tokens.Cache == 0;
 
     internal static SessionRunState RunState(SessionTelemetryLog log, DateTimeOffset now) =>
         now - log.LastActivityUtc >= StaleAfter ? SessionRunState.Idle : log.RunState;
+
+    internal static ConversationSession AtTime(ConversationSession session, DateTimeOffset now)
+    {
+        var (warmth, ttl) = Cache(session.Log, now);
+        return session with { RunState = RunState(session.Log, now), CacheWarmth = warmth, CacheTtl = ttl };
+    }
 
     internal static (CacheWarmthState Warmth, TimeSpan? Ttl) Cache(SessionTelemetryLog log, DateTimeOffset now)
     {

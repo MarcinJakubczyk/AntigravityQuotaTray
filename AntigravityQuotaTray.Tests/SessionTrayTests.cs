@@ -1,4 +1,4 @@
-﻿using System.Drawing;
+using System.Drawing;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows.Controls;
@@ -304,7 +304,7 @@ public sealed class SessionTrayTests
     private static SessionMonitorSnapshot Snapshot(ConversationSession session) =>
         new(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>());
 
-    private static void RunSta(Action action)
+    internal static void RunSta(Action action)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>

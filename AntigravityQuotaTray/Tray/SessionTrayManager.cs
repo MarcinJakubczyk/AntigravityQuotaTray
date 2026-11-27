@@ -21,9 +21,11 @@ internal sealed class SessionTrayManager : IDisposable
     private readonly ToolStripMenuItem _hideItem = new();
     private readonly ToolStripMenuItem _exitItem = new();
     private readonly DispatcherTimer _animationTimer;
+    private readonly DispatcherTimer _popupClock;
     private AppSettings _settings;
     private SessionMonitorSnapshot? _snapshot;
     private ConversationSession? _session;
+    private ProviderAvailability? _providers;
     private SessionIconKey? _iconKey;
     private Icon[] _frames = [];
     private double _phase;
@@ -47,8 +49,9 @@ internal sealed class SessionTrayManager : IDisposable
             () => false, coordinator, settings.OpenOnHover);
         _popupController.PopupOpening += UpdatePopup;
         _popup.PinChanged += _popupController.OnPinChanged;
+        _popup.RefreshRequested += RequestRefresh;
 
-        _refreshItem.Click += (_, _) => RefreshRequested?.Invoke();
+        _refreshItem.Click += (_, _) => RequestRefresh();
         _toggleItem.Click += (_, _) => _popupController.ToggleVisibility();
         _limitsItem.Click += (_, _) => OpenLimitsRequested?.Invoke();
         _hideItem.Click += (_, _) => HideIconRequested?.Invoke();
@@ -61,6 +64,9 @@ internal sealed class SessionTrayManager : IDisposable
         _notifyIcon.MouseClick += _popupController.OnMouseClick;
         _animationTimer = new DispatcherTimer(DispatcherPriority.Background, popup.Dispatcher) { Interval = FrameInterval };
         _animationTimer.Tick += OnAnimationTick;
+        _popupClock = new DispatcherTimer(DispatcherPriority.Background, popup.Dispatcher) { Interval = TimeSpan.FromSeconds(15) };
+        _popupClock.Tick += OnPopupClock;
+        _popup.IsVisibleChanged += OnPopupVisibilityChanged;
 
         ApplySettings(settings);
     }
@@ -86,9 +92,30 @@ internal sealed class SessionTrayManager : IDisposable
         }
 
         _snapshot = snapshot;
-        _session = SessionTrayState.SelectSession(snapshot.Sessions);
+        SelectSession();
         UpdateDisplay();
     }
+
+    public void UpdateProviders(ProviderAvailability providers)
+    {
+        if (_providers != providers)
+        {
+            _providers = providers;
+            SelectSession();
+            UpdateDisplay();
+        }
+    }
+
+    private void SelectSession() => _session = _snapshot is { } snapshot
+        ? SessionTrayState.SelectSession(snapshot.Sessions
+            .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray())
+        : null;
+
+    private ProviderAvailability ActiveProviders => _providers ?? new(
+        _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Antigravity) == true,
+        _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Codex) == true);
+
+    private void RequestRefresh() => RefreshRequested?.Invoke();
 
     private void UpdateDisplay()
     {
@@ -140,7 +167,35 @@ internal sealed class SessionTrayManager : IDisposable
         }
     }
 
-    private void UpdatePopup() => _popup.UpdateView(_session, AppStrings.For(_settings.Language));
+    private void UpdatePopup()
+    {
+        var snapshot = _snapshot;
+        var now = DateTimeOffset.UtcNow;
+        if (snapshot is not null && now - snapshot.TimestampUtc >= _popupClock.Interval)
+        {
+            snapshot = snapshot with
+            {
+                TimestampUtc = now,
+                Sessions = snapshot.Sessions.Select(session => SessionAnalysisRules.AtTime(session, now)).ToArray()
+            };
+        }
+
+        _popup.UpdateView(snapshot, ActiveProviders, AppStrings.For(_settings.Language));
+    }
+
+    private void OnPopupVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
+    {
+        _popupClock.IsEnabled = _popup.IsVisible;
+    }
+
+    private void OnPopupClock(object? sender, EventArgs e)
+    {
+        // The monitor stops ticking when all sessions are idle and their caches have expired.
+        if (_snapshot is { } snapshot && DateTimeOffset.UtcNow - snapshot.TimestampUtc >= _popupClock.Interval)
+        {
+            UpdatePopup();
+        }
+    }
 
     private static Icon[] RenderFrames(SessionIconKey key)
     {
@@ -189,8 +244,11 @@ internal sealed class SessionTrayManager : IDisposable
         }
 
         _disposed = true;
+        _popupClock.Stop();
+        _popup.IsVisibleChanged -= OnPopupVisibilityChanged;
         _animationTimer.Stop();
         _popup.PinChanged -= _popupController.OnPinChanged;
+        _popup.RefreshRequested -= RequestRefresh;
         _popupController.Dispose();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();

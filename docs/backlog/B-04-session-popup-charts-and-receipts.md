@@ -1,6 +1,6 @@
 # B-04 — Okno analityki sesji `SessionPopupWindow` z wykresem kołowym strat (Donut), wykresem tur i rachunkami zapytań
 
-- **Status:** `Do zrobienia`
+- **Status:** `Zrobione` (`2026-11-27`)
 - **Obszar:** `UI/SessionPopupWindow.*`, `UI/WasteBreakdownChartControl.cs`, `UI/SessionTimelineChartControl.cs`, `Services/AppStrings.cs`, `App.xaml.cs`
 - **Data utworzenia:** `2026-11-27`
 
@@ -48,7 +48,7 @@ Stworzenie drugiego ciemnego okna popup (`SessionPopupWindow`, otwieranego na ho
 
 ## 4. Kryteria akceptacji i weryfikacja
 
-- [ ] Najechanie i kliknięcie drugiej ikony w trayu płynnie otwiera/przypina `SessionPopupWindow` bez nachodzenia na nieprzypięte `PopupWindow`.
-- [ ] Wykresy `WasteBreakdownChartControl` (Donut) oraz `SessionTimelineChartControl` poprawnie przełączają tryby po kliknięciu i wyświetlają dymki szczegółów pod kursorem.
-- [ ] Lista Smart Accordion rozwija wybraną sesję, prezentując pasek TTL Ogień/Lód, 4 KPI w tokenach i `%`, rachunki `UserPromptReceipt` i porady `Cost Coach` (zarówno dla sesji Antigravity, jak i OpenAI Codex).
-- [ ] Wszystkie testy jednostkowe przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a wersja Release buduje się i publikuje do `publish\`.
+- [x] Najechanie i kliknięcie drugiej ikony w trayu płynnie otwiera/przypina `SessionPopupWindow` bez nachodzenia na nieprzypięte `PopupWindow`.
+- [x] Wykresy `WasteBreakdownChartControl` (Donut) oraz `SessionTimelineChartControl` poprawnie przełączają tryby po kliknięciu i wyświetlają dymki szczegółów pod kursorem.
+- [x] Lista Smart Accordion rozwija wybraną sesję, prezentując pasek TTL Ogień/Lód, 4 KPI w tokenach i `%`, rachunki `UserPromptReceipt` i porady `Cost Coach` (zarówno dla sesji Antigravity, jak i OpenAI Codex).
+- [x] Wszystkie testy jednostkowe przechodzą (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a wersja Release buduje się i publikuje do `publish\`.

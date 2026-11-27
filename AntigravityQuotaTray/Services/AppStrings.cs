@@ -100,6 +100,8 @@ public sealed record StringBundle(
     string LegendCodexWeekly,
     string ModelActivity)
 {
+    internal SessionAnalyticsStrings Analytics => NumberLocale == "pl-PL" ? SessionAnalyticsStrings.Polish : SessionAnalyticsStrings.English;
+
     internal string DescribeSessionRunState(SessionRunState state) => state switch
     {
         SessionRunState.Thinking => SessionRunning,
@@ -318,5 +320,140 @@ public static class AppStrings
     {
         AppLanguage.Pl => Polish,
         _ => English
+    };
+}
+
+internal sealed record SessionAnalyticsStrings
+{
+    public required string StartingPool { get; init; }
+    public required string WeightedTokens { get; init; }
+    public required string Weekly { get; init; }
+    public required string All { get; init; }
+    public required string Waste { get; init; }
+    public required string WasteShare { get; init; }
+    public required string SwitchView { get; init; }
+    public required string NoUsage { get; init; }
+    public required string NoRecent { get; init; }
+    public required string RecentFallback { get; init; }
+    public required string Fresh { get; init; }
+    public required string Cache { get; init; }
+    public required string Output { get; init; }
+    public required string Total { get; init; }
+    public required string Context { get; init; }
+    public required string UnknownModel { get; init; }
+    public required string FireAndIce { get; init; }
+    public required string Resume { get; init; }
+    public required string NoCacheTtl { get; init; }
+    public required string Requests { get; init; }
+    public required string NoRequests { get; init; }
+    public required string NoPrompt { get; init; }
+    public required string Steps { get; init; }
+    public required string Observed { get; init; }
+    public required string Estimated { get; init; }
+    public required string Coach { get; init; }
+    public required string NoAdvice { get; init; }
+    public required string Tools { get; init; }
+    public required string NoTools { get; init; }
+    public required string Compact { get; init; }
+    public required string CacheReload { get; init; }
+    public required string NoTurnWarning { get; init; }
+    public required string Reference { get; init; }
+    public required string DefaultModel { get; init; }
+    public required IReadOnlyList<string> WasteModes { get; init; }
+    public required IReadOnlyList<string> Categories { get; init; }
+    public required IReadOnlyList<string> CategoryTips { get; init; }
+    public required IReadOnlyList<string> WeightTips { get; init; }
+    public required IReadOnlyList<string> Tags { get; init; }
+    public required IReadOnlyList<string> Advice { get; init; }
+    public required IReadOnlyList<string> TimelineModes { get; init; }
+
+    internal static SessionAnalyticsStrings English { get; } = new()
+    {
+        StartingPool = "Your starting quota",
+        WeightedTokens = "weighted tokens",
+        Weekly = "weekly",
+        All = "All",
+        Waste = "Where does your quota go?",
+        WasteShare = "potential waste",
+        SwitchView = "Click to change view",
+        NoUsage = "No token usage in this period.",
+        NoRecent = "No sessions in this period.",
+        RecentFallback = "Recent sessions outside this period",
+        Fresh = "Fresh input",
+        Cache = "Cache read",
+        Output = "Output",
+        Total = "Total",
+        Context = "Context",
+        UnknownModel = "Unknown model",
+        FireAndIce = "Fire and Ice",
+        Resume = "Extra cost after cache expiry: {0}",
+        NoCacheTtl = "No cache expiry estimate",
+        Requests = "Your requests in this session",
+        NoRequests = "No recorded requests.",
+        NoPrompt = "Untitled request",
+        Steps = "Steps: {0}",
+        Observed = "Measured quota usage",
+        Estimated = "Estimated quota usage",
+        Coach = "Cost Coach",
+        NoAdvice = "No cost advice for this session yet.",
+        Tools = "Tools",
+        NoTools = "None",
+        Compact = "Consider /compact",
+        CacheReload = "Cache reload",
+        NoTurnWarning = "No cost warnings",
+        Reference = "Estimated cost per 100,000 fresh tokens by model",
+        DefaultModel = "Base model",
+        WasteModes = ["Efficient work vs waste", "Which models use the most?", "Session weight", "Usage by provider"],
+        Categories = ["Missing /compact (>80k)", "Model switching", "Cold cache (>5m)", "Long loops / xHigh (>15 steps)", "Efficient work (≤80k)"],
+        CategoryTips = ["Use /compact before sending another request in a large context.", "Keep the same model to reuse its cached context.", "Send related requests within five minutes to reuse the cache.", "Split a long task into smaller requests or lower the reasoning effort.", "Keep the context small and reuse warm cache."],
+        WeightTips = ["Keep related work together to reuse context.", "Monitor context before adding more material.", "Consider compacting the context or narrowing the next task.", "Split independent tasks into separate sessions."],
+        Tags = ["Costly request", "Large context", "Model switch", "Cold cache", "Tool loop", "High cache hit"],
+        Advice = ["The prompt cache is warm.", "The prompt cache is nearing expiry.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache."],
+        TimelineModes = ["Cost by turn", "Context growth over time"],
+    };
+
+    internal static SessionAnalyticsStrings Polish { get; } = new()
+    {
+        StartingPool = "Twoje limity na starcie",
+        WeightedTokens = "tokenów ważonych",
+        Weekly = "tyg.",
+        All = "Wszystkie",
+        Waste = "Na co schodzi Twój limit?",
+        WasteShare = "potencjalne straty",
+        SwitchView = "Kliknij, aby zmienić widok",
+        NoUsage = "Brak zużycia tokenów w tym okresie.",
+        NoRecent = "Brak sesji w tym okresie.",
+        RecentFallback = "Ostatnie sesje spoza tego okresu",
+        Fresh = "Świeże wejście",
+        Cache = "Odczyt z cache",
+        Output = "Wyjście",
+        Total = "Razem",
+        Context = "Kontekst",
+        UnknownModel = "Nieznany model",
+        FireAndIce = "Ogień i Lód",
+        Resume = "Dodatkowy koszt po wygaśnięciu cache: {0}",
+        NoCacheTtl = "Brak szacowanego czasu wygaśnięcia cache",
+        Requests = "Twoje zapytania w tej sesji",
+        NoRequests = "Brak zarejestrowanych zapytań.",
+        NoPrompt = "Zapytanie bez treści",
+        Steps = "Kroki: {0}",
+        Observed = "Zmierzono zużycie limitu",
+        Estimated = "Oszacowano zużycie limitu",
+        Coach = "Doradca kosztów",
+        NoAdvice = "Brak porad kosztowych dla tej sesji.",
+        Tools = "Narzędzia",
+        NoTools = "Brak",
+        Compact = "Rozważ /compact",
+        CacheReload = "Przeładowanie bez cache",
+        NoTurnWarning = "Brak ostrzeżeń kosztowych",
+        Reference = "Szacowany koszt 100 000 świeżych tokenów według modelu",
+        DefaultModel = "Model bazowy",
+        WasteModes = ["Efektywna praca i straty", "Które modele zjadają najwięcej?", "Waga sesji", "Podział wykorzystania wg dostawców"],
+        Categories = ["Brak /compact (>80k)", "Żonglowanie modelami", "Zimny cache (>5 min)", "Długie pętle / xHigh (>15 kroków)", "Optymalna praca (≤80k)"],
+        CategoryTips = ["Użyj /compact przed kolejnym zapytaniem w dużym kontekście.", "Pozostań przy tym samym modelu, aby ponownie użyć kontekstu z cache.", "Wysyłaj powiązane zapytania w ciągu pięciu minut, aby wykorzystać cache.", "Podziel długie zadanie na mniejsze zapytania lub zmniejsz poziom rozumowania.", "Utrzymuj mały kontekst i korzystaj z ciepłego cache."],
+        WeightTips = ["Grupuj powiązaną pracę, aby ponownie używać kontekstu.", "Sprawdź kontekst przed dodaniem kolejnych materiałów.", "Rozważ skompaktowanie kontekstu lub zawężenie kolejnego zadania.", "Rozdziel niezależne zadania na osobne sesje."],
+        Tags = ["Kosztowne zapytanie", "Duży kontekst", "Zmiana modelu", "Zimny cache", "Pętla narzędzi", "Wysoki udział cache"],
+        Advice = ["Cache zapytań jest ciepły.", "Cache zapytań wkrótce wygaśnie.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache."],
+        TimelineModes = ["Koszt kolejnych tur", "Wzrost kontekstu w czasie"],
     };
 }

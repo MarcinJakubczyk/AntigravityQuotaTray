@@ -385,6 +385,7 @@ public partial class App : Application
         var history = _historyStore?.LoadRange(TimeSpan.FromDays(7)) ?? [];
         _popup?.UpdateView(snapshot, history, _settings, _antigravityEvents, codex?.ModelEvents, _providers);
         _trayManager?.UpdateDisplay(snapshot, _settings, _providers);
+        _sessionTrayManager?.UpdateProviders(_providers);
     }
 
     private void OnSettingsChanged(AppSettings updated)

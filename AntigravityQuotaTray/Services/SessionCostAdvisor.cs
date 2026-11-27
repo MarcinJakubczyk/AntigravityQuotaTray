@@ -72,14 +72,18 @@ public sealed class SessionCostAdvisor
             CacheWarmthState.Cooling => (SessionAdviceKind.CacheCooling, "The prompt cache is nearing expiry."),
             _ => (SessionAdviceKind.CacheCold, "Resuming may reload the context as fresh input.")
         };
+        return new SessionAdvice(kind, message, new SessionTokenUsage(session.ContextTokens, 0, 0),
+            ResumeCost(session, capacity), EstimatedFreshTokens: session.ContextTokens);
+    }
+
+    internal static QuotaCost ResumeCost(ConversationSession session, QuotaCapacityEstimate capacity)
+    {
         var context = session.ContextTokens;
         var model = session.Log.CurrentModel;
         var cold = new SessionTokenUsage(context, 0, 0);
         var hot = new SessionTokenUsage(0, context, 0);
         var difference = QuotaCapacityEstimate.WeightTokens(session.Provider, cold, model) -
             QuotaCapacityEstimate.WeightTokens(session.Provider, hot, model);
-        return new SessionAdvice(kind, message, cold, capacity.Estimate(difference),
-            EstimatedFreshTokens: context);
+        return capacity.Estimate(difference);
     }
 }
-

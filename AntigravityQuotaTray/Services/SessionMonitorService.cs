@@ -77,16 +77,9 @@ public sealed class SessionMonitorService : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var snapshot = MakeSnapshot(_clock.GetUtcNow());
-            var period = window switch
-            {
-                SessionWindow.Last30Minutes => TimeSpan.FromMinutes(30),
-                SessionWindow.Last2Hours => TimeSpan.FromHours(2),
-                SessionWindow.Last24Hours => TimeSpan.FromHours(24),
-                _ => throw new ArgumentOutOfRangeException(nameof(window))
-            };
             var eligible = snapshot.Sessions.Where(session => (!provider.HasValue || session.Provider == provider) &&
                 session.LastActivityUtc <= snapshot.TimestampUtc).ToArray();
-            var cutoff = snapshot.TimestampUtc - period;
+            var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, window);
             var matching = eligible.Where(session => session.LastActivityUtc >= cutoff).ToArray();
             return snapshot with
             {
@@ -157,11 +150,7 @@ public sealed class SessionMonitorService : IDisposable
 
     private SessionMonitorSnapshot MakeSnapshot(DateTimeOffset now)
     {
-        var sessions = _sessions.Select(session =>
-        {
-            var (warmth, ttl) = SessionAnalysisRules.Cache(session.Log, now);
-            return session with { RunState = SessionAnalysisRules.RunState(session.Log, now), CacheWarmth = warmth, CacheTtl = ttl };
-        }).ToArray();
+        var sessions = _sessions.Select(session => SessionAnalysisRules.AtTime(session, now)).ToArray();
         return new SessionMonitorSnapshot(now, Array.AsReadOnly(sessions), _capacities);
     }
 
