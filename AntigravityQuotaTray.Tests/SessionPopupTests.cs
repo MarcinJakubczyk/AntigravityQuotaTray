@@ -195,6 +195,27 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void SessionPopupDeduplicatesRepeatedSessionKeysAcrossUpdates()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            var first = Session(AiProvider.Codex, "dup-id", Now);
+            var duplicate = Session(AiProvider.Codex, "dup-id", Now.AddSeconds(-5));
+            var other = Session(AiProvider.Antigravity, "other-id", Now.AddSeconds(-10));
+            var capacities = QuotaCapacityCalibrator.Analyze([], []).Capacities;
+            var providers = new ProviderAvailability(true, true);
+
+            popup.UpdateView(new(Now, [first, duplicate], capacities), providers, AppStrings.English);
+            Assert.Single(popup.Accordion.Children);
+
+            popup.UpdateView(new(Now.AddSeconds(1), [first, duplicate, other], capacities), providers, AppStrings.English);
+            Assert.Equal(2, popup.Accordion.Children.Count);
+            popup.Close();
+        });
+    }
+
     private static ConversationSession Session(AiProvider provider, string id, DateTimeOffset timestamp)
     {
         var model = provider == AiProvider.Antigravity ? "claude-opus" : "gpt-5.1-codex";

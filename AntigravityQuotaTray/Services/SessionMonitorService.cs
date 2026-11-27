@@ -95,7 +95,8 @@ public sealed class SessionMonitorService : IDisposable
         var logs = _sources.SelectMany(source => source.ReadSessions())
             .Where(log => log.LastActivityUtc != default || log.QuotaReadings.Count > 0)
             .OrderByDescending(log => log.LastActivityUtc).ThenBy(log => log.Provider)
-            .ThenBy(log => log.Id, StringComparer.OrdinalIgnoreCase).ToArray();
+            .ThenBy(log => log.Id, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(log => (log.Provider, log.Id.ToUpperInvariant())).ToArray();
         var history = ReadHistory(now);
         if (!logs.SequenceEqual(_logs) || !ReferenceEquals(history, _points) ||
             now - _lastCalibration >= TimeSpan.FromHours(1) || now < _lastCalibration)

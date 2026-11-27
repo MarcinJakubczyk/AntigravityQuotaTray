@@ -245,12 +245,18 @@ public partial class SessionPopupWindow : Window
 
     private void RenderAccordion(IReadOnlyList<ConversationSession> sessions)
     {
-        if (!_rows.Select(row => row.Key).SequenceEqual(sessions.Select(SessionKey.From)))
+        var uniqueSessions = sessions.DistinctBy(SessionKey.From).ToArray();
+        if (!_rows.Select(row => row.Key).SequenceEqual(uniqueSessions.Select(SessionKey.From)))
         {
-            var existing = _rows.ToDictionary(row => row.Key);
+            var existing = new Dictionary<SessionKey, SessionRow>(_rows.Count);
+            foreach (var row in _rows)
+            {
+                existing.TryAdd(row.Key, row);
+            }
+
             _rows.Clear();
             Accordion.Children.Clear();
-            foreach (var session in sessions)
+            foreach (var session in uniqueSessions)
             {
                 var key = SessionKey.From(session);
                 var row = existing.GetValueOrDefault(key) ?? CreateRow(key);
@@ -259,10 +265,10 @@ public partial class SessionPopupWindow : Window
             }
         }
 
-        var selected = _selection.Update(sessions);
-        for (var i = 0; i < sessions.Count; i++)
+        var selected = _selection.Update(uniqueSessions);
+        for (var i = 0; i < uniqueSessions.Length; i++)
         {
-            var session = sessions[i];
+            var session = uniqueSessions[i];
             var row = _rows[i];
             RenderHeader(row, session);
             row.Header.IsChecked = row.Key == selected;

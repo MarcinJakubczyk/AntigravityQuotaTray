@@ -39,7 +39,8 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         switch (record.Text("type"))
         {
             case "session_meta":
-                log.Id = payload.Text("id") ?? payload.Text("session_id") ?? log.Id;
+                // Forked or subagent rollouts replay the parent's session_meta after their own; keep the first id.
+                log.Id ??= payload.Text("id") ?? payload.Text("session_id");
                 SetTitle(payload, log);
                 break;
             case "turn_context":

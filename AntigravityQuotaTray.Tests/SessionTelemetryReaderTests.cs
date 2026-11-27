@@ -292,6 +292,31 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.False(Assert.Single(updated.Sessions).IsRunning);
     }
 
+    [Fact]
+    public void CodexForkedRolloutKeepsOwnIdAndMonitorDeduplicatesSameKey()
+    {
+        var parent = Rollout("parent");
+        var forkedChild = Rollout("child");
+        var duplicate = Rollout("duplicate");
+        Append(parent,
+            Codex(Now, "session_meta", new { id = "parent-id", title = "Parent session" }),
+            Event(Now.AddSeconds(1), new { type = "user_message", message = "Parent work" }));
+        Append(forkedChild,
+            Codex(Now.AddSeconds(2), "session_meta", new { id = "child-id", forked_from_id = "parent-id" }),
+            Codex(Now.AddSeconds(2), "session_meta", new { id = "parent-id" }),
+            Event(Now.AddSeconds(3), new { type = "user_message", message = "Child subagent work" }));
+        Append(duplicate,
+            Codex(Now.AddSeconds(4), "session_meta", new { id = "parent-id" }),
+            Event(Now.AddSeconds(5), new { type = "user_message", message = "Duplicate file for parent" }));
+
+        using var monitor = Monitor(new ManualClock(Now.AddSeconds(10)), new CodexRolloutReader(CodexRoot));
+        var sessions = monitor.Refresh().Sessions;
+
+        Assert.Equal(2, sessions.Count);
+        Assert.Contains(sessions, s => s.Id == "child-id");
+        Assert.Single(sessions, s => s.Id == "parent-id");
+    }
+
     private SessionMonitorService Monitor(ManualClock clock, params ISessionTelemetrySource[] sources) =>
         new(sources, History, clock);
 
