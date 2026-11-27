@@ -91,17 +91,8 @@ public sealed class CreditsChartControl : FrameworkElement
 
     public static (int YMin, int YMax) ComputeYAxisBounds(int minCredits, int maxCredits)
     {
-        var span = Math.Max(0, maxCredits - minCredits);
-        var pad = Math.Max(2, (int)Math.Ceiling(span * 0.15));
-        var yMin = Math.Max(0, minCredits - pad);
-        var yMax = maxCredits + pad;
-
-        if (yMax <= yMin)
-        {
-            yMax = yMin + 10;
-        }
-
-        return (yMin, yMax);
+        var yMax = Math.Max(10, maxCredits);
+        return (0, yMax);
     }
 
     public void SetData(
@@ -236,7 +227,8 @@ public sealed class CreditsChartControl : FrameworkElement
             coords.Add(new Point(MapTimeX(p.T), MapY(p.Cr!.Value)));
         }
 
-        dc.PushClip(new RectangleGeometry(plot));
+        var clipRect = new Rect(plot.Left, plot.Top - 2, plot.Width, plot.Height + 4);
+        dc.PushClip(new RectangleGeometry(clipRect));
         try
         {
             if (coords.Count >= 2)

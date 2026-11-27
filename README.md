@@ -97,7 +97,7 @@ AntigravityQuotaTray/
 │   │   ├── TrayIconRenderer.cs         # 32x32 Gemini tray icon renderer (3 styles) and tooltip
 │   │   └── TrayManager.cs              # NotifyIcon, hover/click handling, dark context menu
 │   └── UI/
-│       ├── CreditsChartControl.cs      # Conditional prepaid credits burn-down chart with auto-scaled Y axis
+│       ├── CreditsChartControl.cs      # Conditional prepaid credits burn-down chart (zero-based Y axis)
 │       ├── HistoryChartControl.cs      # Vector usage history chart with hover tooltip
 │       └── PopupWindow.xaml / .cs      # Dark draggable/scrollable popup window and settings
 ├── AntigravityQuotaTray.Tests/

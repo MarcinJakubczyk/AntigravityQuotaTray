@@ -690,16 +690,15 @@ public sealed class QuotaAppTests : IDisposable
     }
 
     [Fact]
-    public void CreditsChartControl_ComputeYAxisBounds_AutoScalesAndClampsAtZero()
+    public void CreditsChartControl_ComputeYAxisBounds_AnchorsAtZero()
     {
         var (yMin, yMax) = AntigravityQuotaTray.UI.CreditsChartControl.ComputeYAxisBounds(2294, 2336);
-        Assert.True(yMin < 2294);
-        Assert.True(yMax > 2336);
-        Assert.True(yMax - yMin < 100);
+        Assert.Equal(0, yMin);
+        Assert.Equal(2336, yMax);
 
         var (lowMin, lowMax) = AntigravityQuotaTray.UI.CreditsChartControl.ComputeYAxisBounds(0, 5);
         Assert.Equal(0, lowMin);
-        Assert.True(lowMax > 5);
+        Assert.Equal(10, lowMax);
     }
 
     [Fact]
