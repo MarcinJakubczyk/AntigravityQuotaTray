@@ -17,6 +17,7 @@ public sealed class SettingsStore
             new SettingsEnumConverter<ProviderDetectionMode>(),
             new SettingsEnumConverter<PrimaryQuotaSource>(),
             new SettingsEnumConverter<TrayIconStyle>(),
+            new SettingsEnumConverter<SessionIconStyle>(),
             new SettingsEnumConverter<AppLanguage>()
         }
     };

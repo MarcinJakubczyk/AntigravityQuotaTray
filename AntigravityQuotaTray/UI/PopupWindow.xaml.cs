@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.Tray;
 
 namespace AntigravityQuotaTray.UI;
 
@@ -58,56 +59,7 @@ public partial class PopupWindow : Window
         Closed += (_, _) => _countdownTimer.Stop();
     }
 
-    public void UpdateMaxHeightForWorkArea(double workHeightDip)
-    {
-        MaxHeight = Math.Max(300.0, workHeightDip - 20.0);
-    }
-
-    public void EnsureWithinWorkingArea()
-    {
-        if (!IsVisible || Left < -5000 || Top < -5000)
-        {
-            return;
-        }
-
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
-        var scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
-
-        var centerPxX = (int)Math.Round((Left + (ActualWidth / 2.0)) * scaleX);
-        var centerPxY = (int)Math.Round((Top + (ActualHeight / 2.0)) * scaleY);
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(centerPxX, centerPxY));
-        var workArea = screen.WorkingArea;
-
-        var workLeft = workArea.Left / scaleX;
-        var workTop = workArea.Top / scaleY;
-        var workRight = workArea.Right / scaleX;
-        var workBottom = workArea.Bottom / scaleY;
-        const double margin = 10.0;
-
-        UpdateMaxHeightForWorkArea(workBottom - workTop);
-
-        var width = ActualWidth > 0 ? ActualWidth : Width;
-        var height = ActualHeight > 0 ? ActualHeight : 480;
-
-        if (Left + width > workRight - margin)
-        {
-            Left = Math.Max(workLeft + margin, workRight - width - margin);
-        }
-        else if (Left < workLeft + margin)
-        {
-            Left = workLeft + margin;
-        }
-
-        if (Top + height > workBottom - margin)
-        {
-            Top = Math.Max(workTop + margin, workBottom - height - margin);
-        }
-        else if (Top < workTop + margin)
-        {
-            Top = workTop + margin;
-        }
-    }
+    public void EnsureWithinWorkingArea() => PopupPlacementHelper.EnsureWithinWorkingArea(this);
 
     private void OnPopupSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -433,6 +385,8 @@ public partial class PopupWindow : Window
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
             PausePollingCheck.IsChecked = settings.PausePollingWhenIdeClosed;
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
+            ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
+            SelectComboByTag(SessionStyleCombo, settings.SessionIconStyle.ToString());
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
             ShowClaudeCheck.IsChecked = settings.ShowClaudeOnChart;
@@ -503,6 +457,11 @@ public partial class PopupWindow : Window
         StyleNumberItem.Content = s.StyleNumberWithWeeklyBar;
         StyleDualBarsItem.Content = s.StyleDualBars;
         StyleRingGaugeItem.Content = s.StyleRingGauge;
+        ShowSessionIconCheck.Content = s.ShowSessionMonitorIcon;
+        SessionStyleLabelText.Text = s.SessionIconStyleLabel;
+        SessionRingItem.Content = s.SessionStyleRing;
+        SessionCacheBarItem.Content = s.SessionStyleCacheBar;
+        SessionSparkBarsItem.Content = s.SessionStyleSparkBars;
 
         OpenOnHoverCheck.Content = s.OpenOnHoverCheck;
         AutostartCheck.Content = s.AutostartCheck;
@@ -748,6 +707,23 @@ public partial class PopupWindow : Window
             Enum.TryParse<TrayIconStyle>(cbi.Tag?.ToString(), out var style))
         {
             _settings.TrayIconStyle = style;
+            SettingsChanged?.Invoke(_settings);
+        }
+    }
+
+    private void OnShowSessionIconChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.ShowSessionMonitorIcon = ShowSessionIconCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnSessionStyleChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_suppressSettingEvents && SessionStyleCombo.SelectedItem is ComboBoxItem item &&
+            Enum.TryParse<SessionIconStyle>(item.Tag?.ToString(), out var style))
+        {
+            _settings.SessionIconStyle = style;
             SettingsChanged?.Invoke(_settings);
         }
     }

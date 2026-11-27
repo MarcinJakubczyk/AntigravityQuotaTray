@@ -30,6 +30,9 @@ public partial class App : Application
     private bool _shuttingDown;
     private PopupWindow? _popup;
     private TrayManager? _trayManager;
+    private SessionPopupWindow? _sessionPopup;
+    private SessionTrayManager? _sessionTrayManager;
+    private SessionMonitorService? _sessionMonitor;
     private DispatcherTimer? _pollTimer;
 
     internal static readonly TimeSpan AutoRefreshCooldown = TimeSpan.FromSeconds(90);
@@ -85,7 +88,11 @@ public partial class App : Application
             _lastPruneUtc = DateTimeOffset.UtcNow;
 
             _popup = new PopupWindow(_settings);
-            _trayManager = new TrayManager(_popup, _settings);
+            var popupCoordinator = new TrayPopupCoordinator();
+            _trayManager = new TrayManager(_popup, _settings, popupCoordinator);
+            _sessionPopup = new SessionPopupWindow(_settings.Language);
+            _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, popupCoordinator);
+            _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
 
             WireEvents();
 
@@ -101,6 +108,7 @@ public partial class App : Application
 
             _logger.Info($"Startup complete. Tray icon initialized. Triggering initial quota fetch.");
             _ = RefreshQuotaAsync();
+            _ = StartSessionMonitorAsync(_sessionMonitor);
         }
         catch (Exception ex)
         {
@@ -131,7 +139,7 @@ public partial class App : Application
 
     private void WireEvents()
     {
-        if (_popup is null || _trayManager is null)
+        if (_popup is null || _trayManager is null || _sessionTrayManager is null || _sessionMonitor is null)
         {
             return;
         }
@@ -146,6 +154,67 @@ public partial class App : Application
         _trayManager.AutostartToggledFromMenu += OnAutostartToggledFromMenu;
         _trayManager.OpenDataFolderRequested += OpenDataFolder;
         _trayManager.ExitRequested += ShutdownApp;
+
+        _sessionTrayManager.RefreshRequested += async () => await RefreshSessionsAsync();
+        _sessionTrayManager.OpenLimitsRequested += _trayManager.ShowPopupFromClick;
+        _sessionTrayManager.HideIconRequested += () =>
+        {
+            _settings.ShowSessionMonitorIcon = false;
+            OnSettingsChanged(_settings);
+        };
+        _sessionTrayManager.ExitRequested += ShutdownApp;
+        _sessionMonitor.SnapshotChanged += OnSessionSnapshotChanged;
+    }
+
+    private async Task StartSessionMonitorAsync(SessionMonitorService monitor)
+    {
+        try
+        {
+            await Task.Run(monitor.Start);
+        }
+        catch (Exception exception) when (!_shuttingDown || exception is not ObjectDisposedException)
+        {
+            _logger?.Warn("Unable to start session monitoring.", exception);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutdown completed before the background startup ran.
+        }
+    }
+
+    private async Task RefreshSessionsAsync()
+    {
+        if (_sessionMonitor is not { } monitor)
+        {
+            return;
+        }
+
+        try
+        {
+            var snapshot = await Task.Run(monitor.Refresh);
+            ApplySessionSnapshot(snapshot);
+        }
+        catch (Exception exception) when (!_shuttingDown || exception is not ObjectDisposedException)
+        {
+            _logger?.Warn("Unable to refresh session telemetry.", exception);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutdown completed before the background refresh ran.
+        }
+    }
+
+    private void OnSessionSnapshotChanged(object? sender, SessionMonitorSnapshot snapshot)
+    {
+        _ = Dispatcher.InvokeAsync(() => ApplySessionSnapshot(snapshot), DispatcherPriority.Background);
+    }
+
+    private void ApplySessionSnapshot(SessionMonitorSnapshot snapshot)
+    {
+        if (!_shuttingDown)
+        {
+            _sessionTrayManager?.UpdateSnapshot(snapshot);
+        }
     }
 
     internal static bool ShouldAutoRefreshOnPopupOpen(bool isFetching, DateTimeOffset lastRefreshUtc, DateTimeOffset nowUtc) =>
@@ -322,6 +391,7 @@ public partial class App : Application
     {
         _settings = updated;
         _settingsStore?.Save(updated);
+        _sessionTrayManager?.ApplySettings(updated);
 
         try
         {
@@ -385,9 +455,22 @@ public partial class App : Application
         _shuttingDown = true;
         _logger?.Info("Shutdown requested by user.");
         _pollTimer?.Stop();
-        _trayManager?.Dispose();
+        DisposeTrayAndSessionMonitor();
+        _sessionPopup?.CloseForShutdown();
         _popup?.Close();
         Shutdown();
+    }
+
+    private void DisposeTrayAndSessionMonitor()
+    {
+        _trayManager?.Dispose();
+        _sessionTrayManager?.Dispose();
+        if (_sessionMonitor is { } monitor)
+        {
+            monitor.SnapshotChanged -= OnSessionSnapshotChanged;
+            monitor.Dispose();
+            _sessionMonitor = null;
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -395,7 +478,7 @@ public partial class App : Application
         _shuttingDown = true;
         _logger?.Info($"Application exiting (code={e.ApplicationExitCode}, ownsMutex={_ownsMutex}).");
         _pollTimer?.Stop();
-        _trayManager?.Dispose();
+        DisposeTrayAndSessionMonitor();
         if (_ownsMutex)
         {
             try

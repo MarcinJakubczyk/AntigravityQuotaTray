@@ -1,6 +1,7 @@
 namespace AntigravityQuotaTray.Models;
 
 public enum AiProvider { Antigravity, Codex }
+public enum SessionIconStyle { ContextFireIceRing, ContextNumberWithCacheBar, TokenSparkBars }
 public enum SessionRunState { Idle, Thinking, RunningTools }
 public enum CacheWarmthState { Hot, Cooling, Cold }
 public enum SessionWindow { Last30Minutes, Last2Hours, Last24Hours }

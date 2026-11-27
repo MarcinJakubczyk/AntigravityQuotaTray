@@ -238,6 +238,8 @@ public sealed class AppSettings
     public ProviderDetectionMode CodexProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
+    public bool ShowSessionMonitorIcon { get; set; } = true;
+    public SessionIconStyle SessionIconStyle { get; set; } = SessionIconStyle.ContextFireIceRing;
     public bool OpenOnHover { get; set; } = true;
     public bool AutostartEnabled { get; set; } = true;
     public int ChartRangeHours { get; set; } = 24;

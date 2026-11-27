@@ -332,12 +332,12 @@ public sealed class QuotaAppTests : IDisposable
     [Fact]
     public void DarkMenuRenderer_SelectedMenuItem_RendersDarkHoverHighlight()
     {
-        var renderer = new TrayManager.DarkMenuRenderer();
+        var renderer = new DarkMenuRenderer();
         using var menu = new System.Windows.Forms.ContextMenuStrip
         {
             Renderer = renderer,
-            BackColor = TrayManager.DarkMenuRenderer.BgColor,
-            ForeColor = TrayManager.DarkMenuRenderer.TextColor,
+            BackColor = DarkMenuRenderer.BgColor,
+            ForeColor = DarkMenuRenderer.TextColor,
             ShowImageMargin = false
         };
 
@@ -355,7 +355,7 @@ public sealed class QuotaAppTests : IDisposable
         }
 
         var hoveredPixel = hoveredBmp.GetPixel(hoveredBmp.Width / 2, hoveredBmp.Height / 2);
-        Assert.Equal(TrayManager.DarkMenuRenderer.HoverColor.ToArgb(), hoveredPixel.ToArgb());
+        Assert.Equal(DarkMenuRenderer.HoverColor.ToArgb(), hoveredPixel.ToArgb());
 
         using var normalBmp = new System.Drawing.Bitmap(Math.Max(180, normalItem.Width), Math.Max(26, normalItem.Height));
         using (var g = System.Drawing.Graphics.FromImage(normalBmp))
@@ -365,7 +365,7 @@ public sealed class QuotaAppTests : IDisposable
         }
 
         var normalPixel = normalBmp.GetPixel(normalBmp.Width / 2, normalBmp.Height / 2);
-        Assert.Equal(TrayManager.DarkMenuRenderer.BgColor.ToArgb(), normalPixel.ToArgb());
+        Assert.Equal(DarkMenuRenderer.BgColor.ToArgb(), normalPixel.ToArgb());
     }
 
     [Fact]

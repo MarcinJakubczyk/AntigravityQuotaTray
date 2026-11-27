@@ -1,3 +1,4 @@
+using System.Globalization;
 using AntigravityQuotaTray.Models;
 
 namespace AntigravityQuotaTray.Services;
@@ -49,6 +50,24 @@ public sealed record StringBundle(
     string StyleNumberWithWeeklyBar,
     string StyleDualBars,
     string StyleRingGauge,
+    string ShowSessionMonitorIcon,
+    string SessionIconStyleLabel,
+    string SessionStyleRing,
+    string SessionStyleCacheBar,
+    string SessionStyleSparkBars,
+    string SessionTitle,
+    string SessionNoData,
+    string SessionRunning,
+    string SessionRunningTools,
+    string SessionIdle,
+    string SessionClose,
+    string SessionHot,
+    string SessionCooling,
+    string SessionCold,
+    string SessionRefresh,
+    string SessionToggle,
+    string SessionOpenLimits,
+    string SessionHideIcon,
     string OpenOnHoverCheck,
     string AutostartCheck,
     string OpenDataFolderBtn,
@@ -79,7 +98,25 @@ public sealed record StringBundle(
     string PrimarySourceAuto,
     string PausePollingWhenIdeClosed,
     string LegendCodexWeekly,
-    string ModelActivity);
+    string ModelActivity)
+{
+    internal string DescribeSessionRunState(SessionRunState state) => state switch
+    {
+        SessionRunState.Thinking => SessionRunning,
+        SessionRunState.RunningTools => SessionRunningTools,
+        _ => SessionIdle
+    };
+
+    internal string DescribeCacheState(CacheWarmthState state) => state switch
+    {
+        CacheWarmthState.Hot => SessionHot,
+        CacheWarmthState.Cooling => SessionCooling,
+        _ => SessionCold
+    };
+
+    internal string FormatSessionFiveHourCost(double percent) =>
+        percent.ToString("0.#", CultureInfo.GetCultureInfo(NumberLocale)) + "% 5h";
+}
 
 public static class AppStrings
 {
@@ -135,6 +172,24 @@ public static class AppStrings
         OpenDataFolderBtn: "Open data folder",
         ExitAppBtn: "Exit application",
         MenuRefreshNow: "Refresh now",
+        ShowSessionMonitorIcon: "Show second tray icon for Session Monitor",
+        SessionIconStyleLabel: "Session Monitor icon style",
+        SessionStyleRing: "Fire and Ice ring",
+        SessionStyleCacheBar: "Context number and cache bar",
+        SessionStyleSparkBars: "Recent turn cost bars",
+        SessionTitle: "Session Monitor",
+        SessionNoData: "No session data",
+        SessionRunning: "In progress",
+        SessionRunningTools: "Running tools",
+        SessionIdle: "Idle",
+        SessionClose: "Close session window",
+        SessionHot: "Hot cache",
+        SessionCooling: "Cooling cache",
+        SessionCold: "Cold cache",
+        SessionRefresh: "Refresh sessions",
+        SessionToggle: "Show / hide session window",
+        SessionOpenLimits: "Open Limits window",
+        SessionHideIcon: "Hide this tray icon",
         MenuToggleWindow: "Show / Hide window",
         MenuAutostart: "Start with Windows",
         MenuOpenDataFolder: "Open data folder",
@@ -214,6 +269,24 @@ public static class AppStrings
         OpenDataFolderBtn: "Otwórz folder danych",
         ExitAppBtn: "Zamknij aplikację",
         MenuRefreshNow: "Odśwież teraz",
+        ShowSessionMonitorIcon: "Pokaż drugą ikonę monitora sesji w trayu",
+        SessionIconStyleLabel: "Styl ikony monitora sesji",
+        SessionStyleRing: "Pierścień Ognia i Lodu",
+        SessionStyleCacheBar: "Rozmiar kontekstu i pasek cache",
+        SessionStyleSparkBars: "Słupki kosztu ostatnich tur",
+        SessionTitle: "Monitor sesji",
+        SessionNoData: "Brak danych sesji",
+        SessionRunning: "W toku",
+        SessionRunningTools: "Praca narzędzi",
+        SessionIdle: "Bezczynna",
+        SessionClose: "Zamknij okno sesji",
+        SessionHot: "Gorący cache",
+        SessionCooling: "Stygnący cache",
+        SessionCold: "Zimny cache",
+        SessionRefresh: "Odśwież sesje",
+        SessionToggle: "Pokaż / ukryj okno sesji",
+        SessionOpenLimits: "Otwórz okno Limitów",
+        SessionHideIcon: "Ukryj tę ikonę w trayu",
         MenuToggleWindow: "Pokaż / Ukryj okno",
         MenuAutostart: "Autostart z Windows",
         MenuOpenDataFolder: "Otwórz folder danych",

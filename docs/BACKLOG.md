@@ -6,7 +6,6 @@
 
 ## Do zrobienia (gotowe opisy, większe zadania)
 
-- **B-03** Druga animowana ikona Monitora Sesji w System Tray („Ogień i Lód”, 3 style) i współdzielone pozycjonowanie okien popup — [specyfikacja](backlog/B-03-animated-session-tray-icon.md)
 - **B-04** Okno analityki sesji `SessionPopupWindow` z wykresem kołowym strat (Donut), wykresem tur, Smart Accordion i rachunkami zapytań — [specyfikacja](backlog/B-04-session-popup-charts-and-receipts.md)
 - **B-05** Pływający HUD 3D „Ogień i Lód” (`LiveHudToastWindow` ze stanowym auto-znikaniem), zrzuty ekranu i aktualizacja `README.md` — [specyfikacja](backlog/B-05-live-fire-ice-hud-and-docs.md)
 

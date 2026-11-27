@@ -1,0 +1,200 @@
+using System.Drawing;
+using System.Windows.Forms;
+using System.Windows.Threading;
+using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.UI;
+
+namespace AntigravityQuotaTray.Tray;
+
+internal sealed class SessionTrayManager : IDisposable
+{
+    internal static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(120);
+
+    private readonly SessionPopupWindow _popup;
+    private readonly TrayPopupController _popupController;
+    private readonly NotifyIcon _notifyIcon;
+    private readonly ContextMenuStrip _menu;
+    private readonly ToolStripMenuItem _refreshItem = new();
+    private readonly ToolStripMenuItem _toggleItem = new();
+    private readonly ToolStripMenuItem _limitsItem = new();
+    private readonly ToolStripMenuItem _hideItem = new();
+    private readonly ToolStripMenuItem _exitItem = new();
+    private readonly DispatcherTimer _animationTimer;
+    private AppSettings _settings;
+    private SessionMonitorSnapshot? _snapshot;
+    private ConversationSession? _session;
+    private SessionIconKey? _iconKey;
+    private Icon[] _frames = [];
+    private double _phase;
+    private double _frameStep;
+    private bool _disposed;
+
+    public event Action? RefreshRequested;
+    public event Action? OpenLimitsRequested;
+    public event Action? HideIconRequested;
+    public event Action? ExitRequested;
+
+    internal bool IsVisible => _notifyIcon.Visible;
+    internal bool IsAnimationActive => _animationTimer.IsEnabled;
+    internal int BufferedFrameCount => _iconKey is { IsRunning: true } ? _frames.Length : 0;
+
+    public SessionTrayManager(SessionPopupWindow popup, AppSettings settings, TrayPopupCoordinator coordinator)
+    {
+        _popup = popup;
+        _settings = settings;
+        _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
+            () => false, coordinator, settings.OpenOnHover);
+        _popupController.PopupOpening += UpdatePopup;
+        _popup.PinChanged += _popupController.OnPinChanged;
+
+        _refreshItem.Click += (_, _) => RefreshRequested?.Invoke();
+        _toggleItem.Click += (_, _) => _popupController.ToggleVisibility();
+        _limitsItem.Click += (_, _) => OpenLimitsRequested?.Invoke();
+        _hideItem.Click += (_, _) => HideIconRequested?.Invoke();
+        _exitItem.Click += (_, _) => ExitRequested?.Invoke();
+        _menu = DarkMenuRenderer.CreateMenu();
+        _menu.Items.AddRange([_refreshItem, _toggleItem, _limitsItem, _hideItem, new ToolStripSeparator(), _exitItem]);
+
+        _notifyIcon = new NotifyIcon { ContextMenuStrip = _menu };
+        _notifyIcon.MouseMove += _popupController.OnMouseMove;
+        _notifyIcon.MouseClick += _popupController.OnMouseClick;
+        _animationTimer = new DispatcherTimer(DispatcherPriority.Background, popup.Dispatcher) { Interval = FrameInterval };
+        _animationTimer.Tick += OnAnimationTick;
+
+        ApplySettings(settings);
+    }
+
+    public void ApplySettings(AppSettings settings)
+    {
+        _settings = settings;
+        var strings = AppStrings.For(settings.Language);
+        _refreshItem.Text = strings.SessionRefresh;
+        _toggleItem.Text = strings.SessionToggle;
+        _limitsItem.Text = strings.SessionOpenLimits;
+        _hideItem.Text = strings.SessionHideIcon;
+        _exitItem.Text = strings.ExitAppBtn;
+        _popupController.SetOpenOnHover(settings.ShowSessionMonitorIcon && settings.OpenOnHover);
+        UpdateDisplay();
+    }
+
+    public void UpdateSnapshot(SessionMonitorSnapshot snapshot)
+    {
+        if (_disposed || (_snapshot is not null && snapshot.TimestampUtc < _snapshot.TimestampUtc))
+        {
+            return;
+        }
+
+        _snapshot = snapshot;
+        _session = SessionTrayState.SelectSession(snapshot.Sessions);
+        UpdateDisplay();
+    }
+
+    private void UpdateDisplay()
+    {
+        if (_popup.IsVisible)
+        {
+            UpdatePopup();
+        }
+
+        if (!_settings.ShowSessionMonitorIcon)
+        {
+            _animationTimer.Stop();
+            _notifyIcon.Visible = false;
+            _notifyIcon.Icon = null;
+            ReplaceFrames([]);
+            _iconKey = null;
+            return;
+        }
+
+        var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session);
+        if (!key.IsRunning)
+        {
+            _animationTimer.Stop();
+        }
+
+        if (_iconKey != key)
+        {
+            var frames = RenderFrames(key);
+            if (_iconKey is not { IsRunning: true } || !key.IsRunning)
+            {
+                _phase = 0;
+            }
+
+            _notifyIcon.Icon = frames[(int)_phase];
+            ReplaceFrames(frames);
+            _iconKey = key;
+        }
+
+        var tooltip = SessionTrayState.BuildTooltip(_session, AppStrings.For(_settings.Language));
+        if (_notifyIcon.Text != tooltip)
+        {
+            _notifyIcon.Text = tooltip;
+        }
+
+        _notifyIcon.Visible = true;
+        if (key.IsRunning)
+        {
+            _frameStep = SessionTrayState.GetFrameStep(_session, _snapshot!.TimestampUtc);
+            _animationTimer.Start();
+        }
+    }
+
+    private void UpdatePopup() => _popup.UpdateView(_session, AppStrings.For(_settings.Language));
+
+    private static Icon[] RenderFrames(SessionIconKey key)
+    {
+        var frames = new Icon[key.IsRunning ? SessionTrayIconRenderer.FrameCount : 1];
+        try
+        {
+            for (var i = 0; i < frames.Length; i++)
+            {
+                frames[i] = SessionTrayIconRenderer.Render(key, i);
+            }
+
+            return frames;
+        }
+        catch
+        {
+            foreach (var frame in frames)
+            {
+                frame?.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    private void ReplaceFrames(Icon[] frames)
+    {
+        foreach (var icon in _frames)
+        {
+            icon.Dispose();
+        }
+
+        _frames = frames;
+    }
+
+    private void OnAnimationTick(object? sender, EventArgs e)
+    {
+        _phase = (_phase + _frameStep) % _frames.Length;
+        _notifyIcon.Icon = _frames[(int)_phase];
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _animationTimer.Stop();
+        _popup.PinChanged -= _popupController.OnPinChanged;
+        _popupController.Dispose();
+        _notifyIcon.Visible = false;
+        _notifyIcon.Dispose();
+        ReplaceFrames([]);
+        _menu.Dispose();
+    }
+}

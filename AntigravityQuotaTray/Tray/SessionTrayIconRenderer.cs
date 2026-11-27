@@ -1,0 +1,144 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using AntigravityQuotaTray.Models;
+
+namespace AntigravityQuotaTray.Tray;
+
+internal static class SessionTrayIconRenderer
+{
+    public const int FrameCount = 12;
+    private const int Size = 32;
+    private static readonly RectangleF RingBounds = new(3, 3, 26, 26);
+    private static readonly Color Background = Color.FromArgb(27, 29, 38);
+    private static readonly Color TextColor = Color.FromArgb(246, 248, 255);
+    private static readonly Color CacheHit = Color.FromArgb(102, 228, 187);
+    private static readonly Color CacheMiss = Color.FromArgb(120, 108, 163);
+
+    public static Icon Render(SessionIconKey key, int frame = 0)
+    {
+        using var bitmap = new Bitmap(Size, Size, PixelFormat.Format32bppArgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+        switch (key.Style)
+        {
+            case SessionIconStyle.ContextNumberWithCacheBar:
+                DrawContextAndCache(graphics, key, frame);
+                break;
+            case SessionIconStyle.TokenSparkBars:
+                DrawSparkBars(graphics, key, frame);
+                break;
+            default:
+                DrawFireIceRing(graphics, key, frame);
+                break;
+        }
+
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var borrowed = Icon.FromHandle(handle);
+            return (Icon)borrowed.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(handle);
+        }
+    }
+
+    private static void DrawFireIceRing(Graphics graphics, SessionIconKey key, int frame)
+    {
+        using var background = new SolidBrush(Background);
+        graphics.FillEllipse(background, RingBounds);
+
+        var (bright, dark) = key.Warmth switch
+        {
+            CacheWarmthState.Hot => (Color.FromArgb(255, 215, 104), Color.FromArgb(240, 116, 51)),
+            CacheWarmthState.Cooling => (Color.FromArgb(219, 181, 255), Color.FromArgb(130, 97, 214)),
+            _ => (Color.FromArgb(186, 241, 255), Color.FromArgb(78, 162, 235))
+        };
+        using var gradient = new LinearGradientBrush(new RectangleF(0, 0, Size, Size), bright, dark, 65);
+        using var ring = new Pen(gradient, 2.5f);
+        graphics.DrawEllipse(ring, RingBounds);
+        DrawLabel(graphics, key.ContextLabel, TextColor, new RectangleF(4, 8, 24, 16));
+
+        if (key.IsRunning)
+        {
+            DrawComet(graphics, RingBounds, key.ActivityColor, frame);
+        }
+        else if (key.Warmth == CacheWarmthState.Cold)
+        {
+            using var crystal = new SolidBrush(Color.FromArgb(229, 251, 255));
+            graphics.FillPolygon(crystal, [new PointF(16, 0), new PointF(19.4f, 4), new PointF(16, 8), new PointF(12.6f, 4)]);
+        }
+    }
+
+    private static void DrawContextAndCache(Graphics graphics, SessionIconKey key, int frame)
+    {
+        using var background = new SolidBrush(Background);
+        graphics.FillEllipse(background, RingBounds);
+        using var border = new Pen(Color.FromArgb(102, 115, 147), 1.5f);
+        graphics.DrawEllipse(border, RingBounds);
+        DrawLabel(graphics, key.ContextLabel, key.ContextColor, new RectangleF(4, 6, 24, 14));
+
+        const float width = 18;
+        using var miss = new SolidBrush(CacheMiss);
+        using var hit = new SolidBrush(CacheHit);
+        graphics.FillRectangle(miss, 7, 21, width, 3);
+        graphics.FillRectangle(hit, 7, 21, width * key.CachePercent / 100f, 3);
+
+        if (key.IsRunning)
+        {
+            DrawComet(graphics, RingBounds, key.ActivityColor, frame);
+        }
+    }
+
+    private static void DrawSparkBars(Graphics graphics, SessionIconKey key, int frame)
+    {
+        using var background = new SolidBrush(Background);
+        graphics.FillEllipse(background, 1, 1, 30, 30);
+
+        var pulse = key.IsRunning ? (1 + Math.Cos(2 * Math.PI * frame / FrameCount)) / 2 : 1;
+        using var bar = new SolidBrush(Color.FromArgb((int)(145 + 110 * pulse),
+            key.IsRunning ? key.ActivityColor : CacheHit));
+        using var empty = new SolidBrush(key.IsRunning
+            ? Color.FromArgb((int)(75 + 65 * pulse), key.ActivityColor) : CacheMiss);
+        for (var i = 0; i < 5; i++)
+        {
+            var height = key.SparkBars[i];
+            var x = 4 + 5 * i;
+            graphics.FillRectangle(height > 0 ? bar : empty, x, 23 - Math.Max(2, height), 4, Math.Max(2, height));
+        }
+    }
+
+    private static void DrawLabel(Graphics graphics, string label, Color color, RectangleF bounds)
+    {
+        var fontSize = label.Length <= 3 ? 10f : 9f;
+        using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(color);
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        graphics.DrawString(label, font, brush, bounds, format);
+    }
+
+    private static void DrawComet(Graphics graphics, RectangleF bounds, Color color, int frame)
+    {
+        var angle = 360f * frame / FrameCount - 90;
+        using var tail = new Pen(Color.FromArgb(110, color), 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawArc(tail, bounds, angle - 82, 82);
+        using var core = new Pen(color, 3.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawArc(core, bounds, angle - 33, 33);
+        var radians = angle * Math.PI / 180;
+        var x = bounds.X + bounds.Width / 2 * (1 + (float)Math.Cos(radians));
+        var y = bounds.Y + bounds.Height / 2 * (1 + (float)Math.Sin(radians));
+        using var head = new SolidBrush(TextColor);
+        graphics.FillEllipse(head, x - 1.6f, y - 1.6f, 3.2f, 3.2f);
+    }
+}

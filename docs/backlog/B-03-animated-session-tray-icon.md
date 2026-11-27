@@ -1,6 +1,6 @@
 # B-03 — Druga animowana ikona Monitora Sesji w System Tray („Ogień i Lód”) i współdzielone pozycjonowanie okien
 
-- **Status:** `Do zrobienia`
+- **Status:** `Zrobione` (`2026-11-27`)
 - **Obszar:** `Tray/PopupPlacementHelper.cs`, `Tray/TrayManager.cs`, `Tray/SessionTrayIconRenderer.cs`, `Tray/SessionTrayManager.cs`, `UI/PopupWindow.*`, `App.xaml.cs`
 - **Data utworzenia:** `2026-11-27`
 
@@ -44,6 +44,6 @@ Dodanie w ramach tego samego procesu `.exe` drugiej, opcjonalnej (domyślnie wł
 
 ## 4. Kryteria akceptacji i weryfikacja
 
-- [ ] Druga ikona pojawia się i znika na żywo po przełączeniu opcji w Ustawieniach lub z menu prawokliku.
-- [ ] W trakcie aktywnego zapytania ikona płynnie animuje się (~8 FPS), a po zakończeniu zapytania timer animacji zatrzymuje się i odzwierciedla fazy TTL cache (*Ogień → Szron → Lód*).
-- [ ] Testy jednostkowe `xUnit` potwierdzają bezbłędne renderowanie `32×32` dla wszystkich 3 stylów `SessionIconStyle`, wszystkich faz `CacheWarmthState` i klatek animacji (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a build Release publikuje się do `publish\`.
+- [x] Druga ikona pojawia się i znika na żywo po przełączeniu opcji w Ustawieniach lub z menu prawokliku.
+- [x] W trakcie aktywnego zapytania ikona płynnie animuje się (~8 FPS), a po zakończeniu zapytania timer animacji zatrzymuje się i odzwierciedla fazy TTL cache (*Ogień → Szron → Lód*).
+- [x] Testy jednostkowe `xUnit` potwierdzają bezbłędne renderowanie `32×32` dla wszystkich 3 stylów `SessionIconStyle`, wszystkich faz `CacheWarmthState` i klatek animacji (`dotnet test AntigravityQuotaTray.sln --verbosity minimal`), a build Release publikuje się do `publish\`.

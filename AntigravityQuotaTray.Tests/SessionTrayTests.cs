@@ -1,0 +1,326 @@
+﻿using System.Drawing;
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Windows.Controls;
+using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.Tray;
+using AntigravityQuotaTray.UI;
+using Xunit;
+
+namespace AntigravityQuotaTray.Tests;
+
+public sealed class SessionTrayTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+
+    public static TheoryData<SessionIconStyle, CacheWarmthState> StylesAndWarmth
+    {
+        get
+        {
+            var data = new TheoryData<SessionIconStyle, CacheWarmthState>();
+            foreach (var style in Enum.GetValues<SessionIconStyle>())
+            foreach (var warmth in Enum.GetValues<CacheWarmthState>())
+            {
+                data.Add(style, warmth);
+            }
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(StylesAndWarmth))]
+    public void SessionIconsRenderStaticAndAllTwelveFrames(SessionIconStyle style, CacheWarmthState warmth)
+    {
+        var session = CreateSession() with { CacheWarmth = warmth };
+        using var idle = SessionTrayIconRenderer.Render(SessionTrayState.GetIconKey(style, session));
+        Assert.Equal(new Size(32, 32), idle.Size);
+        using var idleBitmap = idle.ToBitmap();
+        Assert.Equal(0, idleBitmap.GetPixel(0, 0).A);
+        Assert.NotEqual(0, idleBitmap.GetPixel(16, 16).A);
+
+        var running = SessionTrayState.GetIconKey(style, session with { RunState = SessionRunState.Thinking });
+        var distinct = new HashSet<int>();
+        for (var frame = 0; frame < SessionTrayIconRenderer.FrameCount; frame++)
+        {
+            using var icon = SessionTrayIconRenderer.Render(running, frame);
+            Assert.Equal(idle.Size, icon.Size);
+            distinct.Add(PixelHash(icon));
+        }
+
+        Assert.True(distinct.Count >= (style == SessionIconStyle.TokenSparkBars ? 7 : 12));
+    }
+
+    [Fact]
+    public void FireIceRingChangesAcrossServiceCachePhases()
+    {
+        var session = CreateSession();
+        var phases = new[] { Now, Now.AddMinutes(4).AddSeconds(1), Now.AddMinutes(5).AddSeconds(31) };
+        var colors = phases.Select(time =>
+        {
+            var (warmth, _) = SessionAnalysisRules.Cache(session.Log, time);
+            using var icon = SessionTrayIconRenderer.Render(
+                SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session with { CacheWarmth = warmth }));
+            using var bitmap = icon.ToBitmap();
+            return (Ring: bitmap.GetPixel(16, 3), Accent: bitmap.GetPixel(16, 1));
+        }).ToArray();
+
+        Assert.True(colors[0].Ring.R > colors[0].Ring.B);
+        Assert.True(colors[1].Ring.B > colors[1].Ring.R);
+        Assert.True(colors[2].Ring.B > colors[2].Ring.R);
+        Assert.True(colors[2].Accent.A > colors[1].Accent.A);
+    }
+
+    [Fact]
+    public void SnapshotPrefersAnyActiveSessionAndSpeedsUpWithOutput()
+    {
+        var recentIdle = CreateSession();
+        var working = CreateSession(now: Now.AddSeconds(-1), provider: AiProvider.Codex) with
+        {
+            RunState = SessionRunState.RunningTools
+        };
+
+        Assert.Same(working, SessionTrayState.SelectSession([recentIdle, working]));
+        Assert.Same(recentIdle, SessionTrayState.SelectSession([working with { RunState = SessionRunState.Idle }, recentIdle]));
+        Assert.Null(SessionTrayState.SelectSession([]));
+        Assert.Equal(0, SessionTrayState.GetFrameStep(recentIdle, Now));
+        Assert.Equal(1, SessionTrayState.GetFrameStep(working, Now.AddSeconds(20)));
+        Assert.True(SessionTrayState.GetFrameStep(working, Now) > 1);
+        Assert.NotEqual(
+            SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, working).ActivityColor,
+            SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing,
+                recentIdle with { RunState = SessionRunState.Thinking }).ActivityColor);
+    }
+
+    [Fact]
+    public void CacheBarAndSparkBarsUseLatestTurnsAndExactContextThresholds()
+    {
+        var session = CreateSession();
+        Assert.Equal(82, SessionTrayState.GetCachePercent(session));
+        Assert.Equal("108k", SessionTrayState.FormatContext(session.ContextTokens));
+        Assert.Equal(new SessionSparkBars(0, 0, 0, 10, 18), SessionTrayState.GetSparkBars(session));
+
+        var turns = Enumerable.Range(1, 6).Select(i =>
+            new SessionTurn(Now.AddSeconds(i - 6), "gpt-6", new SessionTokenUsage(i * 1_000, 0, 0))).ToArray();
+        Assert.Equal(new SessionSparkBars(6, 9, 12, 15, 18),
+            SessionTrayState.GetSparkBars(session with { Log = session.Log with { Turns = turns } }));
+
+        Assert.NotEqual(SessionTrayState.ContextColor(79_999), SessionTrayState.ContextColor(80_000));
+        Assert.Equal(SessionTrayState.ContextColor(80_000), SessionTrayState.ContextColor(130_000));
+        Assert.NotEqual(SessionTrayState.ContextColor(130_000), SessionTrayState.ContextColor(130_001));
+    }
+
+    [Fact]
+    public void TooltipsIncludeCacheCountdownCostAndLimitLongModelNames()
+    {
+        var session = CreateSession();
+        var idle = SessionTrayState.BuildTooltip(session, AppStrings.Polish);
+        Assert.Contains("3:40", idle);
+        Assert.Contains("108k ctx", idle);
+        Assert.Contains("14,2% 5h", idle);
+
+        var running = session with
+        {
+            RunState = SessionRunState.Thinking,
+            Log = session.Log with { Provider = AiProvider.Codex, CurrentModel = string.Concat(Enumerable.Repeat("📌", 30)) }
+        };
+        var tooltip = SessionTrayState.BuildTooltip(running, AppStrings.English);
+        Assert.InRange(tooltip.Length, 1, 63);
+        Assert.Contains("…", tooltip);
+        Assert.Contains("Cache 82%", tooltip);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1920, 1040, 1880, 1060, 1, 1510, 730)]
+    [InlineData(-1920, -1080, 1920, 1040, -50, -25, 1.5, -415, -355)]
+    [InlineData(0, 40, 1920, 1040, 500, 16, 1, 300, 50)]
+    [InlineData(40, 0, 1880, 1080, 14, 660, 1, 50, 510)]
+    [InlineData(0, 0, 1880, 1080, 1905, 600, 1, 1470, 450)]
+    public void PopupPlacementUsesPhysicalScreenBoundsAndScaledMargins(
+        int left, int top, int width, int height, int anchorX, int anchorY, double scale, int expectedX, int expectedY)
+    {
+        var screen = new Rectangle(left < 0 ? left : 0, top < 0 ? top : 0, 1920, 1080);
+        var result = PopupPlacementHelper.CalculatePosition(screen, new Rectangle(left, top, width, height),
+            new Point(anchorX, anchorY), new Size(400, 300), scale);
+        Assert.Equal(new Point(expectedX, expectedY), result);
+    }
+
+    [Fact]
+    public void SharedControllerHidesTheOtherUnpinnedPopupAndKeepsPinnedWindows()
+    {
+        RunSta(() =>
+        {
+            var coordinator = new TrayPopupCoordinator();
+            var settings = new AppSettings();
+            var limits = new PopupWindow(settings);
+            var session = new SessionPopupWindow(settings.Language);
+            using var limitsController = new TrayPopupController(limits, () => limits.IsPinned, limits.SetPinned,
+                () => limits.IsSettingsOpen, coordinator, true);
+            using var sessionController = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
+                () => false, coordinator, true);
+
+            try
+            {
+                limits.Show();
+                sessionController.ShowFromClick();
+                Assert.False(limits.IsVisible);
+                Assert.True(session.IsVisible);
+                Assert.True(session.IsPinned);
+
+                limitsController.ShowFromClick();
+                Assert.True(limits.IsVisible);
+                Assert.True(session.IsVisible);
+
+                session.SetPinned(false);
+                coordinator.Opening(limitsController);
+                Assert.False(session.IsVisible);
+                Assert.True(limits.IsVisible);
+            }
+            finally
+            {
+                session.CloseForShutdown();
+                limits.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SettingsControlsApplyVisibilityStyleAndAnimationWithoutRestart()
+    {
+        RunSta(() =>
+        {
+            var settings = new AppSettings();
+            var limits = new PopupWindow(settings);
+            var popup = new SessionPopupWindow(settings.Language);
+            using var tray = new SessionTrayManager(popup, settings, new TrayPopupCoordinator());
+            try
+            {
+                limits.SettingsChanged += tray.ApplySettings;
+                var checkbox = Assert.IsType<CheckBox>(limits.FindName("ShowSessionIconCheck"));
+                var styles = Assert.IsType<ComboBox>(limits.FindName("SessionStyleCombo"));
+                var running = CreateSession() with { RunState = SessionRunState.RunningTools };
+                Assert.True(tray.IsVisible);
+                Assert.False(tray.IsAnimationActive);
+
+                tray.UpdateSnapshot(Snapshot(running));
+                Assert.True(tray.IsAnimationActive);
+                Assert.Equal(12, tray.BufferedFrameCount);
+
+                checkbox.IsChecked = false;
+                Assert.False(settings.ShowSessionMonitorIcon);
+                Assert.False(tray.IsVisible);
+                Assert.False(tray.IsAnimationActive);
+                Assert.Equal(0, tray.BufferedFrameCount);
+
+                styles.SelectedIndex = 2;
+                Assert.Equal(SessionIconStyle.TokenSparkBars, settings.SessionIconStyle);
+                checkbox.IsChecked = true;
+                Assert.True(tray.IsVisible);
+                Assert.True(tray.IsAnimationActive);
+                Assert.Equal(12, tray.BufferedFrameCount);
+
+                tray.UpdateSnapshot(Snapshot(running with { RunState = SessionRunState.Idle }));
+                Assert.False(tray.IsAnimationActive);
+                Assert.Equal(0, tray.BufferedFrameCount);
+                Assert.True(tray.IsVisible);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+                limits.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SettingsPersistVisibilityAndStylesAndDefaultOlderSettings()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new SettingsStore(directory.FullName);
+            Assert.True(store.Load().ShowSessionMonitorIcon);
+
+            File.WriteAllText(store.FilePath, """{"PollIntervalMinutes":10}""");
+            var settings = store.Load();
+            Assert.True(settings.ShowSessionMonitorIcon);
+            Assert.Equal(SessionIconStyle.ContextFireIceRing, settings.SessionIconStyle);
+
+            foreach (var style in Enum.GetValues<SessionIconStyle>())
+            {
+                settings.ShowSessionMonitorIcon = false;
+                settings.SessionIconStyle = style;
+                store.Save(settings);
+
+                Assert.Contains($"\"SessionIconStyle\": \"{style}\"", File.ReadAllText(store.FilePath));
+                var reloaded = store.Load();
+                Assert.False(reloaded.ShowSessionMonitorIcon);
+                Assert.Equal(style, reloaded.SessionIconStyle);
+                Assert.Equal(10, reloaded.PollIntervalMinutes);
+            }
+
+            File.WriteAllText(store.FilePath, """{"ShowSessionMonitorIcon":false,"SessionIconStyle":"FutureStyle"}""");
+            var unknown = store.Load();
+            Assert.False(unknown.ShowSessionMonitorIcon);
+            Assert.Equal(SessionIconStyle.ContextFireIceRing, unknown.SessionIconStyle);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static int PixelHash(Icon icon)
+    {
+        using var bitmap = icon.ToBitmap();
+        var hash = new HashCode();
+        for (var x = 0; x < bitmap.Width; x++)
+        for (var y = 0; y < bitmap.Height; y++)
+        {
+            hash.Add(bitmap.GetPixel(x, y).ToArgb());
+        }
+        return hash.ToHashCode();
+    }
+
+    private static ConversationSession CreateSession(DateTimeOffset? now = null, AiProvider provider = AiProvider.Antigravity)
+    {
+        var timestamp = now ?? Now;
+        var model = provider == AiProvider.Codex ? "gpt-6" : "Carbon Hi";
+        SessionTurn[] turns =
+        [
+            new(timestamp.AddSeconds(-2), model, new SessionTokenUsage(18_500, 0, 0)),
+            new(timestamp, model, new SessionTokenUsage(19_440, 88_560, 1_500))
+        ];
+        var log = new SessionTelemetryLog(provider, "session", "Session", model, timestamp,
+            SessionRunState.Idle, turns, [], [])
+        {
+            ContextTokens = 108_000,
+            LastCacheActivityUtc = timestamp
+        };
+        return new ConversationSession(log, SessionRunState.Idle, CacheWarmthState.Hot, TimeSpan.FromSeconds(220),
+            log.ContextTokens, turns[1].Tokens, 0, new QuotaCost(14.2, 1), [], []);
+    }
+
+    private static SessionMonitorSnapshot Snapshot(ConversationSession session) =>
+        new(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>());
+
+    private static void RunSta(Action action)
+    {
+        ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception exception)
+            {
+                failure = ExceptionDispatchInfo.Capture(exception);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
+    }
+}
