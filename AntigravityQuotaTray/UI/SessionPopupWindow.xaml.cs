@@ -364,7 +364,7 @@ public partial class SessionPopupWindow : Window
 
     private SessionRow CreateRow(SessionKey key)
     {
-        var header = new ToggleButton { Style = (Style)FindResource("ProviderHeaderStyle") };
+        var header = new ToggleButton { Style = (Style)FindResource("SessionRowHeaderStyle") };
         var body = new Border { Background = Card, Padding = new Thickness(8), Margin = new Thickness(0, 0, 0, 7), CornerRadius = new CornerRadius(6) };
         var container = new StackPanel();
         var branch = new StackPanel();
@@ -380,7 +380,7 @@ public partial class SessionPopupWindow : Window
         var status = new Grid { Margin = new Thickness(0, 0, 5, 0), Background = Brushes.Transparent };
         status.Children.Add(cacheStatus);
         status.Children.Add(activity);
-        var cost = new TextBlock { Margin = new Thickness(5, 0, 4, 0), Foreground = Fresh, FontSize = 11 };
+        var cost = new TextBlock { Margin = new Thickness(5, 0, 0, 0), Foreground = Fresh, FontSize = 11 };
         var context = new TextBlock { FontSize = 10, Foreground = Output };
         var pill = new Border
         {
