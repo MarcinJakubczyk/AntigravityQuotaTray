@@ -104,26 +104,22 @@ public sealed class AgyQuotaFetcher
     public async Task<QuotaSnapshot> FetchAsync(AppLanguage language, CancellationToken cancellationToken = default)
     {
         var strings = AppStrings.For(language);
-        var nowUtc = DateTimeOffset.UtcNow;
         var useAiCredits = ReadUseAiCreditsSetting();
         var agyPath = ResolveAgyPath();
         if (string.IsNullOrEmpty(agyPath))
         {
             _logger?.Warn("agy.exe not found in PATH or ~/.gemini/bin.");
-            return QuotaSnapshot.Failure(nowUtc, strings.ErrAgyNotFound, useAiCredits);
+            return QuotaSnapshot.Failure(DateTimeOffset.UtcNow, strings.ErrAgyNotFound, useAiCredits);
         }
 
+        using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        pollCts.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
+        Task<string?>? creditsTask = null;
         try
         {
-            using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            pollCts.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
             var usageTask = RunAgyCommandAsync(agyPath, "/usage", pollCts.Token);
-            var creditsTask = RunAgyCommandAsync(agyPath, "/credits", pollCts.Token);
-
-            await Task.WhenAll(usageTask, creditsTask).ConfigureAwait(false);
-
+            creditsTask = ReadCreditsAsync(agyPath, pollCts.Token);
             var usageRes = await usageTask.ConfigureAwait(false);
-            var creditsRes = await creditsTask.ConfigureAwait(false);
 
             if (usageRes.ExitCode != 0 || string.IsNullOrWhiteSpace(usageRes.Stdout))
             {
@@ -131,30 +127,55 @@ public sealed class AgyQuotaFetcher
                     ? usageRes.Stderr.Trim()
                     : string.Format(CultureInfo.InvariantCulture, strings.ErrUsageExitCodeFormat, usageRes.ExitCode);
                 _logger?.Warn($"agy /usage failed (exit={usageRes.ExitCode}): {err}");
-                return QuotaSnapshot.Failure(nowUtc, err, useAiCredits);
+                return QuotaSnapshot.Failure(DateTimeOffset.UtcNow, err, useAiCredits);
             }
 
-            if (creditsRes.ExitCode != 0)
-            {
-                _logger?.Warn($"agy /credits returned exit={creditsRes.ExitCode}: {creditsRes.Stderr.Trim()}");
-            }
-
-            var creditsStdout = creditsRes.ExitCode == 0 ? creditsRes.Stdout : null;
+            var nowUtc = DateTimeOffset.UtcNow;
+            var creditsStdout = await creditsTask.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             return ParseResponses(usageRes.Stdout, creditsStdout, useAiCredits, nowUtc, language);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger?.Warn($"agy.exe timed out after {_timeoutSeconds}s.", ex);
-            return QuotaSnapshot.Failure(nowUtc, strings.ErrAgyTimeout, useAiCredits);
+            return QuotaSnapshot.Failure(DateTimeOffset.UtcNow, strings.ErrAgyTimeout, useAiCredits);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.Error("agy.exe execution failed.", ex);
             return QuotaSnapshot.Failure(
-                nowUtc,
+                DateTimeOffset.UtcNow,
                 string.Format(CultureInfo.InvariantCulture, strings.ErrAgyExecutionFormat, ex.Message),
                 useAiCredits);
         }
+        finally
+        {
+            if (creditsTask is { IsCompleted: false })
+            {
+                await pollCts.CancelAsync().ConfigureAwait(false);
+                await creditsTask.ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<string?> ReadCreditsAsync(string agyPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await RunAgyCommandAsync(agyPath, "/credits", cancellationToken).ConfigureAwait(false);
+            if (result.ExitCode == 0)
+            {
+                return result.Stdout;
+            }
+
+            _logger?.Warn($"agy /credits returned exit={result.ExitCode}: {result.Stderr.Trim()}");
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warn("Unable to refresh Antigravity credits.", ex);
+        }
+
+        return null;
     }
 
     public static QuotaSnapshot ParseResponses(
@@ -351,6 +372,9 @@ public sealed class AgyQuotaFetcher
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
+            return (process.ExitCode, stdout, stderr);
         }
         catch (OperationCanceledException)
         {
@@ -366,14 +390,10 @@ public sealed class AgyQuotaFetcher
                 // Ignore kill errors
             }
 
-            _ = stdoutTask.ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnFaulted);
-            _ = stderrTask.ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnFaulted);
+            _ = stdoutTask.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = stderrTask.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
             throw;
         }
-
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        return (process.ExitCode, stdout, stderr);
     }
 
     private Task<(int ExitCode, string Stdout, string Stderr)> RunAgyCommandAsync(

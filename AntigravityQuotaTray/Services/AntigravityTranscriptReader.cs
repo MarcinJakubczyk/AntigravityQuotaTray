@@ -91,6 +91,19 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             case "USER_INPUT":
                 var prompt = SessionLogReader.Content(record.Property("content")) ?? record.Text("text") ?? "";
                 log.ChangeModel(record.Text("model"));
+                const string start = "<USER_REQUEST>";
+                const string end = "</USER_REQUEST>";
+                var startIndex = prompt.IndexOf(start, StringComparison.OrdinalIgnoreCase);
+                if (startIndex >= 0)
+                {
+                    var contentStart = startIndex + start.Length;
+                    var endIndex = prompt.IndexOf(end, contentStart, StringComparison.OrdinalIgnoreCase);
+                    if (endIndex >= 0)
+                    {
+                        prompt = prompt[contentStart..endIndex].Trim();
+                    }
+                }
+
                 log.StartPrompt(prompt, timestamp);
                 if (prompt.Trim().Equals("/compact", StringComparison.OrdinalIgnoreCase))
                 {

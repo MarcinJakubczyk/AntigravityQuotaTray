@@ -36,6 +36,7 @@ internal sealed class SessionTrayManager : IDisposable
     public event Action? OpenLimitsRequested;
     public event Action? HideIconRequested;
     public event Action? ExitRequested;
+    internal event Action<PopupGeometry>? PopupGeometryChanged;
 
     internal bool IsVisible => _notifyIcon.Visible;
     internal bool IsAnimationActive => _animationTimer.IsEnabled;
@@ -46,8 +47,12 @@ internal sealed class SessionTrayManager : IDisposable
         _popup = popup;
         _settings = settings;
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
-            () => false, coordinator, settings.OpenOnHover);
+            () => false, coordinator, settings.OpenOnHover, settings.SessionPopupGeometry, rememberSize: true);
         _popupController.PopupOpening += UpdatePopup;
+        _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
+        _popup.Dragged += _popupController.OnPopupDragged;
+        _popup.ResizeStarted += _popupController.OnPopupResizeStarted;
+        _popup.PositionPinned += _popupController.SavePopupGeometry;
         _popup.PinChanged += _popupController.OnPinChanged;
         _popup.RefreshRequested += RequestRefresh;
 
@@ -96,11 +101,14 @@ internal sealed class SessionTrayManager : IDisposable
         UpdateDisplay();
     }
 
-    public void UpdateProviders(ProviderAvailability providers)
+    private QuotaSnapshot? _quota;
+
+    public void UpdateProviders(ProviderAvailability providers, QuotaSnapshot? quota = null)
     {
-        if (_providers != providers)
+        if (_providers != providers || _quota != quota)
         {
             _providers = providers;
+            _quota = quota;
             SelectSession();
             UpdateDisplay();
         }
@@ -173,7 +181,7 @@ internal sealed class SessionTrayManager : IDisposable
             _iconKey = key;
         }
 
-        var tooltip = SessionTrayState.BuildTooltip(_session, AppStrings.For(_settings.Language));
+        var tooltip = SessionTrayState.BuildTooltip(_session, AppStrings.For(_settings.Language), _session is null ? QuotaWindows.None : SessionPopupText.Windows(_quota, _session.Provider), exactContext: true);
         if (_notifyIcon.Text != tooltip)
         {
             _notifyIcon.Text = tooltip;
@@ -200,7 +208,7 @@ internal sealed class SessionTrayManager : IDisposable
             };
         }
 
-        _popup.UpdateView(snapshot, ActiveProviders, AppStrings.For(_settings.Language));
+        _popup.UpdateView(snapshot, ActiveProviders, AppStrings.For(_settings.Language), _quota);
     }
 
     private void OnPopupVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
@@ -268,6 +276,9 @@ internal sealed class SessionTrayManager : IDisposable
         _popup.IsVisibleChanged -= OnPopupVisibilityChanged;
         _animationTimer.Stop();
         _popup.PinChanged -= _popupController.OnPinChanged;
+        _popup.Dragged -= _popupController.OnPopupDragged;
+        _popup.ResizeStarted -= _popupController.OnPopupResizeStarted;
+        _popup.PositionPinned -= _popupController.SavePopupGeometry;
         _popup.RefreshRequested -= RequestRefresh;
         _popupController.Dispose();
         _notifyIcon.Visible = false;

@@ -25,28 +25,38 @@ public partial class SessionPopupWindow : Window
     private WasteBreakdown? _waste;
     private DateTimeOffset _nextWasteChange;
     private bool _closing;
+    private QuotaSnapshot? _quota;
+    private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
+    private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
 
     public bool IsPinned { get; private set; }
     public event Action<bool>? PinChanged;
+    internal event Action? Dragged;
+    internal event Action? ResizeStarted;
+    internal event Action? PositionPinned;
     internal event Action? RefreshRequested;
 
     public SessionPopupWindow(AppLanguage language)
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
-        ApplyLanguage();
-        Render();
-        SizeChanged += (_, e) =>
+        _ = new SessionPopupResize(this, BeginManualResize, () => Dragged?.Invoke());
+        IsVisibleChanged += (_, _) =>
         {
-            if (e.HeightChanged && IsVisible)
+            if (!IsVisible)
             {
-                PopupPlacementHelper.EnsureWithinWorkingArea(this);
+                _selection.Reset();
+                SetFiltersVisible(false);
+                Render();
             }
         };
+        ApplyLanguage();
+        Render();
     }
 
-    internal void UpdateView(SessionMonitorSnapshot? snapshot, ProviderAvailability providers, StringBundle strings)
+    internal void UpdateView(SessionMonitorSnapshot? snapshot, ProviderAvailability providers, StringBundle strings, QuotaSnapshot? quota = null)
     {
+        _quota = quota;
         if (_providers != providers)
         {
             _providers = providers;
@@ -84,6 +94,8 @@ public partial class SessionPopupWindow : Window
         Title = TitleText.Text = _strings.SessionTitle;
         SetLabel(PinButton, _strings.PinTooltip);
         SetLabel(RefreshButton, _strings.RefreshTooltip);
+        SetLabel(DetailsButton, _strings.NumberLocale == "pl-PL" ? "Szczegóły zużycia" : "Usage details");
+        SetLabel(FiltersButton, _strings.NumberLocale == "pl-PL" ? "Filtry sesji" : "Session filters");
         DragHeader.ToolTip = _strings.HeaderDragTooltip;
         PoolTitle.Text = _strings.Analytics.StartingPool;
         WasteToggle.Content = _strings.Analytics.Waste;
@@ -110,12 +122,14 @@ public partial class SessionPopupWindow : Window
         SetOptions(ProviderFilters, providers, _provider, provider =>
         {
             _provider = provider;
+            _waste = null;
             _selection.Reset();
             RebuildFilters();
             Render();
         });
         SetOptions(PeriodFilters, new[]
         {
+            (SessionWindow.Last5Minutes, "5m"), (SessionWindow.Last10Minutes, "10m"), (SessionWindow.Last15Minutes, "15m"),
             (SessionWindow.Last30Minutes, "30m"), (SessionWindow.Last2Hours, "2h"), (SessionWindow.Last24Hours, "24h")
         }, _period, period =>
         {
@@ -166,17 +180,24 @@ public partial class SessionPopupWindow : Window
         StatusText.ToolTip = StatusText.Text;
         ProviderFilters.Visibility = HasBothProviders ? Visibility.Visible : Visibility.Collapsed;
 
-        RenderPool(available, current);
-        RenderWaste();
+        if (ShowDiagnostics)
+        {
+            RenderPool(available, current);
+            RenderWaste();
+        }
 
         var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
-        var usage = SessionPopupState.Usage(_snapshot, _providers, _provider, _period);
-        UsageText.Text = string.Join("\n", usage.Select(entry =>
-            (HasBothProviders && _provider is null ? SessionPopupText.Provider(entry.Provider, compact: true) + " · " : "") +
-            $"{SessionPopupText.Number(entry.Tokens.Total, _strings)} tok · {SessionPopupText.Cost(entry.Cost, _strings)}"));
-        UsageText.Visibility = usage.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (ShowDiagnostics)
+        {
+            var usage = SessionPopupState.Usage(_snapshot, _providers, _provider, _period);
+            UsageText.Text = string.Join("\n", usage.Select(entry =>
+                (HasBothProviders && _provider is null ? SessionPopupText.Provider(entry.Provider, compact: true) + " · " : "") +
+                $"{SessionPopupText.Number(entry.Tokens.Total, _strings)} tok" +
+                (entry.Provider == AiProvider.Codex ? "" : $" {SessionPopupText.Cost(entry.Cost, _strings, Windows(entry.Provider))}")));
+            UsageText.Visibility = usage.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
         EmptyText.Text = sessions.Count == 0 ? _strings.Analytics.NoRecent :
-            sessions.All(session => session.LastActivityUtc < SessionAnalysisRules.Cutoff(_snapshot.TimestampUtc, _period)) ? _strings.Analytics.RecentFallback : "";
+            sessions.All(entry => entry.Session.LastActivityUtc < SessionAnalysisRules.Cutoff(_snapshot.TimestampUtc, _period)) ? _strings.Analytics.RecentFallback : "";
         EmptyText.Visibility = EmptyText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RenderAccordion(sessions);
     }
@@ -185,7 +206,7 @@ public partial class SessionPopupWindow : Window
     {
         var active = _provider ?? current?.Provider ?? Enum.GetValues<AiProvider>()
             .Where(provider => SessionPopupState.Includes(_providers, provider)).Select(provider => (AiProvider?)provider).FirstOrDefault();
-        PoolCard.Visibility = active.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        PoolCard.Visibility = active is { } p && Windows(p) != QuotaWindows.None ? Visibility.Visible : Visibility.Collapsed;
         if (active is not { } key)
         {
             return;
@@ -194,8 +215,13 @@ public partial class SessionPopupWindow : Window
         var capacity = SessionPopupState.Capacity(_snapshot, key);
         var labels = _strings.Analytics;
         var culture = SessionPopupText.Culture(_strings);
-        PoolText.Text = $"{SessionPopupText.Provider(key)} · 100% 5h ≈ {capacity.Estimated5hPoolWeightedTokens.ToString("N0", culture)}\n" +
-            $"100% {labels.Weekly} ≈ {capacity.EstimatedWeeklyPoolWeightedTokens.ToString("N0", culture)} {labels.WeightedTokens}";
+        var windows = Windows(key);
+        var pools = new List<string>();
+        if (windows.HasFlag(QuotaWindows.FiveHour))
+            pools.Add($"100% 5h ≈ {capacity.Estimated5hPoolWeightedTokens.ToString("N0", culture)} ({capacity.FiveHourSampleCount})");
+        if (windows.HasFlag(QuotaWindows.Weekly))
+            pools.Add($"100% {labels.Weekly} ≈ {capacity.EstimatedWeeklyPoolWeightedTokens.ToString("N0", culture)} ({capacity.WeeklySampleCount})");
+        PoolText.Text = $"{SessionPopupText.Provider(key)} · {labels.WeightedTokens}\n" + string.Join("\n", pools);
         var models = available.Where(session => session.Provider == key).Select(session => session.Log.CurrentModel)
             .Where(model => !string.IsNullOrWhiteSpace(model)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (models.Length == 0)
@@ -206,21 +232,22 @@ public partial class SessionPopupWindow : Window
         var lines = models.Select(model =>
         {
             var name = model is null ? labels.DefaultModel : SessionPopupText.Model(key, model, _strings);
-            return $"{name} · {SessionPopupText.Cost(capacity.Estimate(QuotaCapacityEstimate.WeightTokens(key, new(100_000, 0, 0), model)), _strings)}";
+            return $"{name} · {SessionPopupText.Cost(capacity.Estimate(QuotaCapacityEstimate.WeightTokens(key, new(100_000, 0, 0), model)), _strings, windows)}";
         }).Distinct();
         PoolCard.ToolTip = labels.Reference + "\n" + string.Join("\n", lines);
     }
 
     private void RenderWaste()
     {
-        if (WasteToggle.IsChecked != true)
+        if (!ShowDiagnostics || WasteToggle.IsChecked != true)
         {
             return;
         }
 
         if (_waste is null || _snapshot.TimestampUtc >= _nextWasteChange)
         {
-            var logs = _snapshot.Sessions.Where(session => SessionPopupState.Includes(_providers, session.Provider))
+            var logs = _snapshot.Sessions.Where(session => SessionPopupState.Includes(_providers, session.Provider) &&
+                    (_provider is null || session.Provider == _provider))
                 .Select(session => session.Log).ToArray();
             var duration = WasteBreakdownCalculator.WindowLength(_wastePeriod);
             var now = _snapshot.TimestampUtc;
@@ -240,42 +267,46 @@ public partial class SessionPopupWindow : Window
             _waste = _wasteCalculator.Calculate(logs, _wastePeriod, now, _snapshot.Capacities);
         }
 
-        WasteChart.Update(_waste, HasBothProviders, _strings);
+        WasteChart.Update(_waste, HasBothProviders && _provider is null, _strings, Windows);
     }
 
-    private void RenderAccordion(IReadOnlyList<ConversationSession> sessions)
+    private void RenderAccordion(IReadOnlyList<SessionTreeEntry> sessions)
     {
-        var uniqueSessions = sessions.DistinctBy(SessionKey.From).ToArray();
-        if (!_rows.Select(row => row.Key).SequenceEqual(uniqueSessions.Select(SessionKey.From)))
+        if (!_rows.Select(row => (row.Key, row.Parent)).SequenceEqual(
+                sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent))))
         {
-            var existing = new Dictionary<SessionKey, SessionRow>(_rows.Count);
+            var existing = _rows.ToDictionary(row => row.Key);
             foreach (var row in _rows)
             {
-                existing.TryAdd(row.Key, row);
+                row.Branch.Children.Clear();
             }
 
             _rows.Clear();
             Accordion.Children.Clear();
-            foreach (var session in uniqueSessions)
+            var placed = new Dictionary<SessionKey, SessionRow>(sessions.Count);
+            foreach (var entry in sessions)
             {
-                var key = SessionKey.From(session);
+                var key = SessionKey.From(entry.Session);
                 var row = existing.GetValueOrDefault(key) ?? CreateRow(key);
+                row.Parent = entry.Parent;
                 _rows.Add(row);
-                Accordion.Children.Add(row.Container);
+                placed.Add(key, row);
+                var panel = entry.Parent is { } parent ? placed[parent].Branch : Accordion;
+                panel.Children.Add(row.Container);
             }
         }
 
-        var selected = _selection.Update(uniqueSessions);
-        for (var i = 0; i < uniqueSessions.Length; i++)
+        var selected = _selection.Update(sessions.Select(entry => entry.Session).ToArray());
+        for (var i = 0; i < sessions.Count; i++)
         {
-            var session = uniqueSessions[i];
+            var session = sessions[i].Session;
             var row = _rows[i];
             RenderHeader(row, session);
             row.Header.IsChecked = row.Key == selected;
             if (row.Key == selected)
             {
                 row.Details ??= new SessionDetailsView();
-                row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings);
+                row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings, Windows(session.Provider), ShowDiagnostics);
                 row.Body.Child = row.Details;
                 row.Body.Visibility = Visibility.Visible;
             }
@@ -291,7 +322,13 @@ public partial class SessionPopupWindow : Window
         var header = new ToggleButton { Style = (Style)FindResource("ProviderHeaderStyle") };
         var body = new Border { Background = Card, Padding = new Thickness(8), Margin = new Thickness(0, 0, 0, 7), CornerRadius = new CornerRadius(6) };
         var container = new StackPanel();
+        var branch = new StackPanel();
         container.Children.Add(header);
+        container.Children.Add(new Border
+        {
+            Child = branch, Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(7, 0, 0, 0),
+            BorderThickness = new Thickness(1, 0, 0, 0), BorderBrush = SessionChartDrawing.Track
+        });
         container.Children.Add(body);
         var status = new TextBlock { Margin = new Thickness(0, 0, 5, 0), FontSize = 11 };
         var cost = new TextBlock { Margin = new Thickness(5, 0, 4, 0), Foreground = Fresh, FontSize = 11 };
@@ -320,7 +357,6 @@ public partial class SessionPopupWindow : Window
         line.Children.Add(status);
         line.Children.Add(cost);
         line.Children.Add(pill);
-        line.Children.Add(model);
         line.Children.Add(badge);
         line.Children.Add(name);
         header.Content = line;
@@ -329,7 +365,7 @@ public partial class SessionPopupWindow : Window
             _selection.Toggle(key);
             RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
         };
-        return new SessionRow(key, container, header, body, status, cost, context, badge, provider, model, name);
+        return new SessionRow(key, container, branch, header, body, status, cost, context, badge, provider, model, name);
     }
 
     private void RenderHeader(SessionRow row, ConversationSession session)
@@ -339,15 +375,41 @@ public partial class SessionPopupWindow : Window
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
         row.Status.Foreground = session.IsRunning ? Cache : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
-        row.Status.ToolTip = status;
-        row.Cost.Text = "~" + SessionPopupText.FiveHour(session.Cost.FiveHourPercent, _strings);
+        row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
+        var resume = SessionPopupText.Cost(SessionCostAdvisor.ResumeCost(session,
+            SessionPopupState.Capacity(_snapshot, session.Provider)), _strings, Windows(session.Provider));
+        if (session.ContextTokens > 0 && resume.Length > 0)
+            row.Status.ToolTip += "\n" + SessionPopupText.Format(_strings, _strings.Analytics.Resume, resume);
+        var windows = SessionPopupText.ChargedWindows(Windows(session.Provider), session.QuotaWeights);
+        row.Cost.Text = SessionPopupText.Cost(session.Cost, _strings, windows, compact: true, prefix: "~");
+        row.Cost.Visibility = windows == QuotaWindows.None ? Visibility.Collapsed : Visibility.Visible;
+        var costs = SessionPopupText.IndividualWindows(windows).Select(window =>
+        {
+            var observed = session.Receipts.Sum(receipt =>
+                window == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight);
+            return $"{SessionPopupText.Cost(session.Cost, _strings, window)} · " +
+                SessionPopupText.Evidence(_strings, observed, SessionPopupText.Weight(session.QuotaWeights, window, session.WeightedTokens));
+        });
+        row.Cost.ToolTip = windows == QuotaWindows.None ? null :
+            $"{SessionPopupText.Scope(_strings, request: false, currentWindow: session.QuotaWeights.HasValue)}\n{string.Join("\n", costs)}";
         row.Context.Text = SessionTrayState.FormatContext(session.ContextTokens);
-        row.Provider.Text = SessionPopupText.Provider(session.Provider, compact: true);
-        row.Badge.Visibility = HasBothProviders && _provider is null ? Visibility.Visible : Visibility.Collapsed;
+        var threshold = SessionAnalysisRules.HeavyContextThreshold;
+        var polish = _strings.NumberLocale == "pl-PL";
+        row.Context.Foreground = ContextColor(session.ContextTokens);
+        var contextLabel = $"{_strings.Analytics.Context} · {SessionPopupText.Number(session.ContextTokens, _strings)} tok";
+        var thresholdLabel = SessionPopupText.Number(threshold, _strings);
+        var contextHint = polish ? $"Próg sugestii kompaktowania · {thresholdLabel} tok" :
+            $"Compaction suggestion threshold · {thresholdLabel} tok";
+        row.Context.ToolTip = SessionPopupText.Tooltip($"{contextLabel}\n{contextHint}");
+        var relation = session.Log.IsSubagent ? (polish ? "Podagent" : "Subagent") :
+            session.Log.ParentSessionId is not null ? (polish ? "Odgałęzienie" : "Fork") : null;
+        row.Provider.Text = relation is null ? SessionPopupText.Provider(session.Provider, compact: true) : $"↳ {relation}";
+        row.Badge.Visibility = relation is not null || (HasBothProviders && _provider is null)
+            ? Visibility.Visible : Visibility.Collapsed;
         var model = SessionPopupText.Model(session.Provider, session.Log.CurrentModel, _strings);
         row.Model.Text = model;
         row.Name.Text = session.Title;
-        row.Header.ToolTip = $"{row.Name.Text} · {model}\n{status} · {SessionPopupText.Cost(session.Cost, _strings)}";
+        row.Header.ToolTip = $"{(relation is not null ? relation + " · " : "")}{row.Name.Text} · {model}\n{status}\n{row.Cost.ToolTip}";
         AutomationProperties.SetName(row.Header, (row.Badge.Visibility == Visibility.Visible ? row.Provider.Text + " · " : "") +
             $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
     }
@@ -355,16 +417,26 @@ public partial class SessionPopupWindow : Window
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
         warmth == CacheWarmthState.Cold ? Cold : warmth == CacheWarmthState.Cooling ? Fresh : Hot;
 
+    private static readonly System.Windows.Media.Brush LargeContext = SessionChartDrawing.Brush(251, 113, 133);
+
+    internal static System.Windows.Media.Brush ContextColor(long tokens) => tokens switch
+    {
+        >= SessionAnalysisRules.HeavyContextThreshold => LargeContext,
+        >= SessionAnalysisRules.HeavyContextThreshold * 4 / 5 => Fresh,
+        _ => Output
+    };
+
     internal void FocusSession(AiProvider provider, string sessionId)
     {
         if (_provider is not null && _provider != provider)
         {
             _provider = null;
+            _waste = null;
         }
 
         var targetKey = new SessionKey(provider, sessionId);
         var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period)
-            .Any(s => SessionKey.From(s) == targetKey);
+            .Any(entry => SessionKey.From(entry.Session) == targetKey);
         if (!visibleInPeriod && _period != SessionWindow.Last24Hours)
         {
             _period = SessionWindow.Last24Hours;
@@ -389,16 +461,52 @@ public partial class SessionPopupWindow : Window
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.ButtonState != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
         SetPinned(true);
-        if (e.ButtonState == MouseButtonState.Pressed)
+        try
         {
             DragMove();
-            PopupPlacementHelper.EnsureWithinWorkingArea(this);
+            Dragged?.Invoke();
+        }
+        catch (InvalidOperationException)
+        {
+            // The mouse button can be released before DragMove starts.
         }
     }
 
-    private void OnPinClick(object sender, RoutedEventArgs e) => SetPinned(!IsPinned);
+    private void OnPinClick(object sender, RoutedEventArgs e)
+    {
+        SetPinned(!IsPinned);
+        if (IsPinned)
+        {
+            PositionPinned?.Invoke();
+        }
+    }
     private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
+    private void OnFiltersClick(object sender, RoutedEventArgs e) => SetFiltersVisible(Filters.Visibility != Visibility.Visible);
+
+    private void SetFiltersVisible(bool visible)
+    {
+        Filters.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        FiltersButton.Background = visible ? Selected : Chip;
+    }
+
+    private void BeginManualResize()
+    {
+        SetPinned(true);
+        ResizeStarted?.Invoke();
+    }
+    private void OnDetailsClick(object sender, RoutedEventArgs e)
+    {
+        Diagnostics.Visibility = ShowDiagnostics ? Visibility.Collapsed : Visibility.Visible;
+        DetailsButton.Background = ShowDiagnostics ? Selected : Chip;
+        Render();
+    }
+
     private void OnWasteToggle(object sender, RoutedEventArgs e) => RenderWaste();
 
     protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
@@ -429,9 +537,10 @@ public partial class SessionPopupWindow : Window
         Close();
     }
 
-    private sealed record SessionRow(SessionKey Key, StackPanel Container, ToggleButton Header, Border Body,
+    private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
         TextBlock Status, TextBlock Cost, TextBlock Context, Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name)
     {
+        public SessionKey? Parent { get; set; }
         public SessionDetailsView? Details { get; set; }
     }
 }

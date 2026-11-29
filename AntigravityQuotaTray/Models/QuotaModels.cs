@@ -34,6 +34,29 @@ public readonly record struct ProviderAvailability(bool Antigravity, bool Codex)
             (true, false, PrimaryQuotaSource.OpenAiCodex) => PrimaryQuotaSource.Auto,
             _ => preference
         };
+
+    public bool HasSeparateCodexTrayIcon(AppSettings settings) =>
+        Antigravity && Codex && settings.ShowCodexTrayIcon;
+
+    public PrimaryQuotaSource ResolveTraySource(AppSettings settings, QuotaSnapshot? snapshot)
+    {
+        if (HasSeparateCodexTrayIcon(settings))
+        {
+            return settings.PrimaryQuotaSource switch
+            {
+                PrimaryQuotaSource.AntigravityGemini => PrimaryQuotaSource.AntigravityGemini,
+                PrimaryQuotaSource.AntigravityClaude => PrimaryQuotaSource.AntigravityClaude,
+                _ when snapshot is { Gemini5h: null, GeminiWeekly: null } &&
+                       (snapshot.Claude5h is not null || snapshot.ClaudeWeekly is not null) =>
+                    PrimaryQuotaSource.AntigravityClaude,
+                _ => PrimaryQuotaSource.AntigravityGemini
+            };
+        }
+
+        var preference = GetTrayPreference(settings.PrimaryQuotaSource);
+        return snapshot?.ResolvePrimarySource(preference) ??
+            (preference == PrimaryQuotaSource.Auto ? PrimaryQuotaSource.AntigravityGemini : preference);
+    }
 }
 
 public enum PrimaryQuotaSource
@@ -60,6 +83,14 @@ public sealed record QuotaBucket(
     DateTimeOffset ResetUtc)
 {
     public bool HasResetTime => ResetUtc > DateTimeOffset.UnixEpoch;
+
+    public bool IsResetDue(DateTimeOffset nowUtc) => HasResetTime && ResetUtc <= nowUtc;
+
+    internal static QuotaBucket? AfterCodexReset(QuotaBucket? bucket, DateTimeOffset nowUtc) =>
+        bucket is not null && bucket.IsResetDue(nowUtc)
+            ? bucket with { RemainingFraction = 1, RemainingPercent = 100, Status = QuotaStatus.Ok,
+                ResetUtc = DateTimeOffset.UnixEpoch }
+            : bucket;
 
     public string ResetLocalText
     {
@@ -154,6 +185,9 @@ public sealed record QuotaSnapshot(
 {
     public QuotaBucket? Codex5h { get; init; }
     public QuotaBucket? CodexWeekly { get; init; }
+    internal DateTimeOffset? AntigravityObservedUtc { get; init; }
+    internal DateTimeOffset? CodexObservedUtc { get; init; }
+    internal bool CodexResetEstimated { get; init; }
 
     public PrimaryQuotaSource ResolvePrimarySource(PrimaryQuotaSource preference)
     {
@@ -228,9 +262,12 @@ public sealed record HistoryPoint(
     public bool HasCodexData => Codex5hPercent.HasValue || CodexWeeklyPercent.HasValue;
 }
 
+public sealed record PopupGeometry(int X, int Y, double? Width = null, double? Height = null);
+
 public sealed class AppSettings
 {
-    public const int DefaultPollIntervalMinutes = 5;
+    public const int DefaultPollIntervalMinutes = 1;
+    internal const int MaxPollIntervalMinutes = 60;
 
     public int PollIntervalMinutes { get; set; } = DefaultPollIntervalMinutes;
     public bool PausePollingWhenIdeClosed { get; set; } = true;
@@ -238,6 +275,7 @@ public sealed class AppSettings
     public ProviderDetectionMode CodexProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
+    public bool ShowCodexTrayIcon { get; set; }
     public bool ShowSessionMonitorIcon { get; set; } = true;
     public SessionIconStyle SessionIconStyle { get; set; } = SessionIconStyle.ContextFireIceRing;
     public bool EnableLiveHudNotifications { get; set; } = true;
@@ -249,4 +287,6 @@ public sealed class AppSettings
     public int CodexChartRangeHours { get; set; } = 24;
     public bool ShowClaudeOnChart { get; set; } = false;
     public AppLanguage Language { get; set; } = AppLanguage.En;
+    public PopupGeometry? QuotaPopupGeometry { get; set; }
+    public PopupGeometry? SessionPopupGeometry { get; set; }
 }

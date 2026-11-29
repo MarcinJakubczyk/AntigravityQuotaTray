@@ -107,7 +107,7 @@ public sealed class SessionMonitorService : IDisposable
                 Turns = log.Turns.Where(turn => turn.TimestampUtc >= cutoff && turn.TimestampUtc <= now).ToArray(),
                 QuotaReadings = log.QuotaReadings.Where(quota => quota.TimestampUtc >= cutoff && quota.TimestampUtc <= now).ToArray()
             });
-            var calibration = QuotaCapacityCalibrator.Analyze(recent, history.Where(point => point.T >= cutoff && point.T <= now));
+            var calibration = QuotaCapacityCalibrator.Analyze(recent, history.Where(point => point.T >= cutoff && point.T <= now), now);
             var links = SessionDelegationMatcher.Match(logs);
             _capacities = calibration.Capacities;
             _sessions = Array.AsReadOnly(logs.Where(log => log.LastActivityUtc != default)
@@ -201,7 +201,8 @@ public sealed class SessionMonitorService : IDisposable
         }
 
         var name = Path.GetFileName(path);
-        if (name.Equals("transcript.jsonl", StringComparison.OrdinalIgnoreCase) ||
+        if (name.Equals("session_index.jsonl", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("transcript.jsonl", StringComparison.OrdinalIgnoreCase) ||
             path.Contains("transcript_full", StringComparison.OrdinalIgnoreCase) ||
             name.EndsWith(".pbtxt", StringComparison.OrdinalIgnoreCase) ||
             (name.StartsWith("rollout-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)))

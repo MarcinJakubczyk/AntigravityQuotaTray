@@ -4,7 +4,7 @@ public enum AiProvider { Antigravity, Codex }
 public enum SessionIconStyle { ContextFireIceRing, ContextNumberWithCacheBar, TokenSparkBars }
 public enum SessionRunState { Idle, Thinking, RunningTools }
 public enum CacheWarmthState { Hot, Cooling, Cold }
-public enum SessionWindow { Last30Minutes, Last2Hours, Last24Hours }
+public enum SessionWindow { Last30Minutes, Last2Hours, Last24Hours, Last5Minutes, Last10Minutes, Last15Minutes }
 public enum WasteWindow { Last24Hours, Last7Days, Last21Days }
 public enum WasteCategory { NeedsCompaction, ModelSwitch, ColdCache, ToolLoop, Optimal }
 public enum SessionWeight { Under50k, From50kTo100k, From100kTo250k, Over250k }
@@ -22,6 +22,8 @@ public readonly record struct SessionTokenUsage(long Fresh, long Cache, long Out
 }
 
 public readonly record struct QuotaCost(double FiveHourPercent, double WeeklyPercent);
+
+internal readonly record struct QuotaWeights(double FiveHour, double Weekly);
 
 public sealed record QuotaCapacityEstimate(
     AiProvider Provider,
@@ -76,7 +78,10 @@ public sealed record SessionTurn(
 public sealed record SessionPrompt(int Index, string Text, DateTimeOffset StartedUtc, DateTimeOffset? CompletedUtc);
 
 public sealed record SessionQuotaReading(
-    DateTimeOffset TimestampUtc, QuotaBucket? FiveHour, QuotaBucket? Weekly);
+    DateTimeOffset TimestampUtc, QuotaBucket? FiveHour, QuotaBucket? Weekly)
+{
+    internal string? PlanType { get; init; }
+}
 
 public sealed record SessionTelemetryLog(
     AiProvider Provider,
@@ -93,6 +98,9 @@ public sealed record SessionTelemetryLog(
     public DateTimeOffset? LastCacheActivityUtc { get; init; }
     public long ContextTokens { get; init; }
     public bool CacheInvalidated { get; init; }
+    public bool IsNonInteractive { get; init; }
+    public bool IsSubagent { get; init; }
+    public string? ParentSessionId { get; init; }
     public IReadOnlyList<SessionDelegationCommand> DelegationCommands { get; init; } = [];
 }
 
@@ -111,7 +119,12 @@ public sealed record UserPromptReceipt(
     bool ObservedWeekly,
     double SessionCostShare,
     IReadOnlyList<PromptCostTag> Tags,
-    IReadOnlyList<LinkedDelegationSummary> Delegations);
+    IReadOnlyList<LinkedDelegationSummary> Delegations)
+{
+    internal double ObservedFiveHourWeight { get; init; }
+    internal double ObservedWeeklyWeight { get; init; }
+    internal QuotaWeights? QuotaWeights { get; init; }
+}
 
 public sealed record ConversationSession(
     SessionTelemetryLog Log,
@@ -131,6 +144,7 @@ public sealed record ConversationSession(
     public string Title => Log.Title;
     public IReadOnlyList<SessionTurn> Turns => Log.Turns;
     public DateTimeOffset LastActivityUtc => Log.LastActivityUtc;
+    internal QuotaWeights? QuotaWeights { get; init; }
 }
 
 public sealed record SessionAdvice(

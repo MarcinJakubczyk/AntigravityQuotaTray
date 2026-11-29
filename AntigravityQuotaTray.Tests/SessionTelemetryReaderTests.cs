@@ -163,6 +163,34 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     }
 
     [Fact]
+    public void CodexIndexTitleRefreshesWithoutChangingTheRollout()
+    {
+        var path = Rollout("indexed");
+        Append(path, Codex(Now, "session_meta", new { id = "indexed" }),
+            Event(Now, new { type = "user_message", message = "First prompt" }));
+        var reader = new CodexRolloutReader(CodexRoot);
+        Assert.Equal("First prompt", Assert.Single(reader.ReadSessions()).Title);
+
+        var index = Path.Combine(CodexRoot, "session_index.jsonl");
+        File.WriteAllLines(index,
+        [
+            JsonSerializer.Serialize(new { id = "indexed", thread_name = "New chat title", updated_at = Now }),
+            JsonSerializer.Serialize(new { id = "indexed", thread_name = "Old title", updated_at = Now.AddMinutes(-1) }),
+            "{"
+        ]);
+        Assert.Equal("New chat title", Assert.Single(reader.ReadSessions()).Title);
+    }
+
+    [Fact]
+    public void AntigravityExtractsTheUserRequestFromTranscriptMetadata()
+    {
+        var path = Transcript("wrapped");
+        Append(path, Agy("USER_INPUT", Now, "<USER_REQUEST>\r\nFix the timeline\r\n</USER_REQUEST>\n<USER_INFORMATION>metadata</USER_INFORMATION>"));
+        var session = Assert.Single(new AntigravityTranscriptReader(AntigravityRoot).ReadSessions());
+        Assert.Equal("Fix the timeline", Assert.Single(session.Prompts).Text);
+    }
+
+    [Fact]
     public void CodexUpdatesReceiptsBeforeTheQuotaEventWithoutCountingTheUsageTwice()
     {
         var path = Rollout("separate-usage");
@@ -313,8 +341,48 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         var sessions = monitor.Refresh().Sessions;
 
         Assert.Equal(2, sessions.Count);
-        Assert.Contains(sessions, s => s.Id == "child-id");
+        var branch = Assert.Single(sessions, s => s.Id == "child-id");
+        Assert.False(branch.Log.IsSubagent);
+        Assert.Equal("parent-id", branch.Log.ParentSessionId);
         Assert.Single(sessions, s => s.Id == "parent-id");
+    }
+
+    [Fact]
+    public void CodexMarksExecAndSubagentRolloutsAsNonInteractive()
+    {
+        var execRollout = Rollout("exec-worker");
+        var subagentRollout = Rollout("subagent-worker");
+        var desktopSubagentRollout = Rollout("desktop-subagent-worker");
+        var interactiveRollout = Rollout("interactive-cli");
+        Append(execRollout,
+            Codex(Now, "session_meta", new { id = "exec-id", source = "exec", originator = "codex_exec" }),
+            Event(Now.AddSeconds(1), new { type = "user_message", message = "Run worker" }));
+        Append(subagentRollout,
+            Codex(Now, "session_meta", new { id = "sub-id", source = new { subagent = new
+            {
+                thread_spawn = new { parent_thread_id = "cli-id", agent_nickname = "Reviewer" }
+            } } }),
+            Codex(Now, "session_meta", new { id = "cli-id", source = "cli", title = "Parent chat" }),
+            Event(Now.AddSeconds(1), new { type = "user_message", message = "Subagent slice" }));
+        Append(desktopSubagentRollout,
+            Codex(Now, "session_meta", new { id = "desktop-sub-id", thread_source = "subagent", parent_thread_id = "sub-id" }),
+            Event(Now.AddSeconds(1), new { type = "user_message", message = "Desktop subagent slice" }));
+        Append(interactiveRollout,
+            Codex(Now, "session_meta", new { id = "cli-id", source = "cli", originator = "codex_cli_rs" }),
+            Event(Now.AddSeconds(1), new { type = "user_message", message = "Interactive chat" }));
+
+        var logs = new CodexRolloutReader(CodexRoot).ReadSessions();
+        Assert.True(Assert.Single(logs, l => l.Id == "exec-id").IsNonInteractive);
+        Assert.False(Assert.Single(logs, l => l.Id == "exec-id").IsSubagent);
+        var worker = Assert.Single(logs, l => l.Id == "sub-id");
+        Assert.True(worker.IsNonInteractive);
+        Assert.True(worker.IsSubagent);
+        Assert.Equal("Reviewer", worker.Title);
+        Assert.Equal("cli-id", worker.ParentSessionId);
+        var nested = Assert.Single(logs, l => l.Id == "desktop-sub-id");
+        Assert.True(nested.IsSubagent);
+        Assert.Equal("sub-id", nested.ParentSessionId);
+        Assert.False(Assert.Single(logs, l => l.Id == "cli-id").IsNonInteractive);
     }
 
     private SessionMonitorService Monitor(ManualClock clock, params ISessionTelemetrySource[] sources) =>

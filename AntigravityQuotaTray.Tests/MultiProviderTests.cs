@@ -103,6 +103,48 @@ public sealed class MultiProviderTests : IDisposable
     }
 
     [Fact]
+    public void CodexReader_ResetsEachExpiredWindowWithoutAnyFileChange()
+    {
+        var path = SessionPath(Now, "reset");
+        File.WriteAllLines(path, [Rollout(Now, "event_msg", TokenCount(39, 37))]);
+        var reader = new CodexQuotaFetcher(_directory);
+        var reset = Now.AddHours(2);
+
+        Assert.Equal(61, reader.Read(reset.AddTicks(-1)).Quota?.FiveHour?.RemainingPercent);
+        var quota = Assert.IsType<CodexQuotaReading>(reader.Read(reset).Quota);
+        var fiveHour = Assert.IsType<QuotaBucket>(quota.FiveHour);
+        Assert.Equal(100, fiveHour.RemainingPercent);
+        Assert.Equal(1, fiveHour.RemainingFraction);
+        Assert.Equal(QuotaStatus.Ok, fiveHour.Status);
+        Assert.False(fiveHour.HasResetTime);
+        Assert.Equal(63, quota.Weekly?.RemainingPercent);
+        Assert.Equal(Now, quota.TimestampUtc);
+        Assert.Equal(100, reader.Read(Now.AddDays(5)).Quota?.Weekly?.RemainingPercent);
+
+        var nextReset = reset.AddHours(5);
+        File.AppendAllLines(path, [Rollout(reset.AddMinutes(1), "event_msg", TokenCount(4, 38, reset: nextReset))]);
+        var updated = Assert.IsType<QuotaBucket>(reader.Read(reset.AddMinutes(2)).Quota?.FiveHour);
+        Assert.Equal(96, updated.RemainingPercent);
+        Assert.Equal(nextReset, updated.ResetUtc);
+    }
+
+    [Fact]
+    public void CodexReader_DiscoversArchivedSnapshotWithNewerEventAndOlderFileTime()
+    {
+        var active = SessionPath(Now, "active");
+        File.WriteAllLines(active, [Rollout(Now.AddMinutes(-5), "event_msg", TokenCount(20, 30))]);
+        File.SetLastWriteTimeUtc(active, Now.UtcDateTime);
+        var reader = new CodexQuotaFetcher(_directory);
+        Assert.Equal(80, reader.Read(Now).Quota?.FiveHour?.RemainingPercent);
+
+        var archived = Path.Combine(_directory, "archived_sessions", "rollout-archived.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(archived)!);
+        File.WriteAllLines(archived, [Rollout(Now.AddMinutes(-2), "event_msg", TokenCount(30, 40))]);
+        File.SetLastWriteTimeUtc(archived, Now.AddDays(-10).UtcDateTime);
+        Assert.Equal(70, reader.Read(Now).Quota?.FiveHour?.RemainingPercent);
+    }
+
+    [Fact]
     public void CodexReader_EmptyOrMissingSessionsReturnsNoData()
     {
         var reader = new CodexQuotaFetcher(Path.Combine(_directory, "missing"));
@@ -156,6 +198,7 @@ public sealed class MultiProviderTests : IDisposable
         Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.Auto, legacy.PrimaryQuotaSource);
+        Assert.False(legacy.ShowCodexTrayIcon);
         Assert.Equal(24, legacy.CodexChartRangeHours);
 
         File.WriteAllText(store.FilePath, """
@@ -164,7 +207,7 @@ public sealed class MultiProviderTests : IDisposable
              "PausePollingWhenIdeClosed":false}
             """);
         var validated = store.Load();
-        Assert.Equal(5, validated.PollIntervalMinutes);
+        Assert.Equal(AppSettings.DefaultPollIntervalMinutes, validated.PollIntervalMinutes);
         Assert.Equal(24, validated.ChartRangeHours);
         Assert.Equal(24, validated.CodexChartRangeHours);
         Assert.Equal(AppLanguage.Pl, validated.Language);
@@ -177,13 +220,19 @@ public sealed class MultiProviderTests : IDisposable
         validated.CodexProviderMode = ProviderDetectionMode.Enabled;
         validated.PrimaryQuotaSource = PrimaryQuotaSource.OpenAiCodex;
         validated.CodexChartRangeHours = 168;
+        validated.ShowCodexTrayIcon = true;
         store.Save(validated);
         var reloaded = store.Load();
         Assert.Equal(ProviderDetectionMode.Disabled, reloaded.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.Enabled, reloaded.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.OpenAiCodex, reloaded.PrimaryQuotaSource);
         Assert.Equal(168, reloaded.CodexChartRangeHours);
+        Assert.True(reloaded.ShowCodexTrayIcon);
         Assert.False(reloaded.PausePollingWhenIdeClosed);
+
+        reloaded.ShowCodexTrayIcon = false;
+        store.Save(reloaded);
+        Assert.False(store.Load().ShowCodexTrayIcon);
     }
 
     [Theory]
@@ -248,6 +297,36 @@ public sealed class MultiProviderTests : IDisposable
     }
 
     [Fact]
+    public void Tray_CodexRendersDistinctBlueWindowsAtSmallSizes()
+    {
+        var snapshot = BlankSnapshot(Now) with
+        {
+            Codex5h = Bucket(90, "5h"),
+            CodexWeekly = Bucket(90, "weekly"),
+            Gemini5h = Bucket(90, "5h"),
+            GeminiWeekly = Bucket(90, "weekly")
+        };
+
+        foreach (var style in new[] { TrayIconStyle.RingGauge, TrayIconStyle.NumberWithWeeklyBar })
+        {
+            using var icon = TrayIconRenderer.RenderIcon(snapshot, style, PrimaryQuotaSource.OpenAiCodex);
+            using var bitmap = icon.ToBitmap();
+            using var small = new System.Drawing.Bitmap(bitmap, 16, 16);
+            var pixels = Enumerable.Range(0, 16)
+                .SelectMany(y => Enumerable.Range(0, 16).Select(x => small.GetPixel(x, y)))
+                .ToArray();
+            Assert.Contains(pixels, color => color.B > 170 && color.G > 160 && color.R < 100);
+            Assert.Contains(pixels, color => color.B > 155 && color.B - color.G > 65 && color.R < 130);
+        }
+
+        using var gemini = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.AntigravityGemini);
+        using var geminiBitmap = gemini.ToBitmap();
+        Assert.Contains(Enumerable.Range(0, 16).Select(y => geminiBitmap.GetPixel(16, y)),
+            color => color.G > 150 && color.B < 110);
+        Assert.Contains("OpenAI Codex", TrayIconRenderer.BuildTooltipText(null, AppLanguage.Pl, PrimaryQuotaSource.OpenAiCodex));
+    }
+
+    [Fact]
     public void Popup_CollapsesInactiveSectionsAndKeepsChartRangesIndependent()
     {
         ExceptionDispatchInfo? failure = null;
@@ -265,15 +344,48 @@ public sealed class MultiProviderTests : IDisposable
                     var codexHeader = (ToggleButton)window.FindName("CodexHeader");
                     var codexContent = (StackPanel)window.FindName("CodexContent");
                     var codexBadge = (FrameworkElement)window.FindName("CodexTrayBadge");
+                    var geminiBadge = (FrameworkElement)window.FindName("GeminiTrayBadge");
                     var snapshot = BlankSnapshot(Now) with { Codex5h = Bucket(44, "5h") };
+                    using var tray = new TrayManager(window, settings);
 
                     window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(false, true));
                     Assert.Equal(Visibility.Collapsed, agySection.Visibility);
                     Assert.Equal(Visibility.Visible, codexSection.Visibility);
                     Assert.Equal(Visibility.Collapsed, codexHeader.Visibility);
                     Assert.Equal(Visibility.Visible, codexBadge.Visibility);
+                    var fiveHourRow = (FrameworkElement)window.FindName("CodexFiveHourRow");
+                    var weeklyRow = (FrameworkElement)window.FindName("CodexWeeklyRow");
+                    Assert.Equal(Visibility.Visible, fiveHourRow.Visibility);
+                    Assert.Equal(Visibility.Collapsed, weeklyRow.Visibility);
 
-                    window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(true, true));
+                    var weeklyOnly = snapshot with { Codex5h = null, CodexWeekly = Bucket(80, "weekly") };
+                    window.UpdateView(weeklyOnly, [], settings, providers: new ProviderAvailability(false, true));
+                    Assert.Equal(Visibility.Collapsed, fiveHourRow.Visibility);
+                    Assert.Equal(Visibility.Visible, weeklyRow.Visibility);
+                    var codexChart = (HistoryChartControl)window.FindName("CodexHistoryChart");
+                    var codexLegend = (WrapPanel)window.FindName("CodexChartLegendPanel");
+                    Assert.Equal(Visibility.Collapsed, codexLegend.Visibility);
+                    codexChart.ToggleModelBreakdown();
+                    Assert.Equal(Visibility.Visible, codexLegend.Visibility);
+                    Assert.Single(codexLegend.Children.Cast<StackPanel>());
+                    codexChart.ToggleModelBreakdown();
+                    Assert.Equal(Visibility.Collapsed, codexLegend.Visibility);
+
+                    var both = new ProviderAvailability(true, true);
+                    settings.PrimaryQuotaSource = PrimaryQuotaSource.OpenAiCodex;
+                    settings.ShowCodexTrayIcon = true;
+                    window.UpdateView(snapshot, [], settings, providers: both);
+                    tray.UpdateDisplay(snapshot, settings, both);
+                    Assert.True(tray.IsCodexTrayIconVisible);
+                    Assert.Equal(Visibility.Visible, geminiBadge.Visibility);
+                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
+
+                    settings.ShowCodexTrayIcon = false;
+                    window.UpdateView(snapshot, [], settings, providers: both);
+                    tray.UpdateDisplay(snapshot, settings, both);
+                    Assert.False(tray.IsCodexTrayIconVisible);
+                    Assert.Equal(Visibility.Collapsed, geminiBadge.Visibility);
+                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
                     Assert.Equal(Visibility.Visible, agyHeader.Visibility);
                     Assert.Equal(Visibility.Visible, codexHeader.Visibility);
                     codexHeader.IsChecked = false;
@@ -318,7 +430,7 @@ public sealed class MultiProviderTests : IDisposable
         JsonSerializer.Serialize(new { timestamp, type, payload });
 
     private static object TokenCount(double? primary, double? secondary, long? total = null,
-        string? model = null, string? limitId = "codex") => new
+        string? model = null, string? limitId = "codex", DateTimeOffset? reset = null) => new
     {
         type = "token_count",
         model,
@@ -330,7 +442,7 @@ public sealed class MultiProviderTests : IDisposable
         rate_limits = new
         {
             limit_id = limitId,
-            primary = primary is null ? null : new { used_percent = primary, resets_at = Now.AddHours(2).ToUnixTimeSeconds() },
+            primary = primary is null ? null : new { used_percent = primary, resets_at = (reset ?? Now.AddHours(2)).ToUnixTimeSeconds() },
             secondary = secondary is null ? null : new { used_percent = secondary, resets_at = Now.AddDays(5).ToUnixTimeSeconds() }
         }
     };

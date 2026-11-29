@@ -163,6 +163,11 @@
         </Border.Effect>
 
         <Grid>
+            <Grid.ColumnDefinitions>
+                <!-- Compact width minus the outer margin, border, and padding. -->
+                <ColumnDefinition Width="346*" />
+                <ColumnDefinition x:Name="SettingsColumn" Width="0" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -171,6 +176,7 @@
             <!-- Header (drag handle) -->
             <Grid x:Name="HeaderBar"
                   Grid.Row="0"
+                  Grid.ColumnSpan="2"
                   Background="Transparent"
                   Cursor="SizeAll"
                   Margin="0,0,0,10"
@@ -182,7 +188,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="HeaderStatusDot" Width="8" Height="8" Fill="#22C55E" VerticalAlignment="Center" Margin="0,0,7,0" />
+                        <Ellipse x:Name="HeaderStatusDot" Width="8" Height="8" Fill="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0" />
                         <TextBlock Text="Antigravity Quota" Foreground="#FAFAFA" FontSize="14.5" FontWeight="SemiBold" />
                     </StackPanel>
                     <TextBlock x:Name="LastUpdatedText"
@@ -193,14 +199,14 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
+                        <TextBlock Text="⚙" FontSize="13" />
+                    </Button>
                     <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" ToolTip="Refresh now" Margin="0,0,5,0" Click="OnRefreshClick">
                         <TextBlock Text="↻" FontSize="14" FontWeight="Bold" />
                     </Button>
-                    <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" ToolTip="Pin / Unpin window" Margin="0,0,5,0" Click="OnPinClick">
+                    <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" ToolTip="Pin / Unpin window" Click="OnPinClick">
                         <TextBlock Text="📌" FontSize="12" />
-                    </Button>
-                    <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Click="OnSettingsToggleClick">
-                        <TextBlock Text="⚙" FontSize="13" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -279,44 +285,6 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Claude & GPT Card -->
-                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,7">
-                                        <TextBlock Text="Claude &amp; GPT Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
-                                        <Border x:Name="ClaudeTrayBadge" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1" Visibility="Collapsed">
-                                            <TextBlock x:Name="ClaudeTrayBadgeText" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
-                                        </Border>
-                                    </Grid>
-
-                                    <!-- Claude 5h -->
-                                    <Grid Margin="0,0,0,4">
-                                        <TextBlock x:Name="Claude5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <ui:ResetProgressPill x:Name="Claude5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="Claude5hPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <Grid Height="7" Margin="0,0,0,8">
-                                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="Claude5hBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
-                                    </Grid>
-
-                                    <!-- Claude Weekly -->
-                                    <Grid Margin="0,0,0,4">
-                                        <TextBlock x:Name="ClaudeWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <ui:ResetProgressPill x:Name="ClaudeWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ClaudeWeeklyPctText" Text="--" Foreground="#A1A1AA" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <Grid Height="7">
-                                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="ClaudeWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#A1A1AA" CornerRadius="3.5" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
                             <!-- Prepaid Credits Card -->
                             <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,8">
                                 <StackPanel>
@@ -353,17 +321,11 @@
                                                 <ComboBoxItem Content="7d" Tag="168" />
                                             </ComboBox>
                                         </StackPanel>
-                                        <CheckBox x:Name="ShowClaudeCheck"
-                                                  Content="Claude"
-                                                  HorizontalAlignment="Right"
-                                                  VerticalAlignment="Center"
-                                                  Checked="OnShowClaudeChanged"
-                                                  Unchecked="OnShowClaudeChanged" />
                                     </Grid>
 
                                     <ui:HistoryChartControl x:Name="AntigravityHistoryChart" Height="144" />
 
-                                    <WrapPanel x:Name="ChartLegendPanel" Margin="2,6,0,0" />
+                                    <WrapPanel x:Name="ChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -393,31 +355,33 @@
                                         </Border>
                                     </Grid>
 
-                                    <!-- Codex 5h -->
-                                    <Grid Margin="0,0,0,4">
-                                        <TextBlock x:Name="Codex5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <ui:ResetProgressPill x:Name="Codex5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="Codex5hPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <Grid Height="7" Margin="0,0,0,8">
-                                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="Codex5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
-                                    </Grid>
+                                    <StackPanel x:Name="CodexFiveHourRow" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock x:Name="Codex5hLabel" Text="5-hour limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ui:ResetProgressPill x:Name="Codex5hResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="Codex5hPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Height="7" Margin="0,0,0,8">
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
+                                            <Border x:Name="Codex5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                        </Grid>
+                                    </StackPanel>
 
-                                    <!-- Codex Weekly -->
-                                    <Grid Margin="0,0,0,4">
-                                        <TextBlock x:Name="CodexWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <ui:ResetProgressPill x:Name="CodexWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="CodexWeeklyPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <Grid Height="7">
-                                        <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="CodexWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
-                                    </Grid>
+                                    <StackPanel x:Name="CodexWeeklyRow" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock x:Name="CodexWeeklyLabel" Text="Weekly limit" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ui:ResetProgressPill x:Name="CodexWeeklyResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="CodexWeeklyPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Height="7">
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
+                                            <Border x:Name="CodexWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                        </Grid>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -432,117 +396,128 @@
                                         </ComboBox>
                                     </StackPanel>
                                     <ui:HistoryChartControl x:Name="CodexHistoryChart" IsCodexChart="True" Height="144" />
-                                    <WrapPanel x:Name="CodexChartLegendPanel" Margin="2,6,0,0" />
+                                    <WrapPanel x:Name="CodexChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                     </StackPanel>
 
-            <!-- Collapsible Settings Panel -->
+                </StackPanel>
+            </ScrollViewer>
+
             <Border x:Name="SettingsPanel"
+                    Grid.Row="1"
+                    Grid.Column="1"
                     Visibility="Collapsed"
                     Background="#202026"
                     BorderBrush="#3F3F46"
                     BorderThickness="1"
                     CornerRadius="9"
                     Padding="11,10"
-                    Margin="0,8,0,0">
-                <StackPanel>
-                    <TextBlock x:Name="SettingsTitleText" Text="Settings" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    Margin="10,0,0,0"
+                    MinHeight="120"
+                    MaxHeight="{Binding ActualHeight, ElementName=BodyScrollViewer}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              PanningMode="VerticalOnly">
+                    <StackPanel>
+                        <TextBlock x:Name="SettingsTitleText" Text="Settings" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8" />
 
-                    <TextBlock x:Name="LanguageLabelText" Text="Language" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="LanguageCombo" Margin="0,0,0,8" SelectionChanged="OnLanguageChanged">
-                        <ComboBoxItem Content="English" Tag="En" />
-                        <ComboBoxItem Content="Polski" Tag="Pl" />
-                    </ComboBox>
+                        <TextBlock x:Name="LanguageLabelText" Text="Language" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="LanguageCombo" Margin="0,0,0,8" SelectionChanged="OnLanguageChanged">
+                            <ComboBoxItem Content="English" Tag="En" />
+                            <ComboBoxItem Content="Polski" Tag="Pl" />
+                        </ComboBox>
 
-                    <TextBlock x:Name="PollIntervalLabelText" Text="Refresh interval" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="PollIntervalCombo" Margin="0,0,0,8" SelectionChanged="OnPollIntervalChanged">
-                        <ComboBoxItem x:Name="Poll1Item" Content="Every 1 minute" Tag="1" />
-                        <ComboBoxItem x:Name="Poll2Item" Content="Every 2 minutes" Tag="2" />
-                        <ComboBoxItem x:Name="Poll5Item" Content="Every 5 minutes" Tag="5" />
-                        <ComboBoxItem x:Name="Poll10Item" Content="Every 10 minutes" Tag="10" />
-                        <ComboBoxItem x:Name="Poll15Item" Content="Every 15 minutes" Tag="15" />
-                        <ComboBoxItem x:Name="Poll30Item" Content="Every 30 minutes" Tag="30" />
-                        <ComboBoxItem x:Name="Poll60Item" Content="Every 60 minutes" Tag="60" />
-                    </ComboBox>
+                        <TextBlock x:Name="PollIntervalLabelText" Text="Refresh interval" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="PollIntervalCombo" Margin="0,0,0,8" SelectionChanged="OnPollIntervalChanged">
+                            <ComboBoxItem x:Name="Poll1Item" Content="Every 1 minute" Tag="1" />
+                            <ComboBoxItem x:Name="Poll2Item" Content="Every 2 minutes" Tag="2" />
+                            <ComboBoxItem x:Name="Poll5Item" Content="Every 5 minutes" Tag="5" />
+                            <ComboBoxItem x:Name="Poll10Item" Content="Every 10 minutes" Tag="10" />
+                            <ComboBoxItem x:Name="Poll15Item" Content="Every 15 minutes" Tag="15" />
+                            <ComboBoxItem x:Name="Poll30Item" Content="Every 30 minutes" Tag="30" />
+                            <ComboBoxItem x:Name="Poll60Item" Content="Every 60 minutes" Tag="60" />
+                        </ComboBox>
 
-                    <TextBlock x:Name="AntigravityProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="AntigravityProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
-                        <ComboBoxItem Tag="AutoDetect" />
-                        <ComboBoxItem Tag="Enabled" />
-                        <ComboBoxItem Tag="Disabled" />
-                    </ComboBox>
+                        <TextBlock x:Name="AntigravityProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="AntigravityProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                            <ComboBoxItem Tag="AutoDetect" />
+                            <ComboBoxItem Tag="Enabled" />
+                            <ComboBoxItem Tag="Disabled" />
+                        </ComboBox>
 
-                    <TextBlock x:Name="CodexProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="CodexProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
-                        <ComboBoxItem Tag="AutoDetect" />
-                        <ComboBoxItem Tag="Enabled" />
-                        <ComboBoxItem Tag="Disabled" />
-                    </ComboBox>
+                        <TextBlock x:Name="CodexProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="CodexProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                            <ComboBoxItem Tag="AutoDetect" />
+                            <ComboBoxItem Tag="Enabled" />
+                            <ComboBoxItem Tag="Disabled" />
+                        </ComboBox>
 
-                    <TextBlock x:Name="PrimarySourceLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="PrimarySourceCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
-                        <ComboBoxItem Tag="Auto" />
-                        <ComboBoxItem Tag="AntigravityGemini" />
-                        <ComboBoxItem Tag="AntigravityClaude" />
-                        <ComboBoxItem Tag="OpenAiCodex" />
-                    </ComboBox>
+                        <TextBlock x:Name="PrimarySourceLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="PrimarySourceCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                            <ComboBoxItem Tag="Auto" />
+                            <ComboBoxItem Tag="AntigravityGemini" />
+                            <ComboBoxItem Tag="AntigravityClaude" />
+                            <ComboBoxItem Tag="OpenAiCodex" />
+                        </ComboBox>
 
-                    <CheckBox x:Name="PausePollingCheck" Margin="0,0,0,8"
-                              Checked="OnPausePollingChanged" Unchecked="OnPausePollingChanged" />
+                        <CheckBox x:Name="ShowCodexIconCheck" Margin="0,0,0,8"
+                                  Checked="OnShowCodexIconChanged" Unchecked="OnShowCodexIconChanged" />
 
-                    <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="TrayStyleCombo" Margin="0,0,0,9" SelectionChanged="OnTrayStyleChanged">
-                        <ComboBoxItem x:Name="StyleNumberItem" Content="5h number + weekly bar" Tag="NumberWithWeeklyBar" />
-                        <ComboBoxItem x:Name="StyleDualBarsItem" Content="Dual bars (5h / Weekly)" Tag="DualBars" />
-                        <ComboBoxItem x:Name="StyleRingGaugeItem" Content="Ring gauge" Tag="RingGauge" />
-                    </ComboBox>
+                        <CheckBox x:Name="PausePollingCheck" Margin="0,0,0,8"
+                                  Checked="OnPausePollingChanged" Unchecked="OnPausePollingChanged" />
 
-                    <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
-                              Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
-                    <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                    <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectionChanged="OnSessionStyleChanged">
-                        <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
-                        <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
-                        <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
-                    </ComboBox>
+                        <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="TrayStyleCombo" Margin="0,0,0,9" SelectionChanged="OnTrayStyleChanged">
+                            <ComboBoxItem x:Name="StyleNumberItem" Content="5h number + weekly bar" Tag="NumberWithWeeklyBar" />
+                            <ComboBoxItem x:Name="StyleDualBarsItem" Content="Dual bars (5h / Weekly)" Tag="DualBars" />
+                            <ComboBoxItem x:Name="StyleRingGaugeItem" Content="Ring gauge" Tag="RingGauge" />
+                        </ComboBox>
 
-                    <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
-                              Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
-                    <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
-                              Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
-                    <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
-                              Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
+                        <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
+                                  Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
+                        <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectionChanged="OnSessionStyleChanged">
+                            <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
+                            <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
+                            <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
+                        </ComboBox>
 
-                    <CheckBox x:Name="OpenOnHoverCheck"
-                              Content="Open popup on tray icon hover"
-                              Margin="0,0,0,6"
-                              Checked="OnOpenOnHoverChanged"
-                              Unchecked="OnOpenOnHoverChanged" />
+                        <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
+                                  Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
+                        <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
+                                  Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
+                        <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
+                                  Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
 
-                    <CheckBox x:Name="AutostartCheck"
-                              Content="Start with Windows"
-                              Margin="0,0,0,9"
-                              Checked="OnAutostartChanged"
-                              Unchecked="OnAutostartChanged" />
+                        <CheckBox x:Name="OpenOnHoverCheck"
+                                  Content="Open popup on tray icon hover"
+                                  Margin="0,0,0,6"
+                                  Checked="OnOpenOnHoverChanged"
+                                  Unchecked="OnOpenOnHoverChanged" />
 
-                    <Grid>
-                        <Button x:Name="OpenDataFolderBtn"
-                                Content="Open data folder"
-                                HorizontalAlignment="Left"
-                                Style="{StaticResource ActionButtonStyle}"
-                                Click="OnOpenDataFolderClick" />
-                        <Button x:Name="ExitAppBtn"
-                                Content="Exit application"
-                                HorizontalAlignment="Right"
-                                Style="{StaticResource DangerButtonStyle}"
-                                Click="OnExitAppClick" />
-                    </Grid>
-                </StackPanel>
+                        <CheckBox x:Name="AutostartCheck"
+                                  Content="Start with Windows"
+                                  Margin="0,0,0,9"
+                                  Checked="OnAutostartChanged"
+                                  Unchecked="OnAutostartChanged" />
+
+                        <Grid>
+                            <Button x:Name="OpenDataFolderBtn"
+                                    Content="Open data folder"
+                                    HorizontalAlignment="Left"
+                                    Style="{StaticResource ActionButtonStyle}"
+                                    Click="OnOpenDataFolderClick" />
+                            <Button x:Name="ExitAppBtn"
+                                    Content="Exit application"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource DangerButtonStyle}"
+                                    Click="OnExitAppClick" />
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
-                </StackPanel>
-            </ScrollViewer>
         </Grid>
     </Border>
 </Window>

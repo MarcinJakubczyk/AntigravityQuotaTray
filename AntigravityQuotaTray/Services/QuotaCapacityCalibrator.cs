@@ -15,42 +15,94 @@ public sealed class QuotaCapacityCalibrator
         IEnumerable<SessionTelemetryLog> sessions, IEnumerable<HistoryPoint> history) =>
         Analyze(sessions, history).Capacities;
 
-    internal static Calibration Analyze(IEnumerable<SessionTelemetryLog> sessions, IEnumerable<HistoryPoint> history)
+    internal static Calibration Analyze(IEnumerable<SessionTelemetryLog> sessions, IEnumerable<HistoryPoint> history,
+        DateTimeOffset? now = null)
     {
         var logs = sessions.ToArray();
         var points = history.OrderBy(point => point.T).ToArray();
-        var weighted = logs.SelectMany(session => session.Turns.Select(turn =>
-                new WeightedTurn(session.Provider, session.Id, turn,
-                    QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model))))
+        var weighted = logs.SelectMany(session =>
+        {
+            var promptIndices = session.Prompts.Select(prompt => prompt.Index).ToHashSet();
+            return session.Turns.Select(turn => new WeightedTurn(session.Provider, turn,
+                QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model),
+                turn.PromptIndex is { } index && promptIndices.Contains(index)
+                    ? new ReceiptKey(session.Provider, session.Id, index) : null));
+        })
             .Where(turn => turn.Weight > 0).OrderBy(turn => turn.Turn.TimestampUtc).ToArray();
         var observations = new Dictionary<ReceiptKey, ObservedCost>();
         var capacities = new Dictionary<AiProvider, QuotaCapacityEstimate>();
+        var codex = new CodexAttribution(default, default);
         foreach (var provider in Enum.GetValues<AiProvider>())
         {
             var providerTurns = weighted.Where(turn => turn.Provider == provider).ToArray();
             var fiveHour = new List<double>();
             var weekly = new List<double>();
+            var basis = StartingPool(provider);
             if (provider == AiProvider.Antigravity)
             {
                 AddHistorySamples(points, providerTurns, fiveHour, weekly, observations);
             }
             else
             {
-                var quotas = logs.Where(log => log.Provider == provider).SelectMany(log => log.QuotaReadings).ToArray();
-                AddSamples(quotas.Select(quota => ToPoint(quota.TimestampUtc, quota.FiveHour)), providerTurns,
-                    TimeSpan.FromHours(5), fiveHour, observations, weekly: false);
-                AddSamples(quotas.Select(quota => ToPoint(quota.TimestampUtc, quota.Weekly)), providerTurns,
-                    TimeSpan.FromDays(7), weekly, observations, weekly: true);
+                var readings = logs.Where(log => log.Provider == provider).SelectMany(log => log.QuotaReadings)
+                    .OrderByDescending(quota => quota.TimestampUtc).ToArray();
+                var current = readings.FirstOrDefault();
+                var quotas = readings.TakeWhile(quota => (quota.FiveHour is null) == (current?.FiveHour is null) &&
+                    (quota.Weekly is null) == (current?.Weekly is null) &&
+                    (current?.PlanType is null || quota.PlanType is null || quota.PlanType == current.PlanType)).ToArray();
+                var transition = readings.Skip(quotas.Length).FirstOrDefault()?.TimestampUtc;
+                codex = new CodexAttribution(
+                    AnalyzeCodexWindow(quotas, quota => quota.FiveHour, providerTurns, TimeSpan.FromHours(5),
+                        transition, now, fiveHour, observations, basis.Estimated5hPoolWeightedTokens, weekly: false),
+                    AnalyzeCodexWindow(quotas, quota => quota.Weekly, providerTurns, TimeSpan.FromDays(7),
+                        transition, now, weekly, observations, basis.EstimatedWeeklyPoolWeightedTokens, weekly: true));
             }
 
-            var basis = StartingPool(provider);
             capacities[provider] = new QuotaCapacityEstimate(provider,
                 Median(fiveHour, basis.Estimated5hPoolWeightedTokens),
                 Median(weekly, basis.EstimatedWeeklyPoolWeightedTokens), fiveHour.Count, weekly.Count);
         }
 
         return new Calibration(new System.Collections.ObjectModel.ReadOnlyDictionary<AiProvider, QuotaCapacityEstimate>(capacities),
-            observations);
+            observations, codex);
+    }
+
+    private static WindowAttribution AnalyzeCodexWindow(SessionQuotaReading[] readings,
+        Func<SessionQuotaReading, QuotaBucket?> bucket, WeightedTurn[] turns, TimeSpan duration,
+        DateTimeOffset? transition, DateTimeOffset? now, List<double> pools, Dictionary<ReceiptKey, ObservedCost> observations,
+        double fallback, bool weekly)
+    {
+        var points = readings.Select(reading => ToPoint(reading.TimestampUtc, bucket(reading))).OfType<SamplePoint>().ToArray();
+        if (points.Length == 0)
+        {
+            return default;
+        }
+
+        var latest = points[0];
+        if (latest.Reset is { } reset && now >= reset)
+        {
+            return default;
+        }
+
+        var current = points.TakeWhile(point => point.Timestamp > latest.Timestamp - duration &&
+            (latest.Reset is null || point.Reset is null ||
+                (latest.Reset.Value - point.Reset.Value).Duration() <= TimeSpan.FromSeconds(1)) &&
+            point.Remaining >= latest.Remaining - 1e-8).ToArray();
+        var from = latest.Reset - duration ?? current[^1].Timestamp;
+        if (transition >= from)
+        {
+            // With no new reset time to mark the plan change, usage before the first new reading is ambiguous.
+            from = current[^1].Timestamp;
+        }
+
+        var windowTurns = turns.Where(turn => turn.Turn.TimestampUtc >= from && turn.Turn.TimestampUtc <= latest.Timestamp).ToArray();
+        var measured = AddSamples(current.Where(point => point.Timestamp >= from).Select(point => (SamplePoint?)point),
+            windowTurns, duration, pools, observations, weekly);
+        // Share only the part of the provider's total that wasn't already linked to a specific prompt.
+        var budget = Math.Max(0, 100 - latest.Remaining - measured.Percent);
+        var unattributed = Math.Max(0, windowTurns.Sum(turn => turn.Weight) - measured.Weight);
+        var rate = unattributed > 0 ? Math.Min(100 / Median(pools, fallback), budget / unattributed) : 0;
+        return new WindowAttribution(from, latest.Timestamp, rate);
     }
 
     private static void AddHistorySamples(HistoryPoint[] history, WeightedTurn[] turns, List<double> fiveHour,
@@ -79,12 +131,14 @@ public sealed class QuotaCapacityCalibrator
         bucket is null ? null : new SamplePoint(time, bucket.RemainingFraction * 100,
             bucket.HasResetTime ? bucket.ResetUtc : null);
 
-    private static void AddSamples(IEnumerable<SamplePoint?> points, WeightedTurn[] turns, TimeSpan window,
+    private static (double Percent, double Weight) AddSamples(IEnumerable<SamplePoint?> points, WeightedTurn[] turns, TimeSpan window,
         List<double> pools, Dictionary<ReceiptKey, ObservedCost> observations, bool weekly)
     {
         SamplePoint? anchor = null;
         var first = 0;
         var last = 0;
+        var observedPercent = 0.0;
+        var observedWeight = 0.0;
         foreach (var end in points.OfType<SamplePoint>().OrderBy(p => p.Timestamp).DistinctBy(p => p.Timestamp))
         {
             while (last < turns.Length && turns[last].Turn.TimestampUtc <= end.Timestamp)
@@ -131,6 +185,8 @@ public sealed class QuotaCapacityCalibrator
                 // Provider readings can only be attributed directly if one prompt owns the interval.
                 if (receipt is { } key)
                 {
+                    observedPercent += drop;
+                    observedWeight += weight;
                     var cost = observations.GetValueOrDefault(key);
                     observations[key] = weekly
                         ? cost with { WeeklyPercent = cost.WeeklyPercent + drop, WeeklyWeight = cost.WeeklyWeight + weight }
@@ -141,6 +197,8 @@ public sealed class QuotaCapacityCalibrator
             anchor = end;
             first = last;
         }
+
+        return (observedPercent, observedWeight);
     }
 
     private static double Median(List<double> values, double fallback)
@@ -155,10 +213,7 @@ public sealed class QuotaCapacityCalibrator
     }
 
     private readonly record struct SamplePoint(DateTimeOffset Timestamp, double Remaining, DateTimeOffset? Reset);
-    private sealed record WeightedTurn(AiProvider Provider, string SessionId, SessionTurn Turn, double Weight)
-    {
-        public ReceiptKey? Receipt => Turn.PromptIndex is int index ? new ReceiptKey(Provider, SessionId, index) : null;
-    }
+    private sealed record WeightedTurn(AiProvider Provider, SessionTurn Turn, double Weight, ReceiptKey? Receipt);
 
     internal readonly record struct ReceiptKey(AiProvider Provider, string SessionId, int PromptIndex);
     internal readonly record struct ObservedCost(double FiveHourPercent, double FiveHourWeight,
@@ -169,7 +224,32 @@ public sealed class QuotaCapacityCalibrator
             WeeklyPercent + estimate.Estimate(Math.Max(0, weight - WeeklyWeight)).WeeklyPercent);
     }
 
+    internal readonly record struct WindowAttribution(DateTimeOffset From, DateTimeOffset Through, double PercentPerWeight)
+    {
+        internal bool Contains(DateTimeOffset time) => Through != default && time >= From && time <= Through;
+    }
+
+    internal readonly record struct CodexAttribution(WindowAttribution FiveHour, WindowAttribution Weekly)
+    {
+        internal QuotaWeights Weights(IEnumerable<SessionTurn> turns)
+        {
+            double fiveHour = 0, weekly = 0;
+            foreach (var turn in turns)
+            {
+                var weight = QuotaCapacityEstimate.WeightTokens(AiProvider.Codex, turn.Tokens, turn.Model);
+                if (FiveHour.Contains(turn.TimestampUtc)) fiveHour += weight;
+                if (Weekly.Contains(turn.TimestampUtc)) weekly += weight;
+            }
+
+            return new QuotaWeights(fiveHour, weekly);
+        }
+
+        internal QuotaCost Cost(QuotaWeights weights, ObservedCost observed) => new(
+            observed.FiveHourPercent + Math.Max(0, weights.FiveHour - observed.FiveHourWeight) * FiveHour.PercentPerWeight,
+            observed.WeeklyPercent + Math.Max(0, weights.Weekly - observed.WeeklyWeight) * Weekly.PercentPerWeight);
+    }
+
     internal sealed record Calibration(IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> Capacities,
-        Dictionary<ReceiptKey, ObservedCost> Observations);
+        Dictionary<ReceiptKey, ObservedCost> Observations, CodexAttribution Codex);
 }
 

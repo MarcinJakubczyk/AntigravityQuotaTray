@@ -6,9 +6,19 @@ using AntigravityQuotaTray.Models;
 
 namespace AntigravityQuotaTray.Services;
 
-public sealed record CodexQuotaReading(DateTimeOffset TimestampUtc, QuotaBucket? FiveHour, QuotaBucket? Weekly);
+public sealed record CodexQuotaReading(DateTimeOffset TimestampUtc, QuotaBucket? FiveHour, QuotaBucket? Weekly)
+{
+    internal CodexQuotaReading AtTime(DateTimeOffset nowUtc) => this with
+    {
+        FiveHour = QuotaBucket.AfterCodexReset(FiveHour, nowUtc),
+        Weekly = QuotaBucket.AfterCodexReset(Weekly, nowUtc)
+    };
+}
 
-public sealed record CodexQuotaResult(CodexQuotaReading? Quota, IReadOnlyList<ModelUsageEvent> ModelEvents);
+public sealed record CodexQuotaResult(CodexQuotaReading? Quota, IReadOnlyList<ModelUsageEvent> ModelEvents)
+{
+    internal CodexQuotaReading? ObservedQuota { get; init; } = Quota;
+}
 
 public sealed class CodexQuotaFetcher
 {
@@ -25,8 +35,15 @@ public sealed class CodexQuotaFetcher
 
     public CodexQuotaFetcher(string? codexDirectory = null)
     {
-        _codexDirectory = codexDirectory ??
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+        _codexDirectory = ResolveHome(codexDirectory);
+    }
+
+    internal static string ResolveHome(string? codexDirectory = null)
+    {
+        var configuredHome = Environment.GetEnvironmentVariable("CODEX_HOME");
+        return Path.GetFullPath(codexDirectory ?? (string.IsNullOrWhiteSpace(configuredHome)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex")
+            : configuredHome));
     }
 
     public bool IsInstalled => Directory.Exists(_codexDirectory);
@@ -35,13 +52,15 @@ public sealed class CodexQuotaFetcher
     {
         var now = nowUtc ?? DateTimeOffset.UtcNow;
         var cutoff = now.AddDays(-7);
-        var directory = new DirectoryInfo(Path.Combine(_codexDirectory, "sessions"));
-
         lock (_gate)
         {
-            var files = directory.Exists
-                ? directory.GetFiles("rollout-*.jsonl", SessionFiles)
-                : [];
+            var files = new[] { "sessions", "archived_sessions" }
+                .Select(name => new DirectoryInfo(Path.Combine(_codexDirectory, name)))
+                .Where(directory => directory.Exists)
+                .SelectMany(directory => directory.EnumerateFiles("rollout-*.jsonl", SessionFiles))
+                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             var paths = files.Select(file => file.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var path in _sessions.Keys.Where(path => !paths.Contains(path)).ToArray())
             {
@@ -50,37 +69,23 @@ public sealed class CodexQuotaFetcher
 
             CodexQuotaReading? latest = null;
             var events = new List<ModelUsageEvent>();
-            foreach (var file in files.OrderByDescending(file => file.LastWriteTimeUtc)
-                         .ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase))
+            foreach (var file in files)
             {
-                // An older, unchanged session cannot contain newer activity or quota observations.
-                if (file.LastWriteTimeUtc < cutoff.UtcDateTime && latest is not null &&
-                    file.LastWriteTimeUtc < latest.TimestampUtc.UtcDateTime)
-                {
-                    break;
-                }
-
+                _sessions.TryGetValue(file.FullName, out var session);
                 try
                 {
-                    if (!_sessions.TryGetValue(file.FullName, out var session) ||
-                        session.CreationUtc != file.CreationTimeUtc || file.Length < session.Length ||
+                    if (session is null || session.CreationUtc != file.CreationTimeUtc ||
+                        file.Length < Math.Max(session.Length, session.Offset) ||
                         (file.Length == session.Length && session.LastWriteUtc != file.LastWriteTimeUtc))
                     {
-                        session = new Session(file.CreationTimeUtc);
-                        _sessions[file.FullName] = session;
+                        var replacement = new Session(file.CreationTimeUtc);
+                        ReadSession(file, replacement, cutoff);
+                        session = _sessions[file.FullName] = replacement;
                     }
-
-                    if (session.Length != file.Length || session.LastWriteUtc != file.LastWriteTimeUtc)
+                    else if (session.Length != file.Length || session.LastWriteUtc != file.LastWriteTimeUtc)
                     {
                         ReadSession(file, session, cutoff);
                     }
-
-                    if (session.Quota is { } quota && (latest is null || quota.TimestampUtc > latest.TimestampUtc))
-                    {
-                        latest = quota;
-                    }
-
-                    events.AddRange(session.Events.Where(e => e.TimestampUtc >= cutoff && e.TimestampUtc <= now));
                 }
                 catch (IOException)
                 {
@@ -90,9 +95,21 @@ public sealed class CodexQuotaFetcher
                 {
                     // An unreadable rollout should not prevent reading the other sessions.
                 }
+
+                if (session?.Quota is { } quota && (latest is null || quota.TimestampUtc > latest.TimestampUtc))
+                {
+                    latest = quota;
+                }
+
+                if (session is { Events.Count: > 0 })
+                {
+                    session.Events.RemoveAll(e => e.TimestampUtc < cutoff);
+                    events.AddRange(session.Events.Where(e => e.TimestampUtc <= now));
+                }
             }
 
-            return new CodexQuotaResult(latest, events.OrderBy(e => e.TimestampUtc).ToArray());
+            return new CodexQuotaResult(latest?.AtTime(nowUtc ?? DateTimeOffset.UtcNow),
+                events.OrderBy(e => e.TimestampUtc).ToArray()) { ObservedQuota = latest };
         }
     }
 
@@ -145,9 +162,11 @@ public sealed class CodexQuotaFetcher
                 session.Offset += line.Length;
             }
 
-            session.Length = file.Length;
-            session.LastWriteUtc = file.LastWriteTimeUtc;
-            session.Events.RemoveAll(e => e.TimestampUtc < cutoff);
+            if (unread == 0)
+            {
+                session.Length = file.Length;
+                session.LastWriteUtc = file.LastWriteTimeUtc;
+            }
         }
         finally
         {

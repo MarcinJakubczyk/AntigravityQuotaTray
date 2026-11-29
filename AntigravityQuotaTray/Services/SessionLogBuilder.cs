@@ -18,6 +18,9 @@ internal sealed class SessionLogBuilder
     internal string? Title { get; set; }
     internal string? Model { get; private set; }
     internal string? Effort { get; set; }
+    internal bool IsNonInteractive { get; set; }
+    internal bool IsSubagent { get; set; }
+    internal string? ParentSessionId { get; set; }
     internal DateTimeOffset LastActivity { get; private set; }
     internal SessionRunState State { get; private set; }
     internal SessionTokenUsage? CodexLastTotal { get; set; }
@@ -157,6 +160,9 @@ internal sealed class SessionLogBuilder
             ContextTokens = _contextTokens,
             LastCacheActivityUtc = _lastCacheActivity,
             CacheInvalidated = _cacheInvalidated,
+            IsNonInteractive = IsNonInteractive,
+            IsSubagent = IsSubagent,
+            ParentSessionId = ParentSessionId,
             DelegationCommands = Array.AsReadOnly(_commands.ToArray())
         };
     }

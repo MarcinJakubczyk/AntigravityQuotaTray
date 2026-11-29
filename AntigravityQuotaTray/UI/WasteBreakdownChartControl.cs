@@ -42,7 +42,9 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
     internal WasteChartMode Mode { get; private set; }
     internal IReadOnlyList<WasteChartSlice> Slices => _slices;
 
-    internal void Update(WasteBreakdown breakdown, bool showProviders, StringBundle strings)
+    private Func<AiProvider, QuotaWindows>? _windows;
+
+    internal void Update(WasteBreakdown breakdown, bool showProviders, StringBundle strings, Func<AiProvider, QuotaWindows>? windows = null)
     {
         if (ReferenceEquals(_breakdown, breakdown) && _showProviders == showProviders && _strings == strings)
         {
@@ -51,6 +53,7 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
 
         _breakdown = breakdown;
         _strings = strings;
+        _windows = windows;
         _showProviders = showProviders;
         if (!_showProviders && Mode == WasteChartMode.Provider)
         {
@@ -103,8 +106,9 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
 
     private WasteChartSlice Project<TKey>(WasteSlice<TKey> slice, string label, string advice, int index) where TKey : notnull
     {
-        var costs = slice.CostByProvider.OrderBy(pair => pair.Key).Select(pair =>
-            $"{SessionPopupText.Provider(pair.Key, compact: true)} {SessionPopupText.Cost(pair.Value, _strings)}");
+        var costs = slice.CostByProvider.OrderBy(pair => pair.Key)
+            .Where(pair => _windows?.Invoke(pair.Key) != QuotaWindows.None).Select(pair =>
+            $"{SessionPopupText.Provider(pair.Key, compact: true)} {SessionPopupText.Cost(pair.Value, _strings, _windows?.Invoke(pair.Key) ?? QuotaWindows.Both)}");
         return new(label, advice, costs.ToArray(), slice.Share, Palette[index % Palette.Count]);
     }
 

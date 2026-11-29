@@ -13,10 +13,12 @@ namespace AntigravityQuotaTray.UI;
 public partial class PopupWindow : Window
 {
     private const double ProgressTrackWidth = 342.0;
+    private const double SettingsColumnWidth = 310;
 
     private static readonly SolidColorBrush OkBrush = CreateFrozen(Color.FromRgb(34, 197, 94));
     private static readonly SolidColorBrush ModerateBrush = CreateFrozen(Color.FromRgb(245, 158, 11));
     private static readonly SolidColorBrush LowBrush = CreateFrozen(Color.FromRgb(239, 68, 68));
+    private static readonly SolidColorBrush RefreshingBrush = CreateFrozen(Color.FromRgb(96, 165, 250));
     private static readonly SolidColorBrush UnknownBrush = CreateFrozen(Color.FromRgb(148, 163, 184));
     private static readonly SolidColorBrush InactiveRangeFg = CreateFrozen(Color.FromRgb(161, 161, 170));
 
@@ -27,8 +29,11 @@ public partial class PopupWindow : Window
     private IReadOnlyList<ModelUsageEvent> _codexModelEvents = [];
     private ProviderAvailability _providers = new(true, false);
     private readonly DispatcherTimer _countdownTimer;
+    private readonly DispatcherTimer _refreshFeedbackTimer;
+    private readonly double _compactWidth;
     private bool _isLoading;
     private bool _suppressSettingEvents;
+    private int _settingsRestoreOffset;
 
     public bool IsPinned { get; private set; }
     public bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
@@ -37,36 +42,43 @@ public partial class PopupWindow : Window
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
     public event Action<bool>? PinChanged;
+    internal event Action? Dragged;
+    internal event Action? PositionPinned;
     public event Action? OpenDataFolderRequested;
     public event Action? ExitRequested;
 
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
+        _compactWidth = Width;
         _settings = initialSettings;
         AntigravityHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         CodexHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         ApplySettingsToControls(initialSettings);
         UpdateProviderSections();
-        SizeChanged += OnPopupSizeChanged;
 
         _countdownTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromSeconds(30)
+            Interval = TimeSpan.FromSeconds(5)
         };
-        _countdownTimer.Tick += (_, _) => RefreshBucketsDisplay();
-        IsVisibleChanged += OnPopupIsVisibleChanged;
-        Closed += (_, _) => _countdownTimer.Stop();
-    }
-
-    public void EnsureWithinWorkingArea() => PopupPlacementHelper.EnsureWithinWorkingArea(this);
-
-    private void OnPopupSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (e.HeightChanged && IsVisible)
+        _countdownTimer.Tick += (_, _) =>
         {
-            EnsureWithinWorkingArea();
-        }
+            RefreshBucketsDisplay();
+            UpdateHeaderStatus();
+        };
+        _refreshFeedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _refreshFeedbackTimer.Tick += (_, _) =>
+        {
+            _refreshFeedbackTimer.Stop();
+            UpdateHeaderStatus();
+        };
+        IsVisibleChanged += OnPopupIsVisibleChanged;
+        Closed += (_, _) =>
+        {
+            _countdownTimer.Stop();
+            _refreshFeedbackTimer.Stop();
+        };
+        UpdateHeaderStatus();
     }
 
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -84,7 +96,9 @@ public partial class PopupWindow : Window
         try
         {
             DragMove();
-            EnsureWithinWorkingArea();
+            _settingsRestoreOffset = 0;
+            SizeToContent = SizeToContent.Height;
+            Dragged?.Invoke();
         }
         catch (InvalidOperationException)
         {
@@ -108,7 +122,16 @@ public partial class PopupWindow : Window
 
     public void SetLoading(bool isLoading)
     {
+        if (_isLoading == isLoading)
+        {
+            return;
+        }
+
         _isLoading = isLoading;
+        if (isLoading && IsVisible)
+        {
+            _refreshFeedbackTimer.Start();
+        }
         RefreshButton.IsEnabled = !isLoading;
         UpdateHeaderStatus();
     }
@@ -169,22 +192,21 @@ public partial class PopupWindow : Window
             UseAiCreditsText.Foreground = InactiveRangeFg;
         }
 
-        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
+        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.Language);
     }
 
     public void UpdateChartOnly(
         IReadOnlyList<HistoryPoint> historyPoints,
         int rangeHours,
-        bool showClaude,
         AppLanguage language = AppLanguage.En,
         IReadOnlyList<ModelUsageEvent>? modelEvents = null)
     {
         _historyPoints = historyPoints;
         _modelEvents = modelEvents ?? [];
-        UpdateCharts(rangeHours, _settings.CodexChartRangeHours, showClaude, language);
+        UpdateCharts(rangeHours, _settings.CodexChartRangeHours, language);
     }
 
-    private void UpdateCharts(int antigravityRange, int codexRange, bool showClaude, AppLanguage language)
+    private void UpdateCharts(int antigravityRange, int codexRange, AppLanguage language)
     {
         var now = DateTimeOffset.UtcNow;
         var antigravityCutoff = now.AddHours(-antigravityRange);
@@ -194,13 +216,22 @@ public partial class PopupWindow : Window
         {
             var history = _historyPoints.Where(p => p.HasAntigravityData && p.T >= antigravityCutoff).ToArray();
             var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
-            AntigravityHistoryChart.SetData(history, antigravityRange, showClaude, language, events);
+            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events);
             UpdateCreditsChart(history, antigravityRange, language, events);
         }
 
         if (_providers.Codex)
         {
-            var history = _historyPoints.Where(p => p.HasCodexData && p.T >= codexCutoff).ToArray();
+            var hasFiveHour = _snapshot?.Codex5h is not null;
+            var hasWeekly = _snapshot?.CodexWeekly is not null;
+            var history = _historyPoints.Where(p => p.HasCodexData && p.T >= codexCutoff)
+                .Select(p => p with
+                {
+                    Codex5hPercent = hasFiveHour ? p.Codex5hPercent : null,
+                    CodexWeeklyPercent = hasWeekly ? p.CodexWeeklyPercent : null
+                })
+                .Where(p => p.HasCodexData)
+                .ToArray();
             var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
             CodexHistoryChart.SetData(history, codexRange, false, language, events);
         }
@@ -208,15 +239,7 @@ public partial class PopupWindow : Window
         RebuildChartLegends();
     }
 
-    private PrimaryQuotaSource EffectiveTraySource
-    {
-        get
-        {
-            var preference = _providers.GetTrayPreference(_settings.PrimaryQuotaSource);
-            return _snapshot?.ResolvePrimarySource(preference) ??
-                (preference == PrimaryQuotaSource.Auto ? PrimaryQuotaSource.AntigravityGemini : preference);
-        }
-    }
+    private PrimaryQuotaSource EffectiveTraySource => _providers.ResolveTraySource(_settings, _snapshot);
 
     private void UpdateProviderSections()
     {
@@ -225,6 +248,8 @@ public partial class PopupWindow : Window
         CodexSection.Visibility = _providers.Codex ? Visibility.Visible : Visibility.Collapsed;
         AntigravityHeader.Visibility = CodexHeader.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
         CodexSection.Margin = both ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+        CodexFiveHourRow.Visibility = _snapshot?.Codex5h is null ? Visibility.Collapsed : Visibility.Visible;
+        CodexWeeklyRow.Visibility = _snapshot?.CodexWeekly is null ? Visibility.Collapsed : Visibility.Visible;
 
         if (!both)
         {
@@ -233,8 +258,9 @@ public partial class PopupWindow : Window
 
         var source = EffectiveTraySource;
         GeminiTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityGemini ? Visibility.Visible : Visibility.Collapsed;
-        ClaudeTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityClaude ? Visibility.Visible : Visibility.Collapsed;
-        CodexTrayBadge.Visibility = source == PrimaryQuotaSource.OpenAiCodex ? Visibility.Visible : Visibility.Collapsed;
+        CodexTrayBadge.Visibility = source == PrimaryQuotaSource.OpenAiCodex || _providers.HasSeparateCodexTrayIcon(_settings)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void UpdateCreditsChart(
@@ -276,30 +302,30 @@ public partial class PopupWindow : Window
         var strings = AppStrings.For(_settings.Language);
         ChartLegendPanel.Children.Clear();
         CodexChartLegendPanel.Children.Clear();
-        if (_providers.Antigravity)
+        var showAntigravity = _providers.Antigravity && AntigravityHistoryChart.ShowModelBreakdownOnChart;
+        var showCodex = _providers.Codex && CodexHistoryChart.ShowModelBreakdownOnChart;
+        ChartLegendPanel.Visibility = showAntigravity ? Visibility.Visible : Visibility.Collapsed;
+        CodexChartLegendPanel.Visibility = showCodex ? Visibility.Visible : Visibility.Collapsed;
+
+        if (showAntigravity)
         {
-            if (!AntigravityHistoryChart.ShowModelBreakdownOnChart || _modelEvents.Count == 0)
-            {
-                AddLegendItem(ChartLegendPanel, Color.FromRgb(56, 189, 248), "Gemini 5h");
-            }
-
+            AddLegendItem(ChartLegendPanel, Color.FromRgb(56, 189, 248), "Gemini 5h");
             AddLegendItem(ChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendGeminiWeekly);
-            if (_settings.ShowClaudeOnChart)
-            {
-                AddLegendItem(ChartLegendPanel, Color.FromRgb(245, 158, 11), "Claude 5h");
-            }
-
             AddModelLegend(ChartLegendPanel, _modelEvents, _settings.ChartRangeHours);
         }
 
-        if (_providers.Codex)
+        if (showCodex)
         {
-            if (!CodexHistoryChart.ShowModelBreakdownOnChart || _codexModelEvents.Count == 0)
+            if (_snapshot?.Codex5h is not null)
             {
                 AddLegendItem(CodexChartLegendPanel, Color.FromRgb(56, 189, 248), "Codex 5h");
             }
 
-            AddLegendItem(CodexChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendCodexWeekly);
+            if (_snapshot?.CodexWeekly is not null)
+            {
+                AddLegendItem(CodexChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendCodexWeekly);
+            }
+
             AddModelLegend(CodexChartLegendPanel, _codexModelEvents, _settings.CodexChartRangeHours);
         }
     }
@@ -340,34 +366,64 @@ public partial class PopupWindow : Window
 
     private void UpdateHeaderStatus()
     {
-        var strings = AppStrings.For(_settings.Language);
-        if (_isLoading)
-        {
-            HeaderStatusDot.Fill = ModerateBrush;
-            LastUpdatedText.Text = strings.StatusRefreshing;
-            return;
-        }
-
-        if (_snapshot is null)
-        {
-            HeaderStatusDot.Fill = UnknownBrush;
-            LastUpdatedText.Text = strings.StatusWaiting;
-            return;
-        }
-
         var source = EffectiveTraySource;
-        var (fiveHour, weekly) = _snapshot.GetBuckets(source);
-        HeaderStatusDot.Fill = source != PrimaryQuotaSource.OpenAiCodex &&
-                               !string.IsNullOrWhiteSpace(_snapshot.ErrorMessage) && fiveHour is null && weekly is null
-            ? LowBrush
-            : BrushForStatus(GetWorstStatus(fiveHour, weekly));
+        var codex = source == PrimaryQuotaSource.OpenAiCodex;
+        var strings = AppStrings.For(_settings.Language);
+        var status = GetReadingStatus(_snapshot, source, _settings.PollIntervalMinutes, DateTimeOffset.UtcNow);
+        var refreshing = _isLoading || _refreshFeedbackTimer.IsEnabled;
+        var observed = codex ? _snapshot?.CodexObservedUtc : _snapshot?.AntigravityObservedUtc;
+        var localTime = (observed ?? _snapshot?.TimestampUtc)?.ToLocalTime()
+            .ToString("g", CultureInfo.GetCultureInfo(strings.NumberLocale));
+        var statusText = status switch
+        {
+            ReadingStatus.Current => string.Format(CultureInfo.InvariantCulture, strings.StatusLastUpdatedFormat, localTime),
+            ReadingStatus.Stale => string.Format(CultureInfo.InvariantCulture, strings.StatusStaleFormat, localTime),
+            ReadingStatus.Failed => strings.StatusReadFailed,
+            _ => strings.StatusWaiting
+        };
+        HeaderStatusDot.Fill = refreshing ? RefreshingBrush : status switch
+        {
+            ReadingStatus.Current => OkBrush,
+            ReadingStatus.Stale => ModerateBrush,
+            ReadingStatus.Failed => LowBrush,
+            _ => UnknownBrush
+        };
+        LastUpdatedText.Text = refreshing ? strings.StatusRefreshing : statusText;
+        var sourceText = codex ? strings.StatusCodexSource : strings.StatusAntigravitySource;
+        var tooltip = refreshing
+            ? strings.StatusRefreshing
+            : $"{sourceText}\n{statusText}";
+        HeaderStatusDot.ToolTip = LastUpdatedText.ToolTip = tooltip;
+    }
 
-        var localTime = _snapshot.TimestampUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        LastUpdatedText.Text = string.Format(
-            CultureInfo.InvariantCulture,
-            strings.StatusLastUpdatedFormat,
-            localTime,
-            _settings.PollIntervalMinutes);
+    internal enum ReadingStatus { Missing, Current, Stale, Failed }
+
+    internal static ReadingStatus GetReadingStatus(
+        QuotaSnapshot? snapshot, PrimaryQuotaSource source, int pollIntervalMinutes, DateTimeOffset now)
+    {
+        if (snapshot is null)
+        {
+            return ReadingStatus.Missing;
+        }
+
+        var codex = source == PrimaryQuotaSource.OpenAiCodex;
+        if (!codex && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
+        {
+            return ReadingStatus.Failed;
+        }
+
+        var (fiveHour, weekly) = snapshot.GetBuckets(source);
+        if (fiveHour is null && weekly is null)
+        {
+            return ReadingStatus.Missing;
+        }
+
+        var observed = (codex ? snapshot.CodexObservedUtc : snapshot.AntigravityObservedUtc) ?? snapshot.TimestampUtc;
+        var maxAge = codex ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(pollIntervalMinutes) + TimeSpan.FromSeconds(30);
+        var resetDue = fiveHour?.IsResetDue(now) == true || weekly?.IsResetDue(now) == true;
+        return resetDue || (codex && snapshot.CodexResetEstimated) || now - observed >= maxAge
+            ? ReadingStatus.Stale
+            : ReadingStatus.Current;
     }
 
     private void ApplySettingsToControls(AppSettings settings)
@@ -383,6 +439,7 @@ public partial class PopupWindow : Window
             SelectComboByTag(AntigravityProviderCombo, settings.AntigravityProviderMode.ToString());
             SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
+            ShowCodexIconCheck.IsChecked = settings.ShowCodexTrayIcon;
             PausePollingCheck.IsChecked = settings.PausePollingWhenIdeClosed;
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
@@ -394,7 +451,6 @@ public partial class PopupWindow : Window
             ShowCacheTtlHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
-            ShowClaudeCheck.IsChecked = settings.ShowClaudeOnChart;
         }
         finally
         {
@@ -410,15 +466,13 @@ public partial class PopupWindow : Window
         PinButton.ToolTip = s.PinTooltip;
         SettingsButton.ToolTip = s.SettingsTooltip;
 
-        TrayBadgeText.Text = ClaudeTrayBadgeText.Text = CodexTrayBadgeText.Text = s.TrayBadgeText;
+        TrayBadgeText.Text = CodexTrayBadgeText.Text = s.TrayBadgeText;
         Codex5hLabel.Text = s.Limit5hLabel;
         CodexWeeklyLabel.Text = s.LimitWeeklyLabel;
         CodexHistoryTitleText.Text = s.HistoryTitle;
         CodexHistoryTitleText.ToolTip = s.ChartToggleModelsTooltip;
         Gemini5hLabel.Text = s.Limit5hLabel;
         GeminiWeeklyLabel.Text = s.LimitWeeklyLabel;
-        Claude5hLabel.Text = s.Limit5hLabel;
-        ClaudeWeeklyLabel.Text = s.LimitWeeklyLabel;
         CreditsLabelText.Text = s.PrepaidCreditsLabel;
         HistoryTitleText.Text = s.HistoryTitle;
         HistoryTitleText.ToolTip = s.ChartToggleModelsTooltip;
@@ -456,6 +510,7 @@ public partial class PopupWindow : Window
         ((ComboBoxItem)PrimarySourceCombo.Items[1]).Content = "Antigravity Gemini";
         ((ComboBoxItem)PrimarySourceCombo.Items[2]).Content = "Antigravity Claude & GPT";
         ((ComboBoxItem)PrimarySourceCombo.Items[3]).Content = "OpenAI Codex";
+        ShowCodexIconCheck.Content = s.MenuSeparateCodexTrayIcon;
         PausePollingCheck.Content = s.PausePollingWhenIdeClosed;
 
         TrayStyleLabelText.Text = s.TrayStyleLabel;
@@ -499,6 +554,11 @@ public partial class PopupWindow : Window
     {
         if (IsVisible)
         {
+            if (_isLoading)
+            {
+                _refreshFeedbackTimer.Start();
+            }
+            UpdateHeaderStatus();
             RefreshBucketsDisplay();
             if (!_countdownTimer.IsEnabled)
             {
@@ -507,6 +567,8 @@ public partial class PopupWindow : Window
         }
         else
         {
+            _settingsRestoreOffset = 0;
+            _refreshFeedbackTimer.Stop();
             _countdownTimer.Stop();
         }
     }
@@ -517,10 +579,10 @@ public partial class PopupWindow : Window
         var strings = AppStrings.For(_settings.Language);
         ApplyBucket(_snapshot?.Gemini5h, Gemini5hPctText, Gemini5hResetPill, Gemini5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(_snapshot?.GeminiWeekly, GeminiWeeklyPctText, GeminiWeeklyResetPill, GeminiWeeklyBarFill, nowUtc, _settings.Language, strings);
-        ApplyBucket(_snapshot?.Claude5h, Claude5hPctText, Claude5hResetPill, Claude5hBarFill, nowUtc, _settings.Language, strings);
-        ApplyBucket(_snapshot?.ClaudeWeekly, ClaudeWeeklyPctText, ClaudeWeeklyResetPill, ClaudeWeeklyBarFill, nowUtc, _settings.Language, strings);
-        ApplyBucket(_snapshot?.Codex5h, Codex5hPctText, Codex5hResetPill, Codex5hBarFill, nowUtc, _settings.Language, strings);
-        ApplyBucket(_snapshot?.CodexWeekly, CodexWeeklyPctText, CodexWeeklyResetPill, CodexWeeklyBarFill, nowUtc, _settings.Language, strings);
+        ApplyBucket(QuotaBucket.AfterCodexReset(_snapshot?.Codex5h, nowUtc), Codex5hPctText,
+            Codex5hResetPill, Codex5hBarFill, nowUtc, _settings.Language, strings);
+        ApplyBucket(QuotaBucket.AfterCodexReset(_snapshot?.CodexWeekly, nowUtc), CodexWeeklyPctText,
+            CodexWeeklyResetPill, CodexWeeklyBarFill, nowUtc, _settings.Language, strings);
     }
 
     private static void ApplyBucket(
@@ -552,6 +614,11 @@ public partial class PopupWindow : Window
             resetPill.Visibility = Visibility.Collapsed;
             resetPill.SetState(string.Empty, null, null);
         }
+        else if (bucket.IsResetDue(nowUtc))
+        {
+            resetPill.Visibility = Visibility.Visible;
+            resetPill.SetState(strings.ResetTimePassed, null, null);
+        }
         else
         {
             resetPill.Visibility = Visibility.Visible;
@@ -565,35 +632,18 @@ public partial class PopupWindow : Window
             string? tooltip = null;
             if (progress is double p)
             {
-                if (bucket.ResetUtc <= nowUtc)
-                {
-                    tooltip = strings.ResetDueTooltip;
-                }
-                else
-                {
-                    var pct = (int)Math.Round(p * 100.0, MidpointRounding.AwayFromZero);
-                    tooltip = string.Format(
-                        CultureInfo.InvariantCulture,
-                        strings.ResetProgressTooltipFormat,
-                        pct,
-                        resetIn);
-                }
+                var pct = (int)Math.Round(p * 100.0, MidpointRounding.AwayFromZero);
+                tooltip = string.Format(
+                    CultureInfo.InvariantCulture,
+                    strings.ResetProgressTooltipFormat,
+                    pct,
+                    resetIn);
             }
 
             resetPill.SetState(label, progress, tooltip);
         }
         barFill.Background = brush;
         barFill.Width = Math.Max(0, ProgressTrackWidth * (Math.Clamp(bucket.RemainingPercent, 0, 100) / 100.0));
-    }
-
-    private static QuotaStatus GetWorstStatus(QuotaBucket? fiveHour, QuotaBucket? weekly)
-    {
-        var s5 = fiveHour?.Status ?? QuotaStatus.Unknown;
-        var sw = weekly?.Status ?? QuotaStatus.Unknown;
-        if (s5 == QuotaStatus.Low || sw == QuotaStatus.Low) return QuotaStatus.Low;
-        if (s5 == QuotaStatus.Moderate || sw == QuotaStatus.Moderate) return QuotaStatus.Moderate;
-        if (s5 == QuotaStatus.Ok || sw == QuotaStatus.Ok) return QuotaStatus.Ok;
-        return QuotaStatus.Unknown;
     }
 
     private static SolidColorBrush BrushForStatus(QuotaStatus status) => status switch
@@ -613,22 +663,25 @@ public partial class PopupWindow : Window
 
     private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
 
-    private void OnPinClick(object sender, RoutedEventArgs e) => SetPinned(!IsPinned);
+    private void OnPinClick(object sender, RoutedEventArgs e)
+    {
+        SetPinned(!IsPinned);
+        if (IsPinned)
+        {
+            PositionPinned?.Invoke();
+        }
+    }
 
     private void OnSettingsToggleClick(object sender, RoutedEventArgs e)
     {
-        var opening = SettingsPanel.Visibility != Visibility.Visible;
-        SettingsPanel.Visibility = opening
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-        UpdateLayout();
-        EnsureWithinWorkingArea();
-
-        if (opening)
+        var opening = !IsSettingsOpen;
+        var leftShift = PopupPlacementHelper.ResizeWithinWorkingArea(this, () =>
         {
-            BodyScrollViewer.ScrollToBottom();
-        }
+            SettingsPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+            SettingsColumn.Width = opening ? new GridLength(SettingsColumnWidth, GridUnitType.Star) : new GridLength(0);
+            Width = opening ? _compactWidth + SettingsColumnWidth : _compactWidth;
+        }, _settingsRestoreOffset);
+        _settingsRestoreOffset = opening ? leftShift : 0;
     }
 
     private void OnHistoryRangeChanged(object sender, SelectionChangedEventArgs e)
@@ -648,7 +701,7 @@ public partial class PopupWindow : Window
             _settings.ChartRangeHours = hours;
         }
 
-        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
+        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.Language);
         SettingsChanged?.Invoke(_settings);
     }
 
@@ -675,18 +728,17 @@ public partial class PopupWindow : Window
         SettingsChanged?.Invoke(_settings);
     }
 
+    private void OnShowCodexIconChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.ShowCodexTrayIcon = ShowCodexIconCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
+    }
+
     private void OnPausePollingChanged(object sender, RoutedEventArgs e)
     {
         if (_suppressSettingEvents) return;
         _settings.PausePollingWhenIdeClosed = PausePollingCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
-    }
-
-    private void OnShowClaudeChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.ShowClaudeOnChart = ShowClaudeCheck.IsChecked == true;
-        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.ShowClaudeOnChart, _settings.Language);
         SettingsChanged?.Invoke(_settings);
     }
 

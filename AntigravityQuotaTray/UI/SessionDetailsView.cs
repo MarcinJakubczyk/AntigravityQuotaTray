@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
@@ -10,14 +9,6 @@ namespace AntigravityQuotaTray.UI;
 
 internal sealed class SessionDetailsView : StackPanel
 {
-    private readonly TextBlock _cacheTitle = Heading("");
-    private readonly ProgressBar _ttl = new()
-    {
-        Height = 7, Background = SessionChartDrawing.Track, BorderThickness = new Thickness(0),
-        Maximum = SessionAnalysisRules.CacheLifetime.TotalSeconds, Margin = new Thickness(0, 4, 0, 3)
-    };
-    private readonly TextBlock _resume = Caption("");
-    private readonly UniformGrid _kpis = new() { Columns = 4, Margin = new Thickness(0, 8, 0, 9) };
     private readonly SessionTimelineChartControl _timeline = new();
     private readonly StackPanel _receipts = new();
     private readonly StackPanel _coach = new();
@@ -25,75 +16,53 @@ internal sealed class SessionDetailsView : StackPanel
     private ConversationSession? _previous;
     private QuotaCapacityEstimate? _capacity;
     private StringBundle? _strings;
+    private QuotaWindows _windows;
+    private readonly TextBlock _totals = Caption("");
 
     public SessionDetailsView()
     {
-        foreach (var child in new UIElement[] { _cacheTitle, _ttl, _resume, _kpis, _timeline, _receipts, _coach })
+        foreach (var child in new UIElement[] { _timeline, _receipts, _totals, _coach })
         {
             Children.Add(child);
         }
     }
 
-    public void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings)
+    public void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings,
+        QuotaWindows windows = QuotaWindows.Both, bool showDiagnostics = false)
     {
         var previous = _previous;
         var dataChanged = !ReferenceEquals(previous?.Log, session.Log) || !ReferenceEquals(previous?.Receipts, session.Receipts) ||
-            previous?.Tokens != session.Tokens || previous?.Cost != session.Cost || _capacity != capacity || _strings != strings;
+            previous?.Tokens != session.Tokens || previous?.Cost != session.Cost || _capacity != capacity || _strings != strings || _windows != windows;
         var adviceChanged = dataChanged || previous?.RunState != session.RunState || previous?.CacheWarmth != session.CacheWarmth ||
             previous?.CacheTtl.HasValue != session.CacheTtl.HasValue;
         var labels = strings.Analytics;
-        var state = strings.DescribeCacheState(session.CacheWarmth);
-        var ttl = session.CacheTtl.GetValueOrDefault();
-        _cacheTitle.Text = $"{labels.FireAndIce} · {state}" + (ttl > TimeSpan.Zero ? $" {ttl:m\\:ss}" : "");
-        _ttl.Value = Math.Clamp(ttl.TotalSeconds, 0, _ttl.Maximum);
-        _ttl.Foreground = SessionPopupWindow.WarmthColor(session.CacheWarmth);
-        _ttl.ToolTip = session.CacheTtl.HasValue ? _cacheTitle.Text : labels.NoCacheTtl;
-        _resume.Text = session.ContextTokens > 0 ? SessionPopupText.Format(strings, labels.Resume,
-            SessionPopupText.Cost(SessionCostAdvisor.ResumeCost(session, capacity), strings)) : labels.NoCacheTtl;
+        _totals.Visibility = _coach.Visibility = showDiagnostics ? Visibility.Visible : Visibility.Collapsed;
         if (dataChanged)
         {
-            RenderKpis(session, capacity, strings);
-            _timeline.Update(session, capacity, strings);
-            RenderReceipts(session, strings);
+            _totals.Text = $"{labels.Fresh} {SessionPopupText.Number(session.Tokens.Fresh, strings)} · " +
+                $"{labels.Cache} {SessionPopupText.Number(session.Tokens.Cache, strings)} · " +
+                $"{labels.Output} {SessionPopupText.Number(session.Tokens.Out, strings)} · " +
+                $"{labels.Total} {SessionPopupText.Number(session.Tokens.Total, strings)}";
+            _timeline.Update(session, capacity, strings, windows);
+            RenderReceipts(session, strings, windows);
         }
-        if (adviceChanged)
+        if (showDiagnostics && (adviceChanged || _coach.Children.Count == 0))
         {
-            RenderAdvice(session, capacity, strings);
+            RenderAdvice(session, capacity, strings, windows);
+        }
+
+        if (!showDiagnostics)
+        {
+            _coach.Children.Clear();
         }
 
         _previous = session;
         _capacity = capacity;
         _strings = strings;
+        _windows = windows;
     }
 
-    private void RenderKpis(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings)
-    {
-        _kpis.Children.Clear();
-        var labels = strings.Analytics;
-        var costs = SessionPopupState.TokenCosts(session, capacity);
-        var tiles = new[]
-        {
-            (labels.Fresh, session.Tokens.Fresh, Fresh), (labels.Cache, session.Tokens.Cache, Cache),
-            (labels.Output, session.Tokens.Out, Output), (labels.Total, session.Tokens.Total, Text)
-        };
-        for (var i = 0; i < tiles.Length; i++)
-        {
-            var (title, tokens, color) = tiles[i];
-            var tile = new StackPanel();
-            tile.Children.Add(new TextBlock { Text = title, Foreground = color, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis });
-            var amount = Caption(SessionPopupText.Number(tokens, strings), Text);
-            amount.TextTrimming = TextTrimming.CharacterEllipsis;
-            amount.TextWrapping = TextWrapping.NoWrap;
-            tile.Children.Add(amount);
-            tile.Children.Add(Caption(SessionPopupText.FiveHour(costs[i].FiveHourPercent, strings)));
-            var box = Box(tile);
-            box.Margin = new Thickness(0, 0, i == tiles.Length - 1 ? 0 : 4, 0);
-            box.ToolTip = $"{title} · {amount.Text}\n{SessionPopupText.Cost(costs[i], strings)}";
-            _kpis.Children.Add(box);
-        }
-    }
-
-    private void RenderReceipts(ConversationSession session, StringBundle strings)
+    private void RenderReceipts(ConversationSession session, StringBundle strings, QuotaWindows windows)
     {
         _receipts.Children.Clear();
         var labels = strings.Analytics;
@@ -105,17 +74,26 @@ internal sealed class SessionDetailsView : StackPanel
 
         foreach (var receipt in session.Receipts)
         {
-            _receipts.Children.Add(RenderReceipt(receipt, strings));
+            _receipts.Children.Add(RenderReceipt(receipt, strings, windows));
         }
     }
 
-    internal static Border RenderReceipt(UserPromptReceipt receipt, StringBundle strings)
+    internal static Border RenderReceipt(UserPromptReceipt receipt, StringBundle strings, QuotaWindows windows = QuotaWindows.Both)
     {
         var labels = strings.Analytics;
+        var polish = strings.NumberLocale == "pl-PL";
         var body = new StackPanel();
         var summary = new DockPanel();
-        var cost = Heading("−" + SessionPopupText.FiveHour(receipt.Cost.FiveHourPercent, strings));
-        cost.Foreground = Fresh;
+        var hasQuotaWindows = windows != QuotaWindows.None;
+        windows = SessionPopupText.ChargedWindows(windows, receipt.QuotaWeights);
+        var showsQuota = windows != QuotaWindows.None;
+        var primary = windows.HasFlag(QuotaWindows.FiveHour) ? QuotaWindows.FiveHour : QuotaWindows.Weekly;
+        var coverage = primary == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight;
+        var mainObserved = coverage > 0 && coverage >= SessionPopupText.Weight(receipt.QuotaWeights, primary, receipt.WeightedTokens) - 1e-8;
+        var cost = Heading(!showsQuota
+            ? $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok"
+            : SessionPopupText.Cost(receipt.Cost, strings, windows, compact: true, prefix: mainObserved ? "" : "~"));
+        cost.Foreground = showsQuota ? Fresh : Muted;
         cost.Margin = new Thickness(7, 0, 0, 0);
         DockPanel.SetDock(cost, Dock.Right);
         summary.Children.Add(cost);
@@ -123,11 +101,14 @@ internal sealed class SessionDetailsView : StackPanel
         prompt.TextTrimming = TextTrimming.CharacterEllipsis;
         summary.Children.Add(prompt);
         body.Children.Add(summary);
-        body.Children.Add(Caption(SessionPopupText.Format(strings, labels.Steps, receipt.StepCount)));
+        var started = receipt.Prompt.StartedUtc.ToLocalTime();
+        var culture = SessionPopupText.Culture(strings);
+        body.Children.Add(Caption($"{started.ToString("HH:mm", culture)} · " +
+            SessionPopupText.Format(strings, labels.Steps, receipt.StepCount)));
         if (receipt.Tags.Count > 0)
         {
             var tags = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-            foreach (var tag in receipt.Tags)
+            foreach (var tag in receipt.Tags.Where(tag => tag != PromptCostTag.HeavyPrompt || windows.HasFlag(QuotaWindows.FiveHour)))
             {
                 tags.Children.Add(new Border
                 {
@@ -135,7 +116,10 @@ internal sealed class SessionDetailsView : StackPanel
                     CornerRadius = new CornerRadius(3),
                     Padding = new Thickness(4, 1, 4, 1),
                     Margin = new Thickness(0, 1, 4, 0),
-                    Child = Caption(labels.Tags[(int)tag], tag == PromptCostTag.HighCacheHit ? Cache : Output)
+                    Child = Caption(labels.Tags[(int)tag], tag == PromptCostTag.HighCacheHit ? Cache : Output),
+                    ToolTip = tag == PromptCostTag.ToolLoop ? SessionPopupText.Tooltip(polish
+                        ? $"Zapytanie miało {receipt.StepCount} kroków (próg to ponad {SessionAnalysisRules.WasteLoopThreshold}) i obejmowało użycie narzędzi lub wysoki wysiłek modelu. Odznaka opisuje przebieg zapytania. Koszt jest podany osobno."
+                        : $"This request had {receipt.StepCount} steps (the threshold is over {SessionAnalysisRules.WasteLoopThreshold}) and included tool use or high reasoning effort. The badge describes how the request ran. Usage is shown separately.") : null
                 });
             }
 
@@ -143,20 +127,48 @@ internal sealed class SessionDetailsView : StackPanel
         }
 
         var box = Box(body);
-        box.ToolTip = $"{prompt.Text}\n{SessionPopupText.FiveHour(receipt.Cost.FiveHourPercent, strings)} · " +
-            $"{(receipt.ObservedFiveHour ? labels.Observed : labels.Estimated)}\n" +
-            $"{SessionPopupText.Share(receipt.Cost.WeeklyPercent / 100, strings)} {labels.Weekly} · " +
-            (receipt.ObservedWeekly ? labels.Observed : labels.Estimated);
+        var explanation = new List<string>
+        {
+            SessionPopupText.PromptTooltipPreview(receipt.Prompt, strings),
+            $"{(polish ? "Wysłano" : "Sent")} · {started.ToString("g", culture)}"
+        };
+        if (showsQuota)
+        {
+            explanation.Add(SessionPopupText.Scope(strings, request: true, currentWindow: receipt.QuotaWeights.HasValue));
+        }
+        else
+        {
+            var total = SessionPopupText.Number(receipt.Tokens.Total, strings);
+            explanation.Add(polish ? $"{total} tokenów łącznie · wejście, cache i wyjście" :
+                $"{total} total tokens · fresh input, cache and output");
+            explanation.Add((polish, hasQuotaWindows) switch
+            {
+                (true, true) => "Brak tur przypisanych do bieżącego okna limitu na podstawie ostatniego odczytu.",
+                (true, false) => "Brak dostępnego odczytu limitu.",
+                (false, true) => "No turns are attributable to the current quota window through the latest reading.",
+                _ => "No quota reading is available."
+            });
+        }
+        foreach (var window in SessionPopupText.IndividualWindows(windows))
+        {
+            var observed = window == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight;
+            var hasObservation = window == QuotaWindows.FiveHour ? receipt.ObservedFiveHour : receipt.ObservedWeekly;
+            var evidence = observed <= 0 && hasObservation ? labels.Observed :
+                SessionPopupText.Evidence(strings, observed, SessionPopupText.Weight(receipt.QuotaWeights, window, receipt.WeightedTokens));
+            explanation.Add($"{SessionPopupText.Cost(receipt.Cost, strings, window)} · {evidence}");
+        }
+        box.ToolTip = SessionPopupText.Tooltip(string.Join("\n", explanation));
         return box;
     }
 
-    private void RenderAdvice(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings)
+    private void RenderAdvice(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings, QuotaWindows windows)
     {
         _coach.Children.Clear();
         var labels = strings.Analytics;
         _coach.Children.Add(SectionTitle(labels.Coach));
-        var advice = _advisor.Evaluate(session, capacity);
-        if (advice.Count == 0)
+        var advice = _advisor.Evaluate(session, capacity)
+            .Where(tip => tip.Kind != SessionAdviceKind.HeavyPrompt || windows.HasFlag(QuotaWindows.FiveHour)).ToArray();
+        if (advice.Length == 0)
         {
             _coach.Children.Add(Caption(labels.NoAdvice));
         }
@@ -170,7 +182,7 @@ internal sealed class SessionDetailsView : StackPanel
             }
 
             var card = Box(Caption(message, Text));
-            card.ToolTip = SessionPopupText.Cost(tip.Cost, strings);
+            card.ToolTip = SessionPopupText.Cost(tip.Cost, strings, windows);
             _coach.Children.Add(card);
         }
     }

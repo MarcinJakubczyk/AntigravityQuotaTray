@@ -46,7 +46,7 @@ public sealed class SettingsStore
             {
                 var json = File.ReadAllText(FilePath, Encoding.UTF8);
                 var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-                if (settings.PollIntervalMinutes is < 1 or > (int.MaxValue / 60000))
+                if (settings.PollIntervalMinutes is < 1 or > AppSettings.MaxPollIntervalMinutes)
                 {
                     settings.PollIntervalMinutes = AppSettings.DefaultPollIntervalMinutes;
                 }

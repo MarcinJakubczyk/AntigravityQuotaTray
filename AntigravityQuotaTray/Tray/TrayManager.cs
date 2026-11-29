@@ -9,24 +9,30 @@ namespace AntigravityQuotaTray.Tray;
 public sealed class TrayManager : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
+    private readonly ContextMenuStrip _menu;
     private readonly PopupWindow _popup;
     private readonly ToolStripMenuItem _refreshMenuItem;
     private readonly ToolStripMenuItem _toggleMenuItem;
     private readonly ToolStripMenuItem _autostartMenuItem;
+    private readonly ToolStripMenuItem _codexIconMenuItem;
     private readonly ToolStripMenuItem _openFolderMenuItem;
     private readonly ToolStripMenuItem _exitMenuItem;
     private readonly TrayPopupController _popupController;
 
     private Icon? _currentIcon;
+    private NotifyIcon? _codexNotifyIcon;
     private bool _disposed;
 
     public event Action? RefreshRequested;
     public event Action? PopupOpening;
     public event Action<bool>? AutostartToggledFromMenu;
+    public event Action<bool>? CodexTrayIconToggledFromMenu;
     public event Action? OpenDataFolderRequested;
     public event Action? ExitRequested;
+    internal event Action<PopupGeometry>? PopupGeometryChanged;
 
     internal bool IsHoverWatchActive => _popupController.IsHoverWatchActive;
+    internal bool IsCodexTrayIconVisible => _codexNotifyIcon?.Visible == true;
 
     public TrayManager(PopupWindow popup, AppSettings initialSettings)
         : this(popup, initialSettings, new TrayPopupCoordinator())
@@ -38,11 +44,14 @@ public sealed class TrayManager : IDisposable
         _popup = popup;
 
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
-            () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover);
+            () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover, initialSettings.QuotaPopupGeometry);
         _popupController.PopupOpening += () => PopupOpening?.Invoke();
+        _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
+        _popup.Dragged += _popupController.OnPopupDragged;
+        _popup.PositionPinned += _popupController.SavePopupGeometry;
         _popup.PinChanged += _popupController.OnPinChanged;
 
-        var menu = DarkMenuRenderer.CreateMenu();
+        _menu = DarkMenuRenderer.CreateMenu();
 
         _refreshMenuItem = new ToolStripMenuItem();
         _refreshMenuItem.Click += (_, _) => RefreshRequested?.Invoke();
@@ -57,6 +66,13 @@ public sealed class TrayManager : IDisposable
         };
         _autostartMenuItem.Click += (_, _) => AutostartToggledFromMenu?.Invoke(_autostartMenuItem.Checked);
 
+        _codexIconMenuItem = new ToolStripMenuItem
+        {
+            Checked = initialSettings.ShowCodexTrayIcon,
+            CheckOnClick = true
+        };
+        _codexIconMenuItem.Click += (_, _) => CodexTrayIconToggledFromMenu?.Invoke(_codexIconMenuItem.Checked);
+
         _openFolderMenuItem = new ToolStripMenuItem();
         _openFolderMenuItem.Click += (_, _) => OpenDataFolderRequested?.Invoke();
 
@@ -65,33 +81,40 @@ public sealed class TrayManager : IDisposable
 
         ApplyLanguage(initialSettings.Language);
 
-        menu.Items.Add(_refreshMenuItem);
-        menu.Items.Add(_toggleMenuItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(_autostartMenuItem);
-        menu.Items.Add(_openFolderMenuItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(_exitMenuItem);
+        _menu.Items.Add(_refreshMenuItem);
+        _menu.Items.Add(_toggleMenuItem);
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_codexIconMenuItem);
+        _menu.Items.Add(_autostartMenuItem);
+        _menu.Items.Add(_openFolderMenuItem);
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_exitMenuItem);
 
         _currentIcon = TrayIconRenderer.RenderGeminiIcon(null, initialSettings.TrayIconStyle);
+        _notifyIcon = CreateNotifyIcon(_currentIcon, TrayIconRenderer.BuildTooltipText(null, initialSettings.Language));
+    }
 
-        _notifyIcon = new NotifyIcon
+    private NotifyIcon CreateNotifyIcon(Icon icon, string tooltip)
+    {
+        var notifyIcon = new NotifyIcon
         {
-            Icon = _currentIcon,
-            Text = TrayIconRenderer.BuildTooltipText(null, initialSettings.Language),
-            ContextMenuStrip = menu,
+            Icon = icon,
+            Text = tooltip,
+            ContextMenuStrip = _menu,
             Visible = true
         };
 
-        _notifyIcon.MouseMove += _popupController.OnMouseMove;
-        _notifyIcon.MouseClick += _popupController.OnMouseClick;
+        notifyIcon.MouseMove += _popupController.OnMouseMove;
+        notifyIcon.MouseClick += _popupController.OnMouseClick;
+        return notifyIcon;
     }
 
     public void UpdateDisplay(QuotaSnapshot? snapshot, AppSettings settings, ProviderAvailability providers)
     {
         _popupController.SetOpenOnHover(settings.OpenOnHover);
-        var source = providers.GetTrayPreference(settings.PrimaryQuotaSource);
+        var source = providers.ResolveTraySource(settings, snapshot);
         _autostartMenuItem.Checked = settings.AutostartEnabled;
+        _codexIconMenuItem.Checked = settings.ShowCodexTrayIcon;
         ApplyLanguage(settings.Language);
 
         var newIcon = TrayIconRenderer.RenderIcon(snapshot, settings.TrayIconStyle, source);
@@ -100,12 +123,47 @@ public sealed class TrayManager : IDisposable
         _notifyIcon.Icon = newIcon;
         _notifyIcon.Text = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language, source);
         oldIcon?.Dispose();
+
+        if (providers.HasSeparateCodexTrayIcon(settings))
+        {
+            const PrimaryQuotaSource codex = PrimaryQuotaSource.OpenAiCodex;
+            var icon = TrayIconRenderer.RenderIcon(snapshot, settings.TrayIconStyle, codex);
+            var tooltip = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language, codex);
+            if (_codexNotifyIcon is null)
+            {
+                _codexNotifyIcon = CreateNotifyIcon(icon, tooltip);
+            }
+            else
+            {
+                var previous = _codexNotifyIcon.Icon;
+                _codexNotifyIcon.Icon = icon;
+                _codexNotifyIcon.Text = tooltip;
+                previous?.Dispose();
+            }
+        }
+        else
+        {
+            RemoveCodexNotifyIcon();
+        }
+    }
+
+    private void RemoveCodexNotifyIcon()
+    {
+        if (_codexNotifyIcon is { } notifyIcon)
+        {
+            _codexNotifyIcon = null;
+            notifyIcon.Visible = false;
+            var icon = notifyIcon.Icon;
+            notifyIcon.Dispose();
+            icon?.Dispose();
+        }
     }
 
     private void ApplyLanguage(AppLanguage language)
     {
         var s = AppStrings.For(language);
         _refreshMenuItem.Text = s.MenuRefreshNow;
+        _codexIconMenuItem.Text = s.MenuSeparateCodexTrayIcon;
         _toggleMenuItem.Text = s.MenuToggleWindow;
         _autostartMenuItem.Text = s.MenuAutostart;
         _openFolderMenuItem.Text = s.MenuOpenDataFolder;
@@ -123,10 +181,13 @@ public sealed class TrayManager : IDisposable
 
         _disposed = true;
         _popup.PinChanged -= _popupController.OnPinChanged;
+        _popup.Dragged -= _popupController.OnPopupDragged;
+        _popup.PositionPinned -= _popupController.SavePopupGeometry;
         _popupController.Dispose();
+        RemoveCodexNotifyIcon();
         _notifyIcon.Visible = false;
-        _notifyIcon.ContextMenuStrip?.Dispose();
         _notifyIcon.Dispose();
+        _menu.Dispose();
         _currentIcon?.Dispose();
     }
 }

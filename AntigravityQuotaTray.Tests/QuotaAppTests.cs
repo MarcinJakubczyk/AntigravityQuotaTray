@@ -2,6 +2,7 @@ using System.IO;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
+using AntigravityQuotaTray.UI;
 
 namespace AntigravityQuotaTray.Tests;
 
@@ -166,11 +167,13 @@ public sealed class QuotaAppTests : IDisposable
         var store = new SettingsStore(_tempDir);
         var defaults = store.Load();
 
-        Assert.Equal(5, defaults.PollIntervalMinutes);
+        Assert.Equal(1, defaults.PollIntervalMinutes);
         Assert.Equal(TrayIconStyle.NumberWithWeeklyBar, defaults.TrayIconStyle);
         Assert.True(defaults.OpenOnHover);
         Assert.True(defaults.AutostartEnabled);
         Assert.Equal(AppLanguage.En, defaults.Language);
+        Assert.Null(defaults.QuotaPopupGeometry);
+        Assert.Null(defaults.SessionPopupGeometry);
 
         defaults.PollIntervalMinutes = 5;
         defaults.TrayIconStyle = TrayIconStyle.RingGauge;
@@ -179,6 +182,8 @@ public sealed class QuotaAppTests : IDisposable
         defaults.ChartRangeHours = 168;
         defaults.ShowClaudeOnChart = true;
         defaults.Language = AppLanguage.Pl;
+        defaults.QuotaPopupGeometry = new(-452, 30);
+        defaults.SessionPopupGeometry = new(800, 60, 530.5, 420);
         store.Save(defaults);
 
         var reloaded = store.Load();
@@ -189,6 +194,8 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(168, reloaded.ChartRangeHours);
         Assert.True(reloaded.ShowClaudeOnChart);
         Assert.Equal(AppLanguage.Pl, reloaded.Language);
+        Assert.Equal(defaults.QuotaPopupGeometry, reloaded.QuotaPopupGeometry);
+        Assert.Equal(defaults.SessionPopupGeometry, reloaded.SessionPopupGeometry);
     }
 
     [Fact]
@@ -574,15 +581,77 @@ public sealed class QuotaAppTests : IDisposable
     }
 
     [Fact]
-    public void App_ShouldAutoRefreshOnPopupOpen_RespectsCooldownAndFetchingState()
+    public void ReadingStatus_UsesProviderTimestampAndIgnoresRemainingPercentage()
     {
-        var now = DateTimeOffset.Parse("2026-11-27T00:00:00Z");
+        var now = DateTimeOffset.UtcNow;
+        var exhausted = new QuotaBucket("Gemini", "subscription", "weekly", 0, 0,
+            QuotaStatus.Low, now.AddDays(1));
+        var snapshot = new QuotaSnapshot(now, null, exhausted, null, null, null, null, null)
+        {
+            AntigravityObservedUtc = now.AddMinutes(-2),
+            CodexObservedUtc = now.AddMinutes(-16),
+            CodexWeekly = exhausted with { ModelGroup = "Codex" }
+        };
 
-        Assert.True(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, DateTimeOffset.MinValue, now));
-        Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-5), now));
-        Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-89.9), now));
-        Assert.True(App.ShouldAutoRefreshOnPopupOpen(isFetching: false, now.AddSeconds(-90.0), now));
-        Assert.False(App.ShouldAutoRefreshOnPopupOpen(isFetching: true, now.AddMinutes(-5), now));
+        Assert.Equal(PopupWindow.ReadingStatus.Current,
+            PopupWindow.GetReadingStatus(snapshot, PrimaryQuotaSource.AntigravityGemini, 5, now));
+        Assert.Equal(PopupWindow.ReadingStatus.Stale,
+            PopupWindow.GetReadingStatus(snapshot, PrimaryQuotaSource.OpenAiCodex, 5, now));
+        Assert.Equal(PopupWindow.ReadingStatus.Failed,
+            PopupWindow.GetReadingStatus(snapshot with { ErrorMessage = "CLI returned an error" },
+                PrimaryQuotaSource.AntigravityGemini, 5, now));
+        Assert.Equal(PopupWindow.ReadingStatus.Stale,
+            PopupWindow.GetReadingStatus(snapshot with { CodexObservedUtc = now, CodexResetEstimated = true },
+                PrimaryQuotaSource.OpenAiCodex, 5, now));
+        Assert.Equal(PopupWindow.ReadingStatus.Missing,
+            PopupWindow.GetReadingStatus(snapshot with { CodexWeekly = null }, PrimaryQuotaSource.OpenAiCodex, 5, now));
+    }
+
+    [Fact]
+    public void PollSchedule_CoalescesInFlightRequestsAndRespectsPopupCooldown()
+    {
+        var schedule = new QuotaPollSchedule();
+        var interval = TimeSpan.FromMinutes(5);
+        var cooldown = TimeSpan.FromSeconds(15);
+        Assert.True(schedule.TryStart(TimeSpan.Zero, interval));
+        schedule.RequestOnOpen(cooldown, cooldown);
+        schedule.Complete();
+        Assert.False(schedule.TryStart(cooldown, interval));
+
+        var beforeCooldown = cooldown - TimeSpan.FromMilliseconds(1);
+        schedule.RequestOnOpen(beforeCooldown, cooldown);
+        Assert.False(schedule.TryStart(beforeCooldown, interval));
+        schedule.RequestOnOpen(cooldown, cooldown);
+        Assert.True(schedule.TryStart(cooldown, interval));
+
+        var resumed = TimeSpan.FromSeconds(25);
+        schedule.BringForward(resumed);
+        schedule.BringForward(resumed);
+        Assert.False(schedule.TryStart(resumed, interval));
+        schedule.Complete();
+        Assert.True(schedule.TryStart(resumed, interval));
+        schedule.Complete();
+        Assert.False(schedule.TryStart(resumed, interval));
+    }
+
+    [Fact]
+    public void PollSchedules_KeepCodexIndependentAndAllowEarlierAntigravityRetry()
+    {
+        var antigravity = new QuotaPollSchedule();
+        var codex = new QuotaPollSchedule();
+        var agyInterval = TimeSpan.FromMinutes(5);
+        var codexInterval = TimeSpan.FromSeconds(15);
+        Assert.True(antigravity.TryStart(TimeSpan.Zero, agyInterval));
+        Assert.True(codex.TryStart(TimeSpan.Zero, codexInterval));
+        codex.Complete();
+
+        Assert.False(antigravity.TryStart(codexInterval, agyInterval));
+        Assert.True(codex.TryStart(codexInterval, codexInterval));
+        antigravity.Complete();
+        var retry = TimeSpan.FromSeconds(30);
+        antigravity.BringForward(retry);
+        Assert.False(antigravity.TryStart(retry - TimeSpan.FromSeconds(1), agyInterval));
+        Assert.True(antigravity.TryStart(retry, agyInterval));
     }
 
     [Fact]
@@ -728,14 +797,14 @@ public sealed class QuotaAppTests : IDisposable
                     popup.UpdateChartOnly([
                         new(now.AddHours(-2), 80, 0, 100, 3, 2336),
                         new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
-                    ], 6, false, AppLanguage.En);
+                    ], 6, AppLanguage.En);
                     Assert.True(popup.IsCreditsChartVisible);
 
                     // Switch to flat range -> hidden again
                     popup.UpdateChartOnly([
                         new(now.AddMinutes(-10), 69, 0, 100, 3, 2294),
                         new(now.AddMinutes(-1), 69, 0, 100, 3, 2294)
-                    ], 6, false, AppLanguage.En);
+                    ], 6, AppLanguage.En);
                     Assert.False(popup.IsCreditsChartVisible);
                 }
                 finally

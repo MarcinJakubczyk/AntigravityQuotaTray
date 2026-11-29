@@ -2,11 +2,15 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
 using AntigravityQuotaTray.UI;
 using Xunit;
+using RoutedEventArgs = System.Windows.RoutedEventArgs;
+using Window = System.Windows.Window;
 
 namespace AntigravityQuotaTray.Tests;
 
@@ -49,6 +53,21 @@ public sealed class SessionTrayTests
         }
 
         Assert.True(distinct.Count >= (style == SessionIconStyle.TokenSparkBars ? 7 : 12));
+    }
+
+    [Fact]
+    public void FullContextFillLeavesDarkSpaceInsideTheAnimatedRim()
+    {
+        var session = CreateSession() with { RunState = SessionRunState.Thinking };
+        var key = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session);
+        for (var frame = 0; frame < SessionTrayIconRenderer.FrameCount; frame++)
+        {
+            using var icon = SessionTrayIconRenderer.Render(key, frame);
+            using var bitmap = icon.ToBitmap();
+            Assert.True(bitmap.GetPixel(6, 16).R < 45);
+            Assert.True(bitmap.GetPixel(16, 16).R > 200);
+            Assert.True(bitmap.GetPixel(3, 16).R > 100);
+        }
     }
 
     [Fact]
@@ -143,6 +162,189 @@ public sealed class SessionTrayTests
         var result = PopupPlacementHelper.CalculatePosition(screen, new Rectangle(left, top, width, height),
             new Point(anchorX, anchorY), new Size(400, 300), scale);
         Assert.Equal(new Point(expectedX, expectedY), result);
+    }
+
+    [Fact]
+    public void SettingsExpandWithinTheWorkingAreaAndRestoreCompactPlacement()
+    {
+        RunSta(() =>
+        {
+            var window = new PopupWindow(new AppSettings());
+            try
+            {
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!;
+                var workArea = screen.WorkingArea;
+                PopupPlacementHelper.Show(window,
+                    new NativeMethods.POINT { X = workArea.Right - 1, Y = workArea.Bottom - 1 }, activate: false);
+                var handle = new WindowInteropHelper(window).Handle;
+                var gear = (Button)window.FindName("SettingsButton");
+                var body = (ScrollViewer)window.FindName("BodyScrollViewer");
+                var compactWidth = window.ActualWidth;
+                var compactHeight = window.ActualHeight;
+                var compactBodyWidth = body.ActualWidth;
+                Assert.True(NativeMethods.GetWindowRect(handle, out var compact));
+
+                gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.True(window.IsSettingsOpen);
+                Assert.True(window.ActualWidth > compactWidth);
+                Assert.Equal(compactHeight, window.ActualHeight, precision: 2);
+                Assert.Equal(compactBodyWidth, body.ActualWidth, precision: 2);
+                Assert.True(NativeMethods.GetWindowRect(handle, out var expanded));
+                Assert.True(expanded.Left < compact.Left);
+                Assert.InRange(expanded.Left, workArea.Left, workArea.Right);
+                Assert.InRange(expanded.Right, expanded.Left, workArea.Right);
+
+                gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.False(window.IsSettingsOpen);
+                Assert.Equal(compactWidth, window.ActualWidth, precision: 2);
+                Assert.True(NativeMethods.GetWindowRect(handle, out var restored));
+                Assert.Equal(compact.Left, restored.Left);
+                Assert.Equal(compact.Right, restored.Right);
+                Assert.InRange(restored.Right, restored.Left, workArea.Right);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ExpandingAndCollapsingSectionsRespectsThePopupAnchor(bool monitor, bool followTray)
+    {
+        RunSta(() =>
+        {
+            var settings = new AppSettings();
+            Window window = monitor ? new SessionPopupWindow(settings.Language) : new PopupWindow(settings);
+            Action toggle;
+            if (window is PopupWindow quota)
+            {
+                quota.UpdateView(null, [], settings, providers: new ProviderAvailability(true, true));
+                var header = (ToggleButton)quota.FindName("CodexHeader");
+                header.IsChecked = false;
+                toggle = () => header.IsChecked = header.IsChecked != true;
+            }
+            else
+            {
+                var details = (Button)window.FindName("DetailsButton");
+                toggle = () => details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+
+            using var controller = new TrayPopupController(window, () => true, _ => { },
+                () => false, new TrayPopupCoordinator(), true);
+            try
+            {
+                var workArea = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                var anchor = new NativeMethods.POINT
+                {
+                    X = workArea.Right - 1,
+                    Y = workArea.Bottom - 1
+                };
+                controller.ShowPopupAtAnchor(anchor, pinned: true, activate: false);
+                var handle = new WindowInteropHelper(window).Handle;
+                if (!followTray)
+                {
+                    NativeMethods.MoveWindowWithoutActivation(handle, workArea.Left + 30, workArea.Top + 30);
+                    controller.OnPopupDragged();
+                }
+
+                SettleLayout(window);
+
+                Assert.True(NativeMethods.GetWindowRect(handle, out var collapsed));
+                toggle();
+                SettleLayout(window);
+                Assert.True(NativeMethods.GetWindowRect(handle, out var expanded));
+                Assert.True(expanded.Bottom - expanded.Top > collapsed.Bottom - collapsed.Top);
+                if (followTray)
+                {
+                    Assert.Equal(collapsed.Bottom, expanded.Bottom);
+                }
+                else
+                {
+                    Assert.Equal(collapsed.Top, expanded.Top);
+                }
+
+                Assert.True(expanded.Top >= workArea.Top);
+                Assert.True(expanded.Bottom <= workArea.Bottom);
+
+                toggle();
+                SettleLayout(window);
+                Assert.True(NativeMethods.GetWindowRect(handle, out var restored));
+                Assert.Equal(collapsed.Top, restored.Top);
+                Assert.Equal(collapsed.Bottom, restored.Bottom);
+            }
+            finally
+            {
+                if (window is SessionPopupWindow session)
+                {
+                    session.CloseForShutdown();
+                }
+                else
+                {
+                    window.Close();
+                }
+            }
+        });
+    }
+
+    private static void SettleLayout(Window window)
+    {
+        window.UpdateLayout();
+        window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    [Fact]
+    public void TrayClickRestoresSavedGeometryWhileHoverAndPinInPlaceKeepThePreview()
+    {
+        RunSta(() =>
+        {
+            var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            var anchor = new NativeMethods.POINT { X = area.Right - 1, Y = area.Bottom - 1 };
+            var saved = new PopupGeometry(area.Left + 45, area.Top + 55, 370, 235);
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            using var controller = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
+                () => false, new TrayPopupCoordinator(), true, saved, rememberSize: true);
+            try
+            {
+                controller.ShowPopupAtAnchor(anchor, pinned: false, activate: false);
+                SettleLayout(popup);
+                var preview = PopupPlacementHelper.GetBounds(popup);
+                Assert.NotNull(preview);
+                Assert.NotEqual(saved.Y, preview.Value.Top);
+                Assert.Equal(370, popup.Width);
+                Assert.Equal(235, popup.Height);
+
+                popup.SetPinned(true);
+                Assert.Equal(preview, PopupPlacementHelper.GetBounds(popup));
+                controller.ToggleFromClick();
+                controller.ShowPopupAtAnchor(anchor, pinned: false, activate: false);
+                controller.ToggleFromClick();
+                SettleLayout(popup);
+                var restored = PopupPlacementHelper.GetBounds(popup);
+                Assert.NotNull(restored);
+                Assert.Equal(saved.X, restored.Value.Left);
+                Assert.Equal(saved.Y, restored.Value.Top);
+
+                PopupGeometry? changed = null;
+                controller.GeometryChanged += geometry => changed = geometry;
+                controller.OnPopupResizeStarted();
+                popup.Width = 390;
+                popup.Height = 250;
+                SettleLayout(popup);
+                controller.OnPopupDragged();
+                Assert.Equal(saved with { Width = 390, Height = 250 }, changed);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
     }
 
     [Fact]

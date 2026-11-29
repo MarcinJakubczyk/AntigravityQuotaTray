@@ -33,7 +33,7 @@ internal static class SessionTrayIconRenderer
                 DrawSparkBars(graphics, key, frame);
                 break;
             default:
-                DrawFireIceRing(graphics, key, frame);
+                DrawContextRing(graphics, key, frame);
                 break;
         }
 
@@ -49,7 +49,7 @@ internal static class SessionTrayIconRenderer
         }
     }
 
-    private static void DrawFireIceRing(Graphics graphics, SessionIconKey key, int frame)
+    private static void DrawContextRing(Graphics graphics, SessionIconKey key, int frame)
     {
         using var background = new SolidBrush(Background);
         graphics.FillEllipse(background, RingBounds);
@@ -62,9 +62,22 @@ internal static class SessionTrayIconRenderer
         };
         using var gradient = new LinearGradientBrush(new RectangleF(0, 0, Size, Size), bright, dark, 65);
         using var ring = new Pen(gradient, 2.5f);
-        graphics.DrawEllipse(ring, RingBounds);
-        DrawLabel(graphics, key.ContextLabel, TextColor, new RectangleF(4, 8, 24, 16));
+        if (key.ContextFill > 0)
+        {
+            var fraction = key.ContextFill / 100f;
+            // Leave a dark separator even when the animated rim is at its widest.
+            var interior = new RectangleF(7f, 7f, 18f, 18f);
+            using var clip = new GraphicsPath();
+            clip.AddEllipse(interior);
+            var state = graphics.Save();
+            graphics.SetClip(clip);
+            using var fill = new SolidBrush(Color.FromArgb(255, (int)(210 - 156 * fraction), (int)(67 + 4 * fraction)));
+            var height = interior.Height * fraction;
+            graphics.FillRectangle(fill, interior.X, interior.Bottom - height, interior.Width, height);
+            graphics.Restore(state);
+        }
 
+        graphics.DrawEllipse(ring, RingBounds);
         if (key.IsRunning)
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);

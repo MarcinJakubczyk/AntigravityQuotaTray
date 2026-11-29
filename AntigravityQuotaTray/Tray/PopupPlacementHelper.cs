@@ -2,49 +2,56 @@
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using Point = System.Drawing.Point;
 
 namespace AntigravityQuotaTray.Tray;
 
 internal static class PopupPlacementHelper
 {
-    private const int MarginDip = 10;
+    internal const int MarginDip = 10;
     private const int AnchorGapDip = 16;
 
-    public static void Show(Window window, NativeMethods.POINT anchor, bool activate)
+    public static void Show(Window window, NativeMethods.POINT anchor, bool activate, Point? pinnedLocation = null)
     {
         var point = new System.Drawing.Point(anchor.X, anchor.Y);
-        var screen = Screen.FromPoint(point);
+        var screen = Screen.FromPoint(pinnedLocation ?? point);
         var handle = new WindowInteropHelper(window).EnsureHandle();
 
         if (!window.IsVisible)
         {
             Move(handle, screen.WorkingArea.Location);
-            LimitHeight(window, screen.WorkingArea, Scale(handle));
+            LimitSize(window, screen.WorkingArea, Scale(handle));
             window.ShowActivated = activate;
             window.Show();
         }
+        else if (Screen.FromHandle(handle).DeviceName != screen.DeviceName)
+        {
+            Move(handle, screen.WorkingArea.Location);
+        }
 
         // Moving across monitors can change the measured size through WM_DPICHANGED.
-        PositionAtAnchor(window, handle, screen, point);
-        PositionAtAnchor(window, handle, screen, point);
+        Position(window, handle, screen, point, pinnedLocation);
+        Position(window, handle, screen, point, pinnedLocation);
         if (activate)
         {
             window.Activate();
         }
     }
 
-    private static void PositionAtAnchor(Window window, IntPtr handle, Screen screen, System.Drawing.Point anchor)
+    private static void Position(Window window, IntPtr handle, Screen screen, Point anchor, Point? pinnedLocation)
     {
         var scale = Scale(handle);
-        LimitHeight(window, screen.WorkingArea, scale);
+        LimitSize(window, screen.WorkingArea, scale);
         window.UpdateLayout();
         if (TryGetBounds(handle, out var bounds))
         {
-            Move(handle, CalculatePosition(screen.Bounds, screen.WorkingArea, anchor, bounds.Size, scale));
+            Move(handle, pinnedLocation is { } location
+                ? Clamp(location, screen.WorkingArea, bounds.Size, Pixels(MarginDip, scale))
+                : CalculatePosition(screen.Bounds, screen.WorkingArea, anchor, bounds.Size, scale));
         }
     }
 
-    public static void EnsureWithinWorkingArea(Window window)
+    public static void EnsureWithinWorkingArea(Window window, NativeMethods.POINT? trayAnchor = null)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (!window.IsVisible || !TryGetBounds(handle, out var bounds))
@@ -52,10 +59,47 @@ internal static class PopupPlacementHelper
             return;
         }
 
+        var screen = trayAnchor is { } anchor
+            ? Screen.FromPoint(new System.Drawing.Point(anchor.X, anchor.Y))
+            : Screen.FromHandle(handle);
+        var workArea = screen.WorkingArea;
+        var scale = Scale(handle);
+        LimitSize(window, workArea, scale);
+        var location = bounds.Location;
+        if (trayAnchor is { } position)
+        {
+            location.Y = CalculatePosition(screen.Bounds, workArea,
+                new System.Drawing.Point(position.X, position.Y), bounds.Size, scale).Y;
+        }
+
+        Move(handle, Clamp(location, workArea, bounds.Size, Pixels(MarginDip, scale)));
+    }
+
+    public static int ResizeWithinWorkingArea(Window window, Action resize, int leftOffset)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (!window.IsVisible || !TryGetBounds(handle, out var bounds))
+        {
+            resize();
+            return 0;
+        }
+
+        // Use the monitor and position from before the window changes size.
         var workArea = Screen.FromHandle(handle).WorkingArea;
         var scale = Scale(handle);
-        LimitHeight(window, workArea, scale);
-        Move(handle, Clamp(bounds.Location, workArea, bounds.Size, Pixels(MarginDip, scale)));
+        var preferredLocation = new System.Drawing.Point(bounds.Left + leftOffset, bounds.Top);
+        LimitSize(window, workArea, scale);
+        resize();
+        window.UpdateLayout();
+
+        if (!TryGetBounds(handle, out var resizedBounds))
+        {
+            return 0;
+        }
+
+        var location = Clamp(preferredLocation, workArea, resizedBounds.Size, Pixels(MarginDip, scale));
+        Move(handle, location);
+        return preferredLocation.X - location.X;
     }
 
     internal static System.Drawing.Point CalculatePosition(Rectangle screen, Rectangle workArea,
@@ -93,6 +137,9 @@ internal static class PopupPlacementHelper
         new(Math.Clamp(point.X, workArea.Left + margin, Math.Max(workArea.Left + margin, workArea.Right - popup.Width - margin)),
             Math.Clamp(point.Y, workArea.Top + margin, Math.Max(workArea.Top + margin, workArea.Bottom - popup.Height - margin)));
 
+    public static Rectangle? GetBounds(Window window) =>
+        window.IsVisible && TryGetBounds(new WindowInteropHelper(window).Handle, out var bounds) ? bounds : null;
+
     public static bool IsPointInside(Window window, NativeMethods.POINT point)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -106,8 +153,12 @@ internal static class PopupPlacementHelper
         return bounds.Contains(point.X, point.Y);
     }
 
-    private static void LimitHeight(Window window, Rectangle workArea, double scale) =>
-        window.MaxHeight = Math.Max(1, workArea.Height / scale - 2 * MarginDip);
+    private static void LimitSize(Window window, Rectangle workArea, double scale)
+    {
+        var margins = 2 * Pixels(MarginDip, scale);
+        window.MaxWidth = Math.Max(1, (workArea.Width - margins) / scale);
+        window.MaxHeight = Math.Max(1, (workArea.Height - margins) / scale);
+    }
 
     private static int Pixels(double dip, double scale) => (int)Math.Round(dip * scale);
 

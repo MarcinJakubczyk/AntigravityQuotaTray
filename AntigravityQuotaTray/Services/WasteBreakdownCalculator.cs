@@ -43,21 +43,24 @@ public sealed class WasteBreakdownCalculator
         {
             var step = 0;
             var loop = false;
+            long? promptStartContext = null;
             foreach (var turn in group)
             {
                 step++;
+                promptStartContext ??= turn.Tokens.Context;
                 loop |= SessionReceiptBuilder.HasToolsOrHighEffort(turn);
                 var weight = QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model);
                 if (turn.TimestampUtc >= start && weight > 0)
                 {
+                    var longLoop = step > SessionAnalysisRules.WasteLoopThreshold && loop;
                     yield return new Usage(session.Provider, turn.Tokens, weight, ModelLabel(session.Provider, turn),
-                        size, ClassifyTurn(turn, step > SessionAnalysisRules.WasteLoopThreshold && loop));
+                        size, ClassifyTurn(turn, longLoop, loop, session.IsNonInteractive, promptStartContext.Value));
                 }
             }
         }
     }
 
-    private static WasteCategory ClassifyTurn(SessionTurn turn, bool longLoop)
+    private static WasteCategory ClassifyTurn(SessionTurn turn, bool longLoop, bool hasToolsOrHighEffort, bool nonInteractive, long promptStartContext)
     {
         // Attribute each turn once. A known cache bust takes precedence over a generic context warning.
         if (turn.CacheBust)
@@ -72,6 +75,19 @@ public sealed class WasteBreakdownCalculator
 
         if (turn.Tokens.Context > SessionAnalysisRules.CompactionThreshold)
         {
+            // Non-interactive runs (codex exec / subagents) have no /compact command, and prompts that started
+            // at <=80k only crossed the threshold mid-turn because of in-flight tool execution rather than a
+            // missing /compact before the request was sent.
+            if (nonInteractive)
+            {
+                return longLoop || hasToolsOrHighEffort ? WasteCategory.ToolLoop : WasteCategory.Optimal;
+            }
+
+            if (hasToolsOrHighEffort && promptStartContext <= SessionAnalysisRules.CompactionThreshold)
+            {
+                return WasteCategory.ToolLoop;
+            }
+
             return WasteCategory.NeedsCompaction;
         }
 

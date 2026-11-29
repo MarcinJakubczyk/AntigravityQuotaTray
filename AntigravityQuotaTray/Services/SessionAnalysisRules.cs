@@ -17,6 +17,9 @@ internal static class SessionAnalysisRules
 
     internal static DateTimeOffset Cutoff(DateTimeOffset now, SessionWindow window) => window switch
     {
+        SessionWindow.Last5Minutes => now.AddMinutes(-5),
+        SessionWindow.Last10Minutes => now.AddMinutes(-10),
+        SessionWindow.Last15Minutes => now.AddMinutes(-15),
         SessionWindow.Last30Minutes => now.AddMinutes(-30),
         SessionWindow.Last2Hours => now.AddHours(-2),
         SessionWindow.Last24Hours => now.AddHours(-24),

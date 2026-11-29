@@ -29,7 +29,7 @@ public sealed class SessionCostAdvisor
                     "The model changed and reloaded the context without a cache hit.", latest.Tokens, turnCost, latest.PromptIndex));
             }
 
-            if (session.ContextTokens >= SessionAnalysisRules.HeavyContextThreshold)
+            if (!session.Log.IsNonInteractive && session.ContextTokens >= SessionAnalysisRules.HeavyContextThreshold)
             {
                 advice.Add(new SessionAdvice(SessionAdviceKind.HeavyContext, "Consider /compact before the next request.",
                     latest.Tokens, turnCost, latest.PromptIndex));

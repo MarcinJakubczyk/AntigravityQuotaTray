@@ -9,11 +9,52 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
     private readonly Dictionary<string, SessionLogReader.Cursor> _cursors = new(StringComparer.OrdinalIgnoreCase);
 
     public AiProvider Provider => AiProvider.Codex;
-    public string WatchRoot { get; } = Path.GetFullPath(codexDirectory ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
+    public string WatchRoot { get; } = CodexQuotaFetcher.ResolveHome(codexDirectory);
 
-    public IReadOnlyList<SessionTelemetryLog> ReadSessions() =>
-        SessionLogReader.Read(FindRollouts, _cursors, Project, Parse);
+    public IReadOnlyList<SessionTelemetryLog> ReadSessions()
+    {
+        var titles = ReadTitles();
+        return SessionLogReader.Read(FindRollouts, _cursors, (file, cursor) =>
+        {
+            var log = Project(file, cursor);
+            return titles.TryGetValue(log.Id, out var entry) && log.Title != entry.Title
+                ? log with { Title = entry.Title } : log;
+        }, Parse);
+    }
+
+    private Dictionary<string, (string Title, DateTimeOffset Updated)> ReadTitles()
+    {
+        var titles = new Dictionary<string, (string Title, DateTimeOffset Updated)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var stream = File.Open(Path.Combine(WatchRoot, "session_index.jsonl"), FileMode.Open, FileAccess.Read, SessionLogReader.Sharing);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(line);
+                    var entry = document.RootElement;
+                    var id = entry.Text("id");
+                    var title = entry.Text("thread_name")?.Trim();
+                    var updated = entry.Timestamp("updated_at") ?? DateTimeOffset.MinValue;
+                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(title) &&
+                        (!titles.TryGetValue(id, out var previous) || updated >= previous.Updated))
+                    {
+                        titles[id] = (title, updated);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // The final line can be incomplete while Codex appends an entry.
+                }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        return titles;
+    }
 
     private FileInfo[] FindRollouts()
     {
@@ -39,9 +80,28 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         switch (record.Text("type"))
         {
             case "session_meta":
-                // Forked or subagent rollouts replay the parent's session_meta after their own; keep the first id.
-                log.Id ??= payload.Text("id") ?? payload.Text("session_id");
-                SetTitle(payload, log);
+                // Forked or subagent rollouts can replay metadata after their own session header.
+                if (log.Id is null)
+                {
+                    log.Id = payload.Text("id") ?? payload.Text("session_id");
+                    log.IsSubagent = IsSubagentSession(payload);
+                    log.IsNonInteractive = log.IsSubagent ||
+                        string.Equals(payload.Text("originator"), "codex_exec", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(payload.Text("source"), "exec", StringComparison.OrdinalIgnoreCase);
+                    SetTitle(payload, log);
+                    log.ParentSessionId = payload.Text("forked_from_id");
+                    if (log.IsSubagent)
+                    {
+                        var spawn = payload.Property("source").Property("subagent").Property("thread_spawn");
+                        log.ParentSessionId = payload.Text("parent_thread_id") ?? spawn.Text("parent_thread_id") ??
+                            log.ParentSessionId;
+                        log.Title ??= payload.Text("agent_nickname") ?? spawn.Text("agent_nickname");
+                    }
+                }
+                else if (!log.IsSubagent)
+                {
+                    SetTitle(payload, log);
+                }
                 break;
             case "turn_context":
                 log.ChangeModel(payload.Text("model"));
@@ -121,11 +181,21 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         log.Title = payload.Text("title") ?? payload.Text("thread_name") ?? payload.Text("session_name") ??
             payload.Text("name") ?? log.Title;
 
+    private static bool IsSubagentSession(JsonElement payload)
+    {
+        var source = payload.Property("source");
+        return string.Equals(payload.Text("thread_source"), "subagent", StringComparison.OrdinalIgnoreCase) ||
+            (source.ValueKind == JsonValueKind.Object && source.Property("subagent").ValueKind != JsonValueKind.Undefined);
+    }
+
     private static void ParseUsage(JsonElement payload, SessionLogBuilder log, DateTimeOffset timestamp)
     {
         if (CodexQuotaFetcher.ReadQuota(payload, timestamp) is { } quota)
         {
-            log.AddQuota(new SessionQuotaReading(timestamp, quota.FiveHour, quota.Weekly));
+            log.AddQuota(new SessionQuotaReading(timestamp, quota.FiveHour, quota.Weekly)
+            {
+                PlanType = payload.Property("rate_limits").Text("plan_type")
+            });
         }
 
         var info = payload.Property("info");

@@ -10,6 +10,12 @@ namespace AntigravityQuotaTray.Tray;
 public static class TrayIconRenderer
 {
     private const int IconSize = 32;
+    private static readonly Color CodexFiveHour = Color.FromArgb(47, 213, 255);
+    private static readonly Color CodexWeekly = Color.FromArgb(100, 137, 255);
+    private static readonly Color CodexFiveHourTrack = Color.FromArgb(28, 67, 86);
+    private static readonly Color CodexWeeklyTrack = Color.FromArgb(34, 45, 86);
+    private static readonly Color OuterTrack = Color.FromArgb(45, 45, 54);
+    private static readonly Color InnerTrack = Color.FromArgb(39, 39, 46);
 
     public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style) =>
         RenderIcon(snapshot, style, PrimaryQuotaSource.AntigravityGemini);
@@ -17,6 +23,9 @@ public static class TrayIconRenderer
     public static Icon RenderIcon(QuotaSnapshot? snapshot, TrayIconStyle style, PrimaryQuotaSource source)
     {
         var (fiveHour, weekly) = snapshot?.GetBuckets(source) ?? default;
+        var codex = (snapshot?.ResolvePrimarySource(source) ?? source) == PrimaryQuotaSource.OpenAiCodex;
+        var fiveHourColor = codex ? CodexFiveHour : GetStatusColor(fiveHour?.Status ?? QuotaStatus.Unknown);
+        var weeklyColor = codex ? CodexWeekly : GetStatusColor(weekly?.Status ?? QuotaStatus.Unknown);
         using var bitmap = new Bitmap(IconSize, IconSize, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -29,14 +38,16 @@ public static class TrayIconRenderer
         switch (style)
         {
             case TrayIconStyle.DualBars:
-                DrawDualBars(g, fiveHour, weekly);
+                DrawDualBars(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex);
                 break;
             case TrayIconStyle.RingGauge:
-                DrawRingGauge(g, fiveHour, weekly);
+                var weeklyBlocksGemini = !codex && snapshot?.ResolvePrimarySource(source) == PrimaryQuotaSource.AntigravityGemini &&
+                    weekly is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
+                DrawRingGauge(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex, weeklyBlocksGemini);
                 break;
             case TrayIconStyle.NumberWithWeeklyBar:
             default:
-                DrawNumberWithWeeklyBar(g, fiveHour, weekly);
+                DrawNumberWithWeeklyBar(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex);
                 break;
         }
 
@@ -56,6 +67,7 @@ public static class TrayIconRenderer
         QuotaSnapshot? snapshot, AppLanguage language = AppLanguage.En, PrimaryQuotaSource source = PrimaryQuotaSource.Auto)
     {
         var (fiveHour, weekly) = snapshot?.GetBuckets(source) ?? default;
+        var resolvedSource = snapshot?.ResolvePrimarySource(source) ?? source;
         var strings = AppStrings.For(language);
         string raw;
         if (snapshot is null)
@@ -64,7 +76,7 @@ public static class TrayIconRenderer
         }
         else if (fiveHour is null && weekly is null)
         {
-            raw = snapshot.ResolvePrimarySource(source) != PrimaryQuotaSource.OpenAiCodex &&
+            raw = resolvedSource != PrimaryQuotaSource.OpenAiCodex &&
                   !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
                 ? strings.TooltipReadError
                 : strings.TooltipNoData;
@@ -73,13 +85,25 @@ public static class TrayIconRenderer
         {
             var p5 = fiveHour is not null ? $"{fiveHour.RemainingPercent}%" : "--";
             var pw = weekly is not null ? $"{weekly.RemainingPercent}%" : "--";
-            var name = snapshot.ResolvePrimarySource(source) switch
+            var name = resolvedSource switch
             {
                 PrimaryQuotaSource.AntigravityClaude => "Claude & GPT",
                 PrimaryQuotaSource.OpenAiCodex => "OpenAI Codex",
                 _ => "Gemini"
             };
-            raw = string.Format(CultureInfo.InvariantCulture, strings.TooltipSummaryFormat, name, p5, pw);
+            raw = (fiveHour, weekly) switch
+            {
+                (_, { Status: not QuotaStatus.Unknown, RemainingPercent: 0 }) when name == "Gemini" =>
+                    language == AppLanguage.Pl ? $"Gemini · tydzień wyczerpany · 5h: {p5}" : $"Gemini · weekly limit exhausted · 5h: {p5}",
+                (null, _) => $"{name} · {strings.Analytics.Weekly} {pw}",
+                (_, null) => string.Format(CultureInfo.InvariantCulture, strings.TooltipSummaryFormat, name, p5, pw),
+                _ => string.Format(CultureInfo.InvariantCulture, strings.TooltipSummaryFormat, name, p5, pw)
+            };
+        }
+
+        if (resolvedSource == PrimaryQuotaSource.OpenAiCodex && fiveHour is null && weekly is null)
+        {
+            raw = $"OpenAI Codex · {raw}";
         }
 
         return raw.Length <= 63 ? raw : raw[..63];
@@ -94,14 +118,14 @@ public static class TrayIconRenderer
         g.DrawPath(borderPen, path);
     }
 
-    private static void DrawNumberWithWeeklyBar(Graphics g, QuotaBucket? g5, QuotaBucket? gw)
+    private static void DrawNumberWithWeeklyBar(Graphics g, QuotaBucket? g5, QuotaBucket? gw,
+        Color fiveHourColor, Color weeklyColor, bool codex)
     {
-        var topColor = GetStatusColor(g5?.Status ?? QuotaStatus.Unknown);
         var text = g5 is not null ? g5.RemainingPercent.ToString(CultureInfo.InvariantCulture) : "--";
         var fontSize = text.Length >= 3 ? 12.5f : 16.5f;
 
         using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var textBrush = new SolidBrush(topColor);
+        using var textBrush = new SolidBrush(fiveHourColor);
         using var format = new StringFormat(StringFormat.GenericTypographic)
         {
             Alignment = StringAlignment.Center,
@@ -113,64 +137,71 @@ public static class TrayIconRenderer
         g.DrawString(text, font, textBrush, textRect, format);
 
         var barRect = new RectangleF(2.5f, 23.5f, IconSize - 5f, 5.5f);
-        DrawHorizontalBar(g, barRect, gw?.RemainingPercent ?? 0, gw?.Status ?? QuotaStatus.Unknown);
+        DrawHorizontalBar(g, barRect, gw, weeklyColor, codex ? CodexWeeklyTrack : InnerTrack);
     }
 
-    private static void DrawDualBars(Graphics g, QuotaBucket? g5, QuotaBucket? gw)
+    private static void DrawDualBars(Graphics g, QuotaBucket? g5, QuotaBucket? gw,
+        Color fiveHourColor, Color weeklyColor, bool codex)
     {
         var topRect = new RectangleF(2.5f, 5.5f, IconSize - 5f, 8.5f);
         var bottomRect = new RectangleF(2.5f, 18f, IconSize - 5f, 8.5f);
 
-        DrawHorizontalBar(g, topRect, g5?.RemainingPercent ?? 0, g5?.Status ?? QuotaStatus.Unknown);
-        DrawHorizontalBar(g, bottomRect, gw?.RemainingPercent ?? 0, gw?.Status ?? QuotaStatus.Unknown);
+        DrawHorizontalBar(g, topRect, g5, fiveHourColor, codex ? CodexFiveHourTrack : InnerTrack);
+        DrawHorizontalBar(g, bottomRect, gw, weeklyColor, codex ? CodexWeeklyTrack : InnerTrack);
     }
 
-    private static void DrawRingGauge(Graphics g, QuotaBucket? g5, QuotaBucket? gw)
+    private static void DrawRingGauge(Graphics g, QuotaBucket? g5, QuotaBucket? gw,
+        Color fiveHourColor, Color weeklyColor, bool codex, bool weeklyBlocksGemini)
     {
-        var c5 = GetStatusColor(g5?.Status ?? QuotaStatus.Unknown);
-        var cw = GetStatusColor(gw?.Status ?? QuotaStatus.Unknown);
-
         var outerRect = new RectangleF(3.5f, 3.5f, IconSize - 7f, IconSize - 7f);
-        using var trackPen = new Pen(Color.FromArgb(255, 45, 45, 54), 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        var outer = g5 ?? gw;
+        var outerColor = g5 is null && gw is not null ? weeklyColor : fiveHourColor;
+        var outerTrack = !codex ? OuterTrack : g5 is null && gw is not null ? CodexWeeklyTrack : CodexFiveHourTrack;
+        using var trackPen = new Pen(outerTrack, 3.5f);
         g.DrawArc(trackPen, outerRect, 0, 360);
 
-        if (g5 is not null && g5.RemainingPercent > 0)
+        if (!weeklyBlocksGemini && outer is { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
         {
-            var sweep = 360f * (g5.RemainingPercent / 100f);
-            using var arcPen = new Pen(c5, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            var sweep = 360f * (outer.RemainingPercent / 100f);
+            using var arcPen = new Pen(outerColor, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawArc(arcPen, outerRect, -90f, sweep);
         }
 
-        var innerRect = new RectangleF(9.5f, 9.5f, IconSize - 19f, IconSize - 19f);
-        using var innerTrackPen = new Pen(Color.FromArgb(255, 39, 39, 46), 2.5f);
-        g.DrawArc(innerTrackPen, innerRect, 0, 360);
-
-        if (gw is not null && gw.RemainingPercent > 0)
-        {
-            var sweepW = 360f * (gw.RemainingPercent / 100f);
-            using var innerArcPen = new Pen(cw, 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(innerArcPen, innerRect, -90f, sweepW);
-        }
-    }
-
-    private static void DrawHorizontalBar(Graphics g, RectangleF rect, int percent, QuotaStatus status)
-    {
-        var radius = Math.Min(2.5f, rect.Height / 2f);
-        using var trackPath = CreateRoundedRect(rect, radius);
-        using var trackBrush = new SolidBrush(Color.FromArgb(255, 39, 39, 46));
-        g.FillPath(trackBrush, trackPath);
-
-        if (status == QuotaStatus.Unknown || percent <= 0)
+        if (g5 is null || gw is null)
         {
             return;
         }
 
-        var clamped = Math.Clamp(percent, 0, 100);
+        var innerRect = new RectangleF(9.5f, 9.5f, IconSize - 19f, IconSize - 19f);
+        using var innerTrackPen = new Pen(codex ? CodexWeeklyTrack : InnerTrack, 2.5f);
+        g.DrawArc(innerTrackPen, innerRect, 0, 360);
+
+        if (gw is { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
+        {
+            var sweepW = 360f * (gw.RemainingPercent / 100f);
+            using var innerArcPen = new Pen(weeklyColor, 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(innerArcPen, innerRect, -90f, sweepW);
+        }
+    }
+
+    private static void DrawHorizontalBar(Graphics g, RectangleF rect, QuotaBucket? bucket, Color color, Color track)
+    {
+        var radius = Math.Min(2.5f, rect.Height / 2f);
+        using var trackPath = CreateRoundedRect(rect, radius);
+        using var trackBrush = new SolidBrush(track);
+        g.FillPath(trackBrush, trackPath);
+
+        if (bucket is null || bucket.Status == QuotaStatus.Unknown || bucket.RemainingPercent <= 0)
+        {
+            return;
+        }
+
+        var clamped = Math.Clamp(bucket.RemainingPercent, 0, 100);
         var fillWidth = Math.Max(rect.Height, rect.Width * (clamped / 100f));
         var fillRect = new RectangleF(rect.X, rect.Y, Math.Min(rect.Width, fillWidth), rect.Height);
 
         using var fillPath = CreateRoundedRect(fillRect, radius);
-        using var fillBrush = new SolidBrush(GetStatusColor(status));
+        using var fillBrush = new SolidBrush(color);
         g.FillPath(fillBrush, fillPath);
     }
 

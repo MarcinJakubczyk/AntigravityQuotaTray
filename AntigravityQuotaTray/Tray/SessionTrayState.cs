@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+using AntigravityQuotaTray.UI;
+using System.Drawing;
 using System.Globalization;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
@@ -20,7 +21,7 @@ internal readonly record struct SessionSparkBars(int First, int Second, int Thir
 
 internal readonly record struct SessionIconKey(
     SessionIconStyle Style, string ContextLabel, Color ContextColor, int CachePercent,
-    CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning);
+    CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0);
 
 internal static class SessionTrayState
 {
@@ -48,13 +49,14 @@ internal static class SessionTrayState
         var isRunning = session?.IsRunning == true;
         return new SessionIconKey(
             style,
-            style == SessionIconStyle.TokenSparkBars ? "" : FormatContext(context),
+            style == SessionIconStyle.ContextNumberWithCacheBar ? FormatContext(context) : "",
             style == SessionIconStyle.ContextNumberWithCacheBar ? ContextColor(context) : Color.Empty,
             style == SessionIconStyle.ContextNumberWithCacheBar ? GetCachePercent(session) : 0,
             style == SessionIconStyle.ContextFireIceRing ? session?.CacheWarmth ?? CacheWarmthState.Cold : default,
             isRunning ? GetActivityColor(session!) : Color.Empty,
             style == SessionIconStyle.TokenSparkBars ? GetSparkBars(session) : default,
-            isRunning);
+            isRunning,
+            style == SessionIconStyle.ContextFireIceRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0);
     }
 
     public static string FormatContext(long tokens)
@@ -125,7 +127,8 @@ internal static class SessionTrayState
     public static string EstimatedCost(ConversationSession session, StringBundle strings) =>
         "~" + strings.FormatSessionFiveHourCost(session.Cost.FiveHourPercent);
 
-    public static string BuildTooltip(ConversationSession? session, StringBundle strings)
+    public static string BuildTooltip(ConversationSession? session, StringBundle strings, QuotaWindows windows = QuotaWindows.Both,
+        bool exactContext = false)
     {
         const int maxLength = 63;
         if (session is null)
@@ -134,12 +137,16 @@ internal static class SessionTrayState
         }
 
         var status = Status(session, strings);
-        var context = FormatContext(session.ContextTokens);
+        var context = exactContext ? SessionPopupText.Number(session.ContextTokens, strings) : FormatContext(session.ContextTokens);
         if (session.IsRunning)
         {
-            var suffix = $" · {ContextAndCache(session)}";
+            var suffix = $" · {context} ctx · Cache {GetCachePercent(session)}%";
             var model = ModelName(session);
             var budget = maxLength - status.Length - suffix.Length - 3;
+            if (budget < 2)
+            {
+                return $"{status}{suffix}"[..Math.Min(maxLength, status.Length + suffix.Length)];
+            }
             if (model.Length > budget)
             {
                 var end = budget - 1;
@@ -154,7 +161,10 @@ internal static class SessionTrayState
             return $"{status} ({model}){suffix}";
         }
 
-        return $"{status} · {context} ctx · {EstimatedCost(session, strings)}";
+        var cost = SessionPopupText.Cost(session.Cost, strings, SessionPopupText.ChargedWindows(windows, session.QuotaWeights),
+            compact: true, prefix: "~");
+        var summary = $"{status} · {context} ctx";
+        return cost.Length > 0 && summary.Length + cost.Length + 3 <= maxLength ? $"{summary} · {cost}" : summary;
     }
 
     private static Color GetActivityColor(ConversationSession session)

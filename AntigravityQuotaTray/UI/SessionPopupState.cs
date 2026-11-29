@@ -8,17 +8,17 @@ internal readonly record struct SessionKey(AiProvider Provider, string Id)
     public static SessionKey From(ConversationSession session) => new(session.Provider, session.Id);
 }
 
+internal readonly record struct SessionTreeEntry(ConversationSession Session, SessionKey? Parent);
+
 internal sealed class SessionAccordionState
 {
     private SessionKey? _selection;
-    private bool _automatic = true;
 
     public SessionKey? Update(IReadOnlyList<ConversationSession> sessions)
     {
-        if (_automatic || (_selection is { } key && !sessions.Any(session => SessionKey.From(session) == key)))
+        if (_selection is { } key && !sessions.Any(session => SessionKey.From(session) == key))
         {
-            _selection = sessions.Count > 0 ? SessionKey.From(sessions[0]) : null;
-            _automatic = true;
+            Reset();
         }
 
         return _selection;
@@ -27,16 +27,11 @@ internal sealed class SessionAccordionState
     public void Toggle(SessionKey key)
     {
         _selection = _selection == key ? null : key;
-        _automatic = false;
     }
 
-    public void Select(SessionKey key)
-    {
-        _selection = key;
-        _automatic = false;
-    }
+    public void Select(SessionKey key) => _selection = key;
 
-    public void Reset() => _automatic = true;
+    public void Reset() => _selection = null;
 }
 
 internal static class SessionPopupState
@@ -51,15 +46,66 @@ internal static class SessionPopupState
     public static QuotaCapacityEstimate Capacity(SessionMonitorSnapshot snapshot, AiProvider provider) =>
         snapshot.Capacities.GetValueOrDefault(provider) ?? QuotaCapacityCalibrator.StartingPool(provider);
 
-    public static IReadOnlyList<ConversationSession> Sessions(SessionMonitorSnapshot snapshot,
+    public static IReadOnlyList<SessionTreeEntry> Sessions(SessionMonitorSnapshot snapshot,
         ProviderAvailability providers, AiProvider? provider, SessionWindow window)
     {
         var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, window);
         var eligible = snapshot.Sessions.Where(session => Includes(providers, session.Provider) &&
             (provider is null || session.Provider == provider) && session.LastActivityUtc <= snapshot.TimestampUtc)
-            .OrderByDescending(session => session.IsRunning).ThenByDescending(session => session.LastActivityUtc).ToArray();
-        var recent = eligible.Where(session => session.LastActivityUtc >= cutoff).ToArray();
-        return recent.Length == 0 && window == SessionWindow.Last30Minutes ? eligible.Take(3).ToArray() : recent;
+            .OrderByDescending(session => session.IsRunning).ThenByDescending(session => session.LastActivityUtc)
+            .DistinctBy(session => Key(session.Provider, session.Id)).ToArray();
+        var byId = eligible.ToDictionary(session => Key(session.Provider, session.Id));
+        var children = eligible.ToLookup(ParentKey);
+        var visible = new HashSet<SessionKey>();
+        foreach (var session in eligible.Where(session => session.LastActivityUtc >= cutoff))
+        {
+            ConversationSession? current = session;
+            while (current is not null && visible.Add(Key(current.Provider, current.Id)) &&
+                   ParentKey(current) is { } parent)
+            {
+                current = byId.GetValueOrDefault(parent);
+            }
+        }
+
+        var result = new List<SessionTreeEntry>();
+        var roots = eligible.Where(session => !session.Log.IsSubagent &&
+            (ParentKey(session) is not { } parent || !byId.ContainsKey(parent))).ToArray();
+        var placed = new HashSet<SessionKey>();
+        foreach (var root in roots.Where(session => visible.Contains(Key(session.Provider, session.Id))))
+        {
+            AddBranch(root, null);
+        }
+
+        // An interactive branch still belongs in the list if its ancestors cannot be displayed.
+        foreach (var session in eligible.Where(session => !session.Log.IsSubagent && visible.Contains(Key(session.Provider, session.Id))))
+        {
+            AddBranch(session, null);
+        }
+
+        return result.Count == 0 && window == SessionWindow.Last30Minutes
+            ? roots.Take(3).Select(session => new SessionTreeEntry(session, null)).ToArray() : result;
+
+        void AddBranch(ConversationSession session, SessionKey? parent)
+        {
+            var key = Key(session.Provider, session.Id);
+            if (!placed.Add(key))
+            {
+                return;
+            }
+
+            result.Add(new SessionTreeEntry(session, parent));
+            foreach (var child in children[key].Where(child => visible.Contains(Key(child.Provider, child.Id))))
+            {
+                AddBranch(child, SessionKey.From(session));
+            }
+        }
+
+        static SessionKey? ParentKey(ConversationSession session) =>
+            string.IsNullOrWhiteSpace(session.Log.ParentSessionId) ||
+            string.Equals(session.Log.ParentSessionId, session.Id, StringComparison.OrdinalIgnoreCase)
+                ? null : Key(session.Provider, session.Log.ParentSessionId);
+
+        static SessionKey Key(AiProvider provider, string id) => new(provider, id.ToUpperInvariant());
     }
 
     public static IReadOnlyList<WindowUsage> Usage(SessionMonitorSnapshot snapshot, ProviderAvailability providers,

@@ -353,7 +353,8 @@ public sealed class LiveHudStateController
             if (isNewOrExisting)
             {
                 var metric = FormatPercent(lastReceipt.Cost.FiveHourPercent, culture, pl ? "-{0} limitu 5h" : "-{0} 5h quota");
-                var needsCompact = session.ContextTokens >= CompactionThreshold;
+                var needsCompact = !session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
+                var nonInteractiveHeavy = session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
                 target.Add(new LiveHudNotification(
                     EventKey: $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
                     Kind: LiveHudKind.HeavyQueryReceipt,
@@ -369,7 +370,9 @@ public sealed class LiveHudStateController
                         : $"{lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.",
                     Advice: needsCompact
                         ? (pl ? "Kontekst przekroczył 80k — uruchom /compact przed kolejnym pytaniem." : "Context exceeded 80k — run /compact before the next prompt.")
-                        : (pl ? "Kliknij kartę, aby obejrzeć rozbicie kroków i oszczędności." : "Click to inspect step breakdown and Cost Coach tips."),
+                        : nonInteractiveHeavy
+                            ? (pl ? "Długi przebieg bez interakcji — dziel kolejne zadania na mniejsze etapy." : "Large non-interactive run — split future tasks into smaller stages.")
+                            : (pl ? "Kliknij kartę, aby obejrzeć rozbicie kroków i oszczędności." : "Click to inspect step breakdown and Cost Coach tips."),
                     CacheTtl: session.CacheTtl,
                     CacheTtlFraction: ComputeTtlFraction(session.CacheTtl),
                     IsCacheCountdown: session.CacheTtl is { TotalSeconds: > 0 },

@@ -1,8 +1,13 @@
 using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 
 namespace AntigravityQuotaTray.UI;
+
+[Flags]
+internal enum QuotaWindows { None = 0, FiveHour = 1, Weekly = 2, Both = FiveHour | Weekly }
 
 internal static class SessionPopupText
 {
@@ -15,15 +20,86 @@ internal static class SessionPopupText
 
     public static string Number(long amount, StringBundle strings) => amount.ToString("N0", Culture(strings));
 
+    public static string CompactTokens(long amount, StringBundle strings)
+    {
+        var culture = Culture(strings);
+        var polish = strings.NumberLocale == "pl-PL";
+        if (amount >= 999_500)
+        {
+            return (amount / 1_000_000d).ToString("0.#", culture) + (polish ? " mln" : "M");
+        }
+
+        return amount >= 1_000
+            ? (amount / 1_000d).ToString(amount >= 10_000 ? "0" : "0.#", culture) + (polish ? " tys." : "K")
+            : Number(amount, strings);
+    }
+
+    public static ToolTip Tooltip(string text) => new()
+    {
+        Content = new TextBlock { MaxWidth = 290, TextWrapping = TextWrapping.Wrap, Text = text }
+    };
+
     public static string Share(double fraction, StringBundle strings) => Percent(100 * fraction, strings);
 
     public static string FiveHour(double amount, StringBundle strings) => $"{Percent(amount, strings)} 5h";
 
-    public static string Cost(QuotaCost cost, StringBundle strings) =>
-        $"{FiveHour(cost.FiveHourPercent, strings)} / {Percent(cost.WeeklyPercent, strings)} {strings.Analytics.Weekly}";
+    public static QuotaWindows Windows(QuotaSnapshot? snapshot, AiProvider provider)
+    {
+        var (fiveHour, weekly) = snapshot?.GetBuckets(provider == AiProvider.Codex
+            ? PrimaryQuotaSource.OpenAiCodex : PrimaryQuotaSource.AntigravityGemini) ?? default;
+        return (fiveHour is null ? QuotaWindows.None : QuotaWindows.FiveHour) |
+            (weekly is null ? QuotaWindows.None : QuotaWindows.Weekly);
+    }
 
-    private static string Percent(double amount, StringBundle strings) =>
-        amount.ToString(amount is > 0 and < 0.1 ? "0.##" : "0.#", Culture(strings)) + "%";
+    public static string Cost(QuotaCost cost, StringBundle strings, QuotaWindows windows = QuotaWindows.Both,
+        bool compact = false, string prefix = "")
+    {
+        var fiveHour = windows.HasFlag(QuotaWindows.FiveHour) ? prefix + FiveHour(cost.FiveHourPercent, strings) : "";
+        var weekly = windows.HasFlag(QuotaWindows.Weekly)
+            ? $"{prefix}{Percent(cost.WeeklyPercent, strings)} {strings.Analytics.Weekly}" : "";
+        return fiveHour.Length == 0 ? weekly : compact || weekly.Length == 0 ? fiveHour : $"{fiveHour} / {weekly}";
+    }
+
+    public static string Evidence(StringBundle strings, double observed, double total) => observed <= 0
+        ? strings.Analytics.Estimated
+        : observed >= total - 1e-8 ? strings.Analytics.Observed
+        : $"{strings.Analytics.Observed} / {strings.Analytics.Estimated}";
+
+    public static IEnumerable<QuotaWindows> IndividualWindows(QuotaWindows windows) =>
+        new[] { QuotaWindows.FiveHour, QuotaWindows.Weekly }.Where(window => windows.HasFlag(window));
+
+    public static QuotaWindows ChargedWindows(QuotaWindows windows, QuotaWeights? weights) => weights is { } current
+        ? windows & ((current.FiveHour > 0 ? QuotaWindows.FiveHour : QuotaWindows.None) |
+            (current.Weekly > 0 ? QuotaWindows.Weekly : QuotaWindows.None))
+        : windows;
+
+    public static double Weight(QuotaWeights? weights, QuotaWindows window, double total) => weights is { } current
+        ? window == QuotaWindows.FiveHour ? current.FiveHour : current.Weekly
+        : total;
+
+    public static string Scope(StringBundle strings, bool request, bool currentWindow)
+    {
+        if (currentWindow)
+        {
+            return strings.NumberLocale == "pl-PL"
+                ? "Zużycie w bieżącym oknie limitu do ostatniego odczytu Codex"
+                : "Usage in the current quota window through the latest Codex reading";
+        }
+
+        return Scope(strings, request);
+    }
+
+    public static string Scope(StringBundle strings, bool request) => (strings.NumberLocale == "pl-PL", request) switch
+    {
+        (true, true) => "Udział zapytania w pojemności limitu",
+        (true, false) => "Łączny udział wszystkich tur czatu w pojemności jednego okna limitu",
+        (false, true) => "Share of quota capacity used by this request",
+        _ => "Combined usage of all turns in this chat as a share of one quota window"
+    };
+
+    private static string Percent(double amount, StringBundle strings) => amount is > 0 and < 0.01
+        ? "<" + 0.01.ToString("0.00", Culture(strings)) + "%"
+        : amount.ToString(amount is > 0 and < 0.1 ? "0.##" : "0.#", Culture(strings)) + "%";
 
     public static CultureInfo Culture(StringBundle strings) => CultureInfo.GetCultureInfo(strings.NumberLocale);
 
@@ -46,5 +122,28 @@ internal static class SessionPopupText
         }
 
         return length == text.Length ? text : text[..length].TrimEnd() + "…";
+    }
+
+    public static string PromptTooltipPreview(SessionPrompt prompt, StringBundle strings)
+    {
+        const int maxLength = 200;
+        var preview = string.Join(" ", prompt.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (preview.Length == 0)
+        {
+            return strings.Analytics.NoPrompt;
+        }
+
+        if (preview.Length <= maxLength)
+        {
+            return preview;
+        }
+
+        var length = maxLength - 1;
+        if (char.IsHighSurrogate(preview[length - 1]))
+        {
+            length--;
+        }
+
+        return preview[..length].TrimEnd() + "…";
     }
 }

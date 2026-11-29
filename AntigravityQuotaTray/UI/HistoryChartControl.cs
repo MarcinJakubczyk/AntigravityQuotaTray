@@ -26,6 +26,7 @@ public sealed class HistoryChartControl : FrameworkElement
     private static readonly Pen Gemini5hPen = CreateFrozenPen(Gemini5hColor, 2.0);
     private static readonly Pen GeminiWeeklyPen = CreateFrozenPen(GeminiWeeklyColor, 1.7);
     private static readonly Pen Claude5hPen = CreateFrozenPen(Claude5hColor, 1.4, new DashStyle([4, 3], 0));
+    private static readonly Brush CodexWeeklyAreaBrush = CreateAreaGradient(GeminiWeeklyColor);
     private static readonly Brush Gemini5hAreaBrush = CreateAreaGradient(Gemini5hColor);
 
     private static readonly Pen VariantAIdlePen = CreateFrozenRoundPen(GeminiIdleColor, 1.8);
@@ -120,7 +121,8 @@ public sealed class HistoryChartControl : FrameworkElement
         const double padLeft = 30;
         const double padTop = 10;
         const double padRight = 10;
-        var padBottom = _modelEvents.Count > 0 ? 29 : 20;
+        var showActivityStrip = ShowModelBreakdownOnChart && _modelEvents.Count > 0;
+        var padBottom = showActivityStrip ? 29 : 20;
 
         var plot = new Rect(
             padLeft,
@@ -173,7 +175,10 @@ public sealed class HistoryChartControl : FrameworkElement
             return plot.Left + (Math.Clamp(rel, 0.0, 1.0) * plot.Width);
         }
 
-        DrawActivityStrip(dc, startUtc, endUtc, MapTimeX, plot, pixelsPerDip);
+        if (showActivityStrip)
+        {
+            DrawActivityStrip(dc, startUtc, endUtc, MapTimeX, plot, pixelsPerDip);
+        }
 
         var strings = AppStrings.For(_language);
         var visible = Downsample(_points, 220);
@@ -196,7 +201,8 @@ public sealed class HistoryChartControl : FrameworkElement
                 DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, VariantAClaudePen, null, Claude5hColor);
             }
 
-            DrawSeries(dc, visible, Weekly, MapTimeX, plot, VariantAWeeklyPen, null, GeminiWeeklyColor);
+            DrawSeries(dc, visible, Weekly, MapTimeX, plot, VariantAWeeklyPen,
+                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor);
 
             dropSpans = ModelActivityTracker.DetectDropSpans(_points, FiveHour, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
             DrawModelColoredFiveHourSeries(dc, visible, dropSpans, MapTimeX, plot);
@@ -209,7 +215,8 @@ public sealed class HistoryChartControl : FrameworkElement
                 DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, Claude5hPen, null, Claude5hColor);
             }
 
-            DrawSeries(dc, visible, Weekly, MapTimeX, plot, GeminiWeeklyPen, null, GeminiWeeklyColor);
+            DrawSeries(dc, visible, Weekly, MapTimeX, plot, GeminiWeeklyPen,
+                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor);
             DrawSeries(dc, visible, FiveHour, MapTimeX, plot, Gemini5hPen, Gemini5hAreaBrush, Gemini5hColor);
         }
 

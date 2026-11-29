@@ -23,38 +23,106 @@ public sealed class SessionPopupTests
         var old = Session(AiProvider.Antigravity, "old", Now.AddHours(-1));
         var future = Session(AiProvider.Codex, "future", Now.AddMinutes(1));
         var recent = Session(AiProvider.Codex, "recent", Now.AddMinutes(-1)) with { RunState = SessionRunState.Thinking };
+        var worker = Session(AiProvider.Codex, "worker", Now.AddSeconds(-5));
+        worker = worker with { Log = worker.Log with { IsSubagent = true } };
         var calibration = new QuotaCapacityEstimate(AiProvider.Codex, 100_000, 400_000);
-        var snapshot = new SessionMonitorSnapshot(Now, [old, future, recent],
+        var snapshot = new SessionMonitorSnapshot(Now, [old, future, recent, worker],
             new Dictionary<AiProvider, QuotaCapacityEstimate> { [AiProvider.Codex] = calibration });
 
-        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours));
-        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes));
-        Assert.Equal([old], SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes));
+        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours).Select(entry => entry.Session));
+        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes).Select(entry => entry.Session));
+        Assert.Equal([old], SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes).Select(entry => entry.Session));
         Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), AiProvider.Codex, SessionWindow.Last24Hours));
 
         var usage = SessionPopupState.Usage(snapshot, Both, null, SessionWindow.Last30Minutes);
         Assert.Equal(default, usage[0].Tokens);
         Assert.Equal(default, usage[0].Cost);
-        Assert.Equal(recent.Tokens, usage[1].Tokens);
-        Assert.Equal(calibration.Estimate(recent.WeightedTokens), usage[1].Cost);
+        Assert.Equal(recent.Tokens + worker.Tokens, usage[1].Tokens);
+        Assert.Equal(calibration.Estimate(recent.WeightedTokens + worker.WeightedTokens), usage[1].Cost);
     }
 
     [Fact]
-    public void AccordionDefaultsToActivePreservesChoiceAndRemembersManualCollapse()
+    public void ShortFiltersKeepRecentForksUnderTheirOriginalChat()
+    {
+        var source = Session(AiProvider.Codex, "source", Now.AddHours(-2));
+        var fork = Session(AiProvider.Codex, "fork", Now.AddMinutes(-7));
+        fork = fork with { Log = fork.Log with { ParentSessionId = "SOURCE" } };
+        var other = Session(AiProvider.Codex, "other", Now.AddMinutes(-13));
+        var snapshot = new SessionMonitorSnapshot(Now, [fork, source, other], new Dictionary<AiProvider, QuotaCapacityEstimate>());
+
+        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes));
+        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes);
+        Assert.Equal([new(source, null), new(fork, SessionKey.From(source))], entries);
+        Assert.Equal([other, source, fork], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
+            .Select(entry => entry.Session));
+        var withoutParent = snapshot with { Sessions = [fork] };
+        Assert.Equal(new SessionTreeEntry(fork, null),
+            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes)));
+    }
+
+    [Fact]
+    public void RecentSubagentsKeepTheirAncestorsInTheTreeAndOpenTheirOwnDetails()
+    {
+        var chat = Session(AiProvider.Codex, "chat", Now.AddHours(-2));
+        var worker = Worker("worker", "CHAT", Now.AddHours(-1));
+        var nested = Worker("nested", "worker", Now.AddMinutes(-3));
+        var otherWorker = Worker("other-worker", "chat", Now.AddMinutes(-5));
+        var orphan = Worker("orphan", "missing", Now);
+        var snapshot = new SessionMonitorSnapshot(Now, [nested, otherWorker, orphan, chat, worker],
+            QuotaCapacityCalibrator.Analyze([], []).Capacities);
+
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.Pl);
+            try
+            {
+                popup.UpdateView(snapshot, Both, AppStrings.Polish);
+                Assert.Single(popup.Accordion.Children);
+                var root = Assert.IsType<StackPanel>(popup.Accordion.Children[0]);
+                var branch = Assert.IsType<StackPanel>(((Border)root.Children[1]).Child);
+                Assert.Equal(2, branch.Children.Count);
+                var parent = Assert.IsType<StackPanel>(branch.Children[1]);
+                var childBranch = Assert.IsType<StackPanel>(((Border)parent.Children[1]).Child);
+                Assert.Single(childBranch.Children);
+                var child = Assert.IsType<StackPanel>(childBranch.Children[0]);
+                var childHeader = Assert.IsType<ToggleButton>(child.Children[0]);
+                Assert.Contains("Podagent ·", AutomationProperties.GetName(childHeader));
+                Assert.Contains("nested", AutomationProperties.GetName(childHeader));
+                Click(childHeader);
+                var body = Assert.IsType<Border>(child.Children[2]);
+                Assert.Equal(Visibility.Visible, body.Visibility);
+                Assert.Contains(Descendants(body).OfType<TextBlock>(), text => text.Text == "Request nested");
+                Assert.Equal(Visibility.Collapsed, ((Border)root.Children[2]).Visibility);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+
+        static ConversationSession Worker(string id, string parent, DateTimeOffset time)
+        {
+            var session = Session(AiProvider.Codex, id, time);
+            return session with { Log = session.Log with { IsSubagent = true, ParentSessionId = parent } };
+        }
+    }
+
+    [Fact]
+    public void AccordionDefaultsToCollapsedAndPreservesManualChoice()
     {
         var first = Session(AiProvider.Antigravity, "same", Now);
         var second = Session(AiProvider.Codex, "same", Now);
         var state = new SessionAccordionState();
-        Assert.Equal(SessionKey.From(first), state.Update([first, second]));
-        Assert.Equal(SessionKey.From(second), state.Update([second, first]));
+        Assert.Null(state.Update([first, second]));
+        Assert.Null(state.Update([second, first]));
         state.Toggle(SessionKey.From(first));
         Assert.Equal(SessionKey.From(first), state.Update([second, first]));
         state.Toggle(SessionKey.From(first));
         Assert.Null(state.Update([second, first]));
         state.Reset();
-        Assert.Equal(SessionKey.From(first), state.Update([first, second]));
+        Assert.Null(state.Update([first, second]));
         state.Toggle(SessionKey.From(second));
-        Assert.Equal(SessionKey.From(first), state.Update([first]));
+        Assert.Null(state.Update([first]));
     }
 
     [Fact]
@@ -70,27 +138,44 @@ public sealed class SessionPopupTests
             {
                 popup.UpdateView(snapshot, Both, AppStrings.English);
                 Assert.Equal(436, popup.Width);
-                Assert.Equal(Visibility.Visible, popup.ProviderFilters.Visibility);
-                Assert.Contains("Antigravity", popup.PoolText.Text);
+                Assert.Equal(Visibility.Collapsed, popup.Filters.Visibility);
+                Assert.Equal(Visibility.Collapsed, popup.Diagnostics.Visibility);
+                Assert.Equal(Visibility.Collapsed, DetailsBody(popup, 0).Visibility);
+                Click((ToggleButton)((StackPanel)popup.Accordion.Children[0]).Children[0]);
+                Assert.DoesNotContain(VisibleDetails(popup, 0).OfType<TextBlock>(), block => block.Text == "Cost Coach");
+                Click(popup.DetailsButton);
                 Assert.Contains("Codex", popup.UsageText.Text);
                 Assert.Contains("Cost Coach", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
                 Assert.Contains("Your requests in this session", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
-                Assert.Single(VisibleDetails(popup, 0).OfType<UniformGrid>(), grid => grid.Children.Count == 4);
+                Assert.Empty(VisibleDetails(popup, 0).OfType<UniformGrid>());
 
                 Click((ToggleButton)((StackPanel)popup.Accordion.Children[1]).Children[0]);
                 Assert.Contains("Request beta", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
-                popup.UpdateView(snapshot with { TimestampUtc = Now.AddSeconds(1) }, Both, AppStrings.Polish);
-                Assert.Contains("Ogień i Lód", VisibleDetails(popup, 1).OfType<TextBlock>().First().Text);
+                var quota = QuotaSnapshot.Failure(Now, "") with
+                {
+                    CodexWeekly = new("Codex", "subscription", "weekly", 0.8, 80, QuotaStatus.Ok, Now.AddDays(1))
+                };
+                popup.UpdateView(snapshot with { TimestampUtc = Now.AddSeconds(1) }, Both, AppStrings.Polish, quota);
                 Assert.Contains("Doradca kosztów", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
                 Assert.Contains("Twoje zapytania w tej sesji", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
-                Assert.Contains("−2,6% 5h", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
+                Assert.Contains(VisibleDetails(popup, 1).OfType<TextBlock>(), block => block.Text.EndsWith("% tyg."));
+                Assert.DoesNotContain(VisibleDetails(popup, 1).OfType<TextBlock>(), block => block.Text.Contains("% 5h"));
+                Click(popup.DetailsButton);
+                Assert.Contains("Request beta", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
+                Click(popup.DetailsButton);
 
+                Click(popup.FiltersButton);
+                Assert.Equal(Visibility.Visible, popup.Filters.Visibility);
+                Assert.Equal(Visibility.Visible, popup.ProviderFilters.Visibility);
                 Click((Button)popup.ProviderFilters.Children[2]);
                 Assert.Single(popup.Accordion.Children);
+                Assert.Equal(Visibility.Collapsed, DetailsBody(popup, 0).Visibility);
                 Assert.Contains("OpenAI Codex", popup.PoolText.Text);
                 popup.UpdateView(snapshot, new(true, false), AppStrings.Polish);
                 Assert.Equal(Visibility.Collapsed, popup.ProviderFilters.Visibility);
-                Assert.Contains("Request alpha", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
+                Assert.Equal(Visibility.Collapsed, DetailsBody(popup, 0).Visibility);
+                Click(popup.FiltersButton);
+                Assert.Equal(Visibility.Collapsed, popup.Filters.Visibility);
 
                 var refreshes = 0;
                 popup.RefreshRequested += () => refreshes++;
@@ -164,7 +249,10 @@ public sealed class SessionPopupTests
             Assert.Contains("Narzędzia: shell", tip);
             Assert.Contains("Zmiana modelu", tip);
             Assert.Contains("Rozważ /compact", tip);
-            Assert.Contains(SessionPopupText.FiveHour(capacity.Estimate5hPercent(session.Tokens, session.Turns[0].Model), AppStrings.Polish), tip);
+            if (provider == AiProvider.Codex)
+                Assert.DoesNotContain("%", tip);
+            else
+                Assert.Contains(SessionPopupText.FiveHour(capacity.Estimate5hPercent(session.Tokens, session.Turns[0].Model), AppStrings.Polish), tip);
             ClickChart(chart);
             Assert.Equal(SessionTimelineMode.Context, chart.Mode);
             Assert.Equal("Wzrost kontekstu w czasie", AutomationProperties.GetName(chart));
@@ -187,12 +275,62 @@ public sealed class SessionPopupTests
         SessionTrayTests.RunSta(() =>
         {
             var session = Session(AiProvider.Codex, "receipt", Now);
-            var receipt = SessionDetailsView.RenderReceipt(session.Receipts[0], AppStrings.English);
-            Assert.Contains("Measured quota usage", Assert.IsType<string>(receipt.ToolTip));
-            Assert.Contains("Estimated quota usage", Assert.IsType<string>(receipt.ToolTip));
+            var source = session.Receipts[0];
+            var longPrompt = "First line\r\n\r\n" + new string('a', 188) + "🔥 and more";
+            var receipt = SessionDetailsView.RenderReceipt(
+                source with { Prompt = source.Prompt with { Text = longPrompt } }, AppStrings.English);
+            var tip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(receipt.ToolTip).Content);
+            Assert.Equal(TextWrapping.Wrap, tip.TextWrapping);
+            Assert.True(tip.MaxWidth < 436);
+            Assert.Equal("First line " + new string('a', 188) + "…", tip.Text.Split('\n')[0]);
+            Assert.Contains("Measured quota usage", tip.Text);
+            Assert.Contains("Estimated quota usage", tip.Text);
             Assert.Contains(Descendants(receipt).OfType<TextBlock>(), block => block.Text == "Model switch");
-            Assert.Contains(Descendants(receipt).OfType<TextBlock>(), block => block.Text == "Steps: 1");
+            var localTime = source.Prompt.StartedUtc.ToLocalTime();
+            Assert.Contains(Descendants(receipt).OfType<TextBlock>(), block => block.Text == $"{localTime:HH:mm} · Steps: 1");
+            Assert.Contains($"Sent · {localTime.ToString("g", SessionPopupText.Culture(AppStrings.English))}", tip.Text);
         });
+    }
+
+    [Fact]
+    public void ReceiptSeparatesTokenTotalsFromQuotaSharesAndExplainsToolLoop()
+    {
+        Assert.Equal("1 mln", SessionPopupText.CompactTokens(1_000_000, AppStrings.Polish));
+        Assert.Equal("265 tys.", SessionPopupText.CompactTokens(265_100, AppStrings.Polish));
+        SessionTrayTests.RunSta(() =>
+        {
+            var source = Session(AiProvider.Codex, "receipt", Now).Receipts[0] with
+            {
+                StepCount = 16,
+                Tags = [PromptCostTag.ToolLoop],
+                Tokens = new(265_100, 0, 0),
+                QuotaWeights = new(0, 0)
+            };
+            var fallback = SessionDetailsView.RenderReceipt(source, AppStrings.English, QuotaWindows.Weekly);
+            var total = Assert.Single(Descendants(fallback).OfType<TextBlock>(), block => block.Text == "265K tok");
+            Assert.Same(SessionChartDrawing.Muted, total.Foreground);
+            var fallbackTip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(fallback.ToolTip).Content);
+            Assert.Contains("265,100 total tokens", fallbackTip.Text);
+            Assert.Contains("latest reading", fallbackTip.Text);
+            var badge = Assert.Single(Descendants(fallback).OfType<Border>(),
+                border => border.Child is TextBlock { Text: "Tool loop" });
+            var badgeTip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(badge.ToolTip).Content);
+            Assert.Contains("16 steps", badgeTip.Text);
+            Assert.Contains("Usage is shown separately", badgeTip.Text);
+
+            var scoped = SessionDetailsView.RenderReceipt(
+                source with { QuotaWeights = new(0, 265_100), Cost = new(0, 0.001) }, AppStrings.English, QuotaWindows.Weekly);
+            var share = Assert.Single(Descendants(scoped).OfType<TextBlock>(), block => block.Text.StartsWith("~<0.01%"));
+            Assert.Same(SessionChartDrawing.Fresh, share.Foreground);
+        });
+    }
+
+    [Fact]
+    public void SessionContextColorChangesNearAndAtTheCompactionThreshold()
+    {
+        Assert.Same(SessionChartDrawing.Output, SessionPopupWindow.ContextColor(79_999));
+        Assert.Same(SessionChartDrawing.Fresh, SessionPopupWindow.ContextColor(80_000));
+        Assert.NotSame(SessionChartDrawing.Fresh, SessionPopupWindow.ContextColor(100_000));
     }
 
     [Fact]
@@ -216,6 +354,50 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void WasteChartFiltersBySelectedProviderInSessionPopup()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var agy = Session(AiProvider.Antigravity, "agy-switch", Now);
+            var codexTurn = new SessionTurn(Now.AddMinutes(-1), "gpt-6.2-sol", new SessionTokenUsage(20_000, 10_000, 100), 0);
+            var codexPrompt = new SessionPrompt(0, "Codex clean", Now.AddMinutes(-2), Now.AddMinutes(-1));
+            var codexLog = new SessionTelemetryLog(AiProvider.Codex, "codex-opt", "Codex clean", "gpt-6.2-sol",
+                Now.AddMinutes(-1), SessionRunState.Idle, [codexTurn], [codexPrompt], [])
+            {
+                ContextTokens = 30_000,
+                LastCacheActivityUtc = Now.AddMinutes(-1),
+                IsNonInteractive = true
+            };
+            var codexWeight = QuotaCapacityEstimate.WeightTokens(AiProvider.Codex, codexTurn.Tokens, codexTurn.Model);
+            var codexCost = new QuotaCost(2.1, 0.4);
+            var codex = new ConversationSession(codexLog, SessionRunState.Idle, CacheWarmthState.Hot, TimeSpan.FromMinutes(4),
+                30_000, codexTurn.Tokens, codexWeight, codexCost,
+                [new UserPromptReceipt(codexPrompt, 1, codexTurn.Tokens, codexWeight, codexCost, true, false, 1, [], [])], []);
+
+            var popup = new SessionPopupWindow(AppLanguage.Pl);
+            try
+            {
+                popup.UpdateView(new(Now, [agy, codex], QuotaCapacityCalibrator.Analyze([], []).Capacities), Both, AppStrings.Polish);
+                Click(popup.DetailsButton);
+                Assert.Equal(2, popup.WasteChart.Slices.Count);
+
+                Click((Button)popup.ProviderFilters.Children[2]); // Codex only
+                var codexSlice = Assert.Single(popup.WasteChart.Slices);
+                Assert.Contains("Optymalna praca", codexSlice.Label);
+                Assert.DoesNotContain(popup.WasteChart.Slices, s => s.Label.Contains("Żonglowanie"));
+
+                Click((Button)popup.ProviderFilters.Children[1]); // Antigravity only
+                var agySlice = Assert.Single(popup.WasteChart.Slices);
+                Assert.Contains("Żonglowanie modelami", agySlice.Label);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
     private static ConversationSession Session(AiProvider provider, string id, DateTimeOffset timestamp)
     {
         var model = provider == AiProvider.Antigravity ? "claude-opus" : "gpt-5.1-codex";
@@ -235,11 +417,12 @@ public sealed class SessionPopupTests
 
     private static IEnumerable<DependencyObject> VisibleDetails(SessionPopupWindow popup, int index)
     {
-        var row = (StackPanel)popup.Accordion.Children[index];
-        var body = (Border)row.Children[1];
+        var body = DetailsBody(popup, index);
         Assert.Equal(Visibility.Visible, body.Visibility);
         return Descendants(body);
     }
+
+    private static Border DetailsBody(SessionPopupWindow popup, int index) => (Border)((StackPanel)popup.Accordion.Children[index]).Children[2];
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

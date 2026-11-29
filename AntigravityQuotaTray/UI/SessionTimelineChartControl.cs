@@ -23,16 +23,18 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     private static readonly Pen CursorPen = SessionChartDrawing.Pen(Muted, 1, DashStyles.Dot);
     private IReadOnlyList<Brush> _modelColors = [];
 
-    private readonly TextBlock _tipBody = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 330 };
+    private readonly TextBlock _tipBody = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 290 };
     private readonly ToolTip _tooltip = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse };
     private IReadOnlyList<SessionTurn> _turns = [];
     private IReadOnlyList<bool> _loops = [];
     private AiProvider _provider;
+    private bool _nonInteractive;
     private QuotaCapacityEstimate? _capacity;
     private StringBundle _strings = AppStrings.English;
     private int _hovered = -1;
     private long _peakCost;
     private long _peakContext;
+    private QuotaWindows _windows;
 
     public SessionTimelineChartControl()
     {
@@ -46,13 +48,14 @@ public sealed class SessionTimelineChartControl : FrameworkElement
 
     internal SessionTimelineMode Mode { get; private set; }
 
-    internal void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings)
+    internal void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings, QuotaWindows windows = QuotaWindows.Both)
     {
-        if (!ReferenceEquals(_turns, session.Turns) || _provider != session.Provider)
+        if (!ReferenceEquals(_turns, session.Turns) || _provider != session.Provider || _nonInteractive != session.Log.IsNonInteractive)
         {
             ShowTurn(-1);
             _turns = session.Turns;
             _provider = session.Provider;
+            _nonInteractive = session.Log.IsNonInteractive;
             var colors = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase);
             _modelColors = _turns.Select(turn => ModelColor(turn, colors)).ToArray();
             var counts = new Dictionary<int, (int Steps, bool HasToolsOrHighEffort)>();
@@ -70,6 +73,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         }
 
         _capacity = capacity;
+        _windows = windows;
         _strings = strings;
         UpdatePresentation();
     }
@@ -114,6 +118,14 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         {
             DrawCostLegend(drawing);
             DrawCosts(drawing);
+            if (_peakCost >= SessionAnalysisRules.HeavyContextThreshold)
+            {
+                DrawThreshold(drawing, _peakCost);
+            }
+            else
+            {
+                DrawLabel(drawing, ThresholdLabel, right, 0, Fresh, alignRight: true);
+            }
         }
         else
         {
@@ -216,9 +228,9 @@ public sealed class SessionTimelineChartControl : FrameworkElement
 
     private void DrawContext(DrawingContext drawing)
     {
-        var warningY = ValueY(SessionAnalysisRules.HeavyContextThreshold, _peakContext);
-        drawing.DrawLine(WarningPen, new Point(PlotLeft, warningY), new Point(PlotLeft + PlotWidth, warningY));
-        DrawLabel(drawing, $"100k · {_strings.Analytics.Compact}", PlotLeft + 2, warningY - 13, Fresh);
+        DrawThreshold(drawing, _peakContext);
+
+
 
         double? previousY = null;
         for (var i = 0; i < _turns.Count; i++)
@@ -245,17 +257,31 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         point.Y < PlotTop - 10 || point.Y > 138
             ? -1 : Math.Min(_turns.Count - 1, (int)((point.X - PlotLeft) / SlotWidth));
 
+    private string ThresholdLabel => _nonInteractive
+        ? $"100k · {_strings.Analytics.Tags[(int)PromptCostTag.HeavyContext]}"
+        : $"100k · {_strings.Analytics.Compact}";
+
+    private void DrawThreshold(DrawingContext drawing, long peak)
+    {
+        var y = ValueY(SessionAnalysisRules.HeavyContextThreshold, peak);
+        drawing.DrawLine(WarningPen, new Point(PlotLeft, y), new Point(PlotLeft + PlotWidth, y));
+        DrawLabel(drawing, ThresholdLabel, PlotLeft + 2, Math.Max(PlotTop - 11, y - 13), Fresh);
+    }
+
     internal string TipText(int index)
     {
         var turn = _turns[index];
         var tokens = turn.Tokens;
         var labels = _strings.Analytics;
         var capacity = _capacity ?? QuotaCapacityCalibrator.StartingPool(_provider);
-        var cost = capacity.Estimate5hPercent(tokens, turn.Model);
+        var cost = capacity.Estimate(QuotaCapacityEstimate.WeightTokens(_provider, tokens, turn.Model));
         var tags = new List<string>();
         if (turn.CacheBust) tags.Add(labels.Tags[(int)PromptCostTag.ModelSwitch]);
         if (SessionAnalysisRules.ColdMiss(turn)) tags.Add(labels.Tags[(int)PromptCostTag.ColdCache]);
-        if (tokens.Context > SessionAnalysisRules.CompactionThreshold) tags.Add(labels.Compact);
+        if (tokens.Context >= SessionAnalysisRules.HeavyContextThreshold)
+        {
+            tags.Add(_nonInteractive ? labels.Tags[(int)PromptCostTag.HeavyContext] : labels.Compact);
+        }
         if (_loops[index]) tags.Add(labels.Tags[(int)PromptCostTag.ToolLoop]);
         if (tokens.CacheHit >= SessionAnalysisRules.HighCacheHit) tags.Add(labels.Tags[(int)PromptCostTag.HighCacheHit]);
 
@@ -265,7 +291,8 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             $"{labels.Fresh} {SessionPopupText.Number(tokens.Fresh, _strings)} · " +
             $"{labels.Cache} {SessionPopupText.Number(tokens.Cache, _strings)} · " +
             $"{labels.Output} {SessionPopupText.Number(tokens.Out, _strings)}\n" +
-            $"{SessionPopupText.FiveHour(cost, _strings)} · {labels.Tools}: {tools}\n" +
+            (_provider == AiProvider.Codex ? "" : SessionPopupText.Cost(cost, _strings, _windows, prefix: "~") + " ") +
+            $"{labels.Tools}: {tools}\n" +
             (tags.Count == 0 ? labels.NoTurnWarning : string.Join(" · ", tags));
     }
 

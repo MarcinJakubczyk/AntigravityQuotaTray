@@ -90,6 +90,34 @@ public sealed class SessionTelemetryAnalysisTests
     }
 
     [Fact]
+    public void CodexCurrentPlanAndResetExcludeHistoricalTurnsAndReportedUsageBoundsAllChats()
+    {
+        var reset = Now.AddDays(6);
+        SessionQuotaReading WeeklyReading(int minutes, double used, string plan, DateTimeOffset ends) =>
+            new(Now.AddMinutes(minutes), null, Bucket("weekly", used) with { ResetUtc = ends }) { PlanType = plan };
+
+        var first = Log(AiProvider.Codex,
+            [Turn(-2000, 700_000), Turn(-13, 550_000, index: 1), Turn(-8, 600_000, index: 2),
+                Turn(-3, 600_000, index: 2), Turn(0, 500_000, index: 3)],
+            Enumerable.Range(0, 4).Select(index => new SessionPrompt(index, $"Request {index}", Now.AddDays(-2), Now)).ToArray(),
+            [WeeklyReading(-2010, 30, "pro", Now.AddHours(-1)), WeeklyReading(-20, 4, "plus", reset),
+                WeeklyReading(-12, 0, "pro", reset), WeeklyReading(-2, 1, "pro", reset.AddSeconds(1))]);
+        var second = Log(AiProvider.Codex, [Turn(-7, 600_000), Turn(-4, 600_000)]) with { Id = "second" };
+
+        var calibration = QuotaCapacityCalibrator.Analyze([first, second], [], Now);
+        var chat = SessionReceiptBuilder.Build(first, calibration, [], Now);
+        var other = SessionReceiptBuilder.Build(second, calibration, [], Now);
+        Assert.Equal(0, chat.Receipts[0].Cost.WeeklyPercent);
+        Assert.Equal(0, chat.Receipts[1].Cost.WeeklyPercent);
+        Assert.Equal(0, chat.Receipts[3].Cost.WeeklyPercent);
+        Assert.Equal(500_000, chat.Receipts[3].Tokens.Fresh);
+        Assert.Equal(0.5, chat.Receipts[2].Cost.WeeklyPercent, 7);
+        Assert.Equal(1, chat.Cost.WeeklyPercent + other.Cost.WeeklyPercent, 7);
+        var expired = QuotaCapacityCalibrator.Analyze([first, second], [], reset.AddSeconds(2));
+        Assert.Equal(0, SessionReceiptBuilder.Build(first, expired, [], Now).Cost.WeeklyPercent);
+    }
+
+    [Fact]
     public void WasteBreakdownPartitionsTokensAndUsesIndependentQuotaRates()
     {
         var primary = new List<SessionTurn>
@@ -140,6 +168,39 @@ public sealed class SessionTelemetryAnalysisTests
                 slice => slice.Key == AiProvider.Codex).Tokens.Total;
     }
 
+    [Fact]
+    public void NonInteractiveExecAndInFlightToolLoopsAttributeHighContextToToolLoopInsteadOfCompaction()
+    {
+        var execTurns = Enumerable.Range(0, 20)
+            .Select(i => Turn(-20 + i, 5_000, cache: i * 6_000L, model: "gpt-6.2-sol", index: 0, tools: ["exec_command"]))
+            .ToArray();
+        var execPrompt = new SessionPrompt(0, "Implement feature", Now.AddMinutes(-20), Now);
+        var execLog = Log(AiProvider.Codex, execTurns, [execPrompt]) with { IsNonInteractive = true };
+
+        var capacities = _calibrator.Calibrate([], []);
+        var breakdown = new WasteBreakdownCalculator().Calculate([execLog], WasteWindow.Last24Hours, Now, capacities);
+        Assert.DoesNotContain(breakdown.ByCategory, slice => slice.Key == WasteCategory.NeedsCompaction);
+        Assert.Contains(breakdown.ByCategory, slice => slice.Key == WasteCategory.ToolLoop);
+
+        var session = Project(execLog);
+        Assert.DoesNotContain(Evaluate(session), item => item.Kind == SessionAdviceKind.HeavyContext);
+
+        var interactiveTurns = Enumerable.Range(0, 18)
+            .Select(i => Turn(-18 + i, 5_000, cache: i * 6_000L, model: "gemini-pro", index: 0, tools: ["run_command"]))
+            .ToArray();
+        var interactiveLog = Log(AiProvider.Antigravity, interactiveTurns, [execPrompt]);
+        var interactiveBreakdown = new WasteBreakdownCalculator().Calculate([interactiveLog], WasteWindow.Last24Hours, Now, capacities);
+        Assert.DoesNotContain(interactiveBreakdown.ByCategory, slice => slice.Key == WasteCategory.NeedsCompaction);
+        Assert.Contains(interactiveBreakdown.ByCategory, slice => slice.Key == WasteCategory.ToolLoop);
+
+        var uncompactedFollowUp = interactiveTurns
+            .Append(Turn(0, 2_000, cache: 110_000, model: "gemini-pro", index: 1, tools: ["run_command"]))
+            .ToArray();
+        var followUpLog = Log(AiProvider.Antigravity, uncompactedFollowUp, [execPrompt, new SessionPrompt(1, "Next", Now, Now)]);
+        var followUpBreakdown = new WasteBreakdownCalculator().Calculate([followUpLog], WasteWindow.Last24Hours, Now, capacities);
+        Assert.Equal(112_000, Assert.Single(followUpBreakdown.ByCategory, slice => slice.Key == WasteCategory.NeedsCompaction).Tokens.Total);
+    }
+
     [Theory]
     [InlineData(49_999, SessionWeight.Under50k)]
     [InlineData(50_000, SessionWeight.From50kTo100k)]
@@ -178,7 +239,7 @@ public sealed class SessionTelemetryAnalysisTests
     {
         var completed = new SessionPrompt(0, "Question", Now.AddMinutes(-1), Now);
         var cold = Turn(0, 100_000) with { ModelChanged = true };
-        var switched = Project(Log(AiProvider.Codex, [cold], [completed]) with { CacheInvalidated = true });
+        var switched = WithObservedQuota(cold, 10, 2, cacheInvalidated: true);
         var advice = Evaluate(switched);
         Assert.Equal(CacheWarmthState.Cold, switched.CacheWarmth);
         Assert.Equal(TimeSpan.Zero, switched.CacheTtl);
@@ -188,7 +249,7 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.DoesNotContain(advice, entry => entry.Kind == SessionAdviceKind.HighCacheHit);
         Assert.Contains(PromptCostTag.ModelSwitch, Assert.Single(switched.Receipts).Tags);
 
-        var threshold = Project(Log(AiProvider.Codex, [Turn(0, 24_999) with { Tokens = new SessionTokenUsage(24_999, 0, 1) }], [completed]));
+        var threshold = WithObservedQuota(Turn(0, 24_999) with { Tokens = new SessionTokenUsage(24_999, 0, 1) }, 2.5, 0.5);
         Assert.Null(threshold.CacheTtl);
         Assert.Equal(2.5, Assert.Single(Evaluate(threshold)).Cost.FiveHourPercent);
         var below = Project(Log(AiProvider.Codex, [Turn(0, 24_999)], [completed]));
@@ -199,6 +260,13 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.DoesNotContain(Evaluate(warm), entry => entry.Kind == SessionAdviceKind.ModelSwitch);
         var nearly = Project(Log(AiProvider.Codex, [Turn(0, 5_001, cache: 19_999)], [completed]));
         Assert.DoesNotContain(Evaluate(nearly), entry => entry.Kind == SessionAdviceKind.HighCacheHit);
+
+        ConversationSession WithObservedQuota(SessionTurn turn, double fiveHour, double weekly, bool cacheInvalidated = false)
+        {
+            var log = Log(AiProvider.Codex, [turn], [completed], [Reading(-1, 0, 0), Reading(0, fiveHour, weekly)])
+                with { CacheInvalidated = cacheInvalidated };
+            return SessionReceiptBuilder.Build(log, QuotaCapacityCalibrator.Analyze([log], []), [], Now);
+        }
     }
 
     [Theory]
