@@ -164,12 +164,14 @@ public sealed class SessionTrayTests
         Assert.Equal(new Point(expectedX, expectedY), result);
     }
 
-    [Fact]
-    public void SettingsExpandWithinTheWorkingAreaAndRestoreCompactPlacement()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettingsExpandWithinTheWorkingAreaAndRestoreCompactPlacement(bool monitor)
     {
         RunSta(() =>
         {
-            var window = new PopupWindow(new AppSettings());
+            Window window = monitor ? new SessionPopupWindow(AppLanguage.Pl) : new PopupWindow(new AppSettings());
             try
             {
                 var screen = System.Windows.Forms.Screen.PrimaryScreen!;
@@ -179,6 +181,8 @@ public sealed class SessionTrayTests
                 var handle = new WindowInteropHelper(window).Handle;
                 var gear = (Button)window.FindName("SettingsButton");
                 var body = (ScrollViewer)window.FindName("BodyScrollViewer");
+                var settingsPanel = (Border)window.FindName("SettingsPanel");
+                var versionText = (TextBlock)window.FindName("SettingsVersionText");
                 var compactWidth = window.ActualWidth;
                 var compactHeight = window.ActualHeight;
                 var compactBodyWidth = body.ActualWidth;
@@ -186,27 +190,43 @@ public sealed class SessionTrayTests
 
                 gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-                Assert.True(window.IsSettingsOpen);
+                Assert.True(settingsPanel.IsVisible);
+                Assert.Equal("v2.0.0", versionText.Text);
+                Assert.True(versionText.IsVisible);
                 Assert.True(window.ActualWidth > compactWidth);
-                Assert.Equal(compactHeight, window.ActualHeight, precision: 2);
-                Assert.Equal(compactBodyWidth, body.ActualWidth, precision: 2);
+                if (!monitor)
+                {
+                    Assert.Equal(compactHeight, window.ActualHeight, precision: 2);
+                }
+                Assert.InRange(body.ActualWidth, compactBodyWidth - 1, compactBodyWidth + 1);
+                Assert.True(settingsPanel.TranslatePoint(new System.Windows.Point(), body).X >= body.ActualWidth);
                 Assert.True(NativeMethods.GetWindowRect(handle, out var expanded));
                 Assert.True(expanded.Left < compact.Left);
                 Assert.InRange(expanded.Left, workArea.Left, workArea.Right);
                 Assert.InRange(expanded.Right, expanded.Left, workArea.Right);
+                Assert.InRange(expanded.Top, workArea.Top, workArea.Bottom);
+                Assert.InRange(expanded.Bottom, expanded.Top, workArea.Bottom);
 
                 gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-                Assert.False(window.IsSettingsOpen);
+                Assert.False(settingsPanel.IsVisible);
                 Assert.Equal(compactWidth, window.ActualWidth, precision: 2);
                 Assert.True(NativeMethods.GetWindowRect(handle, out var restored));
                 Assert.Equal(compact.Left, restored.Left);
                 Assert.Equal(compact.Right, restored.Right);
+                Assert.Equal(compact.Top, restored.Top);
                 Assert.InRange(restored.Right, restored.Left, workArea.Right);
             }
             finally
             {
-                window.Close();
+                if (window is SessionPopupWindow session)
+                {
+                    session.CloseForShutdown();
+                }
+                else
+                {
+                    window.Close();
+                }
             }
         });
     }

@@ -12,8 +12,6 @@ namespace AntigravityQuotaTray.UI;
 
 public partial class PopupWindow : Window
 {
-    private const double SettingsColumnWidth = 310;
-
     private static readonly SolidColorBrush OkBrush = CreateFrozen(Color.FromRgb(34, 197, 94));
     private static readonly SolidColorBrush ModerateBrush = CreateFrozen(Color.FromRgb(245, 158, 11));
     private static readonly SolidColorBrush LowBrush = CreateFrozen(Color.FromRgb(239, 68, 68));
@@ -29,16 +27,14 @@ public partial class PopupWindow : Window
     private ProviderAvailability _providers = new(true, false);
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _refreshFeedbackTimer;
-    private double _settingsExpandedWidth;
+    private readonly PopupSettingsPane _settingsPane;
     private bool _isLoading;
     private bool _suppressSettingEvents;
-    private int _settingsRestoreOffset;
 
     public bool IsPinned { get; private set; }
-    public bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
+    public bool IsSettingsOpen => _settingsPane.IsOpen;
     public bool IsCreditsChartVisible => CreditsChartSection.Visibility == Visibility.Visible;
-    internal double CompactWidth => IsSettingsOpen && Width == _settingsExpandedWidth
-        ? Width - SettingsColumnWidth : Width;
+    internal double CompactWidth => _settingsPane.CompactWidth;
 
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
@@ -51,6 +47,7 @@ public partial class PopupWindow : Window
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
+        _settingsPane = new(this, QuotaColumn, SettingsColumn, SettingsPanel);
         _settings = initialSettings;
         AntigravityHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         CodexHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
@@ -96,7 +93,7 @@ public partial class PopupWindow : Window
         try
         {
             DragMove();
-            _settingsRestoreOffset = 0;
+            _settingsPane.ResetPositionOffset();
             SizeToContent = SizeToContent.Height;
             Dragged?.Invoke();
         }
@@ -554,7 +551,7 @@ public partial class PopupWindow : Window
         }
         else
         {
-            _settingsRestoreOffset = 0;
+            _settingsPane.ResetPositionOffset();
             _refreshFeedbackTimer.Stop();
             _countdownTimer.Stop();
         }
@@ -659,21 +656,7 @@ public partial class PopupWindow : Window
         }
     }
 
-    private void OnSettingsToggleClick(object sender, RoutedEventArgs e)
-    {
-        var opening = !IsSettingsOpen;
-        var compactWidth = CompactWidth;
-        var leftShift = PopupPlacementHelper.ResizeWithinWorkingArea(this, () =>
-        {
-            SettingsPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-            QuotaColumn.Width = opening
-                ? new GridLength(compactWidth - 30, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-            SettingsColumn.Width = opening ? new GridLength(SettingsColumnWidth, GridUnitType.Star) : new GridLength(0);
-            Width = opening ? compactWidth + SettingsColumnWidth : compactWidth;
-            _settingsExpandedWidth = opening ? Width : 0;
-        }, _settingsRestoreOffset);
-        _settingsRestoreOffset = opening ? leftShift : 0;
-    }
+    private void OnSettingsToggleClick(object sender, RoutedEventArgs e) => _settingsPane.SetVisible(!IsSettingsOpen);
 
     private void OnHistoryRangeChanged(object sender, SelectionChangedEventArgs e)
     {

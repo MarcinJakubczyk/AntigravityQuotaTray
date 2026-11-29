@@ -11,6 +11,8 @@ namespace AntigravityQuotaTray;
 
 public partial class App : Application
 {
+    public static string VersionLabel { get; } = $"v{typeof(App).Assembly.GetName().Version?.ToString(3)}";
+
     private const string MutexName = @"Local\AntigravityQuotaTray_SingleInstance";
 
     private Mutex? _singleInstanceMutex;

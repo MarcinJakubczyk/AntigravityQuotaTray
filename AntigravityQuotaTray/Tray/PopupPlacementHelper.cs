@@ -168,31 +168,31 @@ internal static class PopupPlacementHelper
             TryGetBounds(handle, out dropped) && TryGetBounds(peerHandle, out existing);
     }
 
-    public static int ResizeWithinWorkingArea(Window window, Action resize, int leftOffset)
+    public static Point ResizeWithinWorkingArea(Window window, Action resize, Point offset)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (!window.IsVisible || !TryGetBounds(handle, out var bounds))
         {
             resize();
-            return 0;
+            return default;
         }
 
         // Use the monitor and position from before the window changes size.
         var workArea = Screen.FromHandle(handle).WorkingArea;
         var scale = Scale(handle);
-        var preferredLocation = new System.Drawing.Point(bounds.Left + leftOffset, bounds.Top);
+        var preferredLocation = new Point(bounds.Left + offset.X, bounds.Top + offset.Y);
         LimitSize(window, workArea, scale);
         resize();
         window.UpdateLayout();
 
         if (!TryGetBounds(handle, out var resizedBounds))
         {
-            return 0;
+            return default;
         }
 
         var location = Clamp(preferredLocation, workArea, resizedBounds.Size, Pixels(MarginDip, scale));
         Move(handle, location);
-        return preferredLocation.X - location.X;
+        return new Point(preferredLocation.X - location.X, preferredLocation.Y - location.Y);
     }
 
     internal static System.Drawing.Point CalculatePosition(Rectangle screen, Rectangle workArea,

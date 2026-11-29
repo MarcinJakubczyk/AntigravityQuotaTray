@@ -9,8 +9,16 @@
         <ResourceDictionary Source="PopupChrome.xaml" />
     </Window.Resources>
     <Border Style="{StaticResource PopupFrameStyle}">
-        <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Background="Transparent" Margin="0,0,0,10">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SessionColumn" Width="*" />
+                <ColumnDefinition x:Name="SettingsColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="SettingsButton" Content="⚙" Margin="0,0,5,0"
                             Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick" />
@@ -30,30 +38,8 @@
                     </StackPanel>
                 </DockPanel>
             </DockPanel>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="BodyScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,3,0">
-                    <Border x:Name="SettingsPanel" Visibility="Collapsed" Background="#18181B" CornerRadius="6"
-                            Padding="9,7" Margin="0,0,0,8">
-                        <StackPanel>
-                            <TextBlock x:Name="SettingsTitleText" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8" />
-                            <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
-                                      Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
-                            <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                            <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectedValuePath="Tag"
-                                      SelectionChanged="OnSessionStyleChanged">
-                                <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
-                                <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
-                                <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
-                            </ComboBox>
-
-                            <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
-                                      Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
-                            <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
-                                      Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
-                            <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
-                                      Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
-                        </StackPanel>
-                    </Border>
                     <StackPanel x:Name="Diagnostics" Visibility="Collapsed">
                     <Border x:Name="PoolCard" Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
                         <StackPanel>
@@ -80,6 +66,33 @@
                     <StackPanel x:Name="Accordion" />
                 </StackPanel>
             </ScrollViewer>
-        </DockPanel>
+            <Border x:Name="SettingsPanel" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
+                    Style="{StaticResource PopupSettingsPanelStyle}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock x:Name="SettingsVersionText" DockPanel.Dock="Right" Style="{StaticResource PopupVersionStyle}" />
+                            <TextBlock x:Name="SettingsTitleText" Style="{StaticResource PopupSettingsTitleStyle}" />
+                        </DockPanel>
+                        <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
+                                  Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
+                        <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectedValuePath="Tag"
+                                  SelectionChanged="OnSessionStyleChanged">
+                            <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
+                            <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
+                            <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
+                        </ComboBox>
+
+                        <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
+                                  Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
+                        <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
+                                  Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
+                        <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
+                                  Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
     </Border>
 </Window>

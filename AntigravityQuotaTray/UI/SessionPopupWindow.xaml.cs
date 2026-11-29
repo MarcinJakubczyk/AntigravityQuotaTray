@@ -20,6 +20,7 @@ public partial class SessionPopupWindow : Window
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
+    private readonly PopupSettingsPane _settingsPane;
     private SessionMonitorSnapshot _snapshot = new(DateTimeOffset.UtcNow, [], new Dictionary<AiProvider, QuotaCapacityEstimate>());
     private StringBundle _strings;
     private AppSettings _settings = new();
@@ -36,7 +37,8 @@ public partial class SessionPopupWindow : Window
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
 
     public bool IsPinned { get; private set; }
-    internal bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
+    internal bool IsSettingsOpen => _settingsPane.IsOpen;
+    internal double CompactWidth => _settingsPane.CompactWidth;
     public event Action<bool>? PinChanged;
     internal event Action<AppSettings>? SettingsChanged;
     internal event Action? Dragged;
@@ -48,6 +50,7 @@ public partial class SessionPopupWindow : Window
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
+        _settingsPane = new(this, SessionColumn, SettingsColumn, SettingsPanel);
         _ = new SessionPopupResize(this, BeginManualResize, () => Dragged?.Invoke());
         IsVisibleChanged += (_, _) =>
         {
@@ -552,6 +555,7 @@ public partial class SessionPopupWindow : Window
         try
         {
             DragMove();
+            _settingsPane.ResetPositionOffset();
             Dragged?.Invoke();
         }
         catch (InvalidOperationException)
@@ -575,7 +579,7 @@ public partial class SessionPopupWindow : Window
 
     internal void SetSettingsVisible(bool visible)
     {
-        SettingsPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        _settingsPane.SetVisible(visible);
         SettingsButton.Background = visible ? Selected : Chip;
     }
 
@@ -632,6 +636,7 @@ public partial class SessionPopupWindow : Window
 
     private void BeginManualResize()
     {
+        _settingsPane.ResetPositionOffset();
         SetPinned(true);
         ResizeStarted?.Invoke();
     }

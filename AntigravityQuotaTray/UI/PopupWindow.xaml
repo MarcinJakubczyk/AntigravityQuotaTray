@@ -303,19 +303,17 @@
                     Grid.Row="1"
                     Grid.Column="1"
                     Visibility="Collapsed"
-                    Background="#202026"
-                    BorderBrush="#3F3F46"
-                    BorderThickness="1"
-                    CornerRadius="9"
-                    Padding="11,10"
-                    Margin="10,0,0,0"
+                    Style="{StaticResource PopupSettingsPanelStyle}"
                     MinHeight="120"
                     MaxHeight="{Binding ActualHeight, ElementName=BodyScrollViewer}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               PanningMode="VerticalOnly">
                     <StackPanel>
-                        <TextBlock x:Name="SettingsTitleText" Text="Settings" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock x:Name="SettingsVersionText" DockPanel.Dock="Right" Style="{StaticResource PopupVersionStyle}" />
+                            <TextBlock x:Name="SettingsTitleText" Style="{StaticResource PopupSettingsTitleStyle}" />
+                        </DockPanel>
 
                         <TextBlock x:Name="LanguageLabelText" Text="Language" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
                         <ComboBox x:Name="LanguageCombo" Margin="0,0,0,8" SelectionChanged="OnLanguageChanged">
