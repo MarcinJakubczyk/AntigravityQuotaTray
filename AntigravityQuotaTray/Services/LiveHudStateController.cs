@@ -302,8 +302,8 @@ public sealed class LiveHudStateController
                 HeadlineMetric: $"~{QuotaText(capacity.Estimate(bustWeight))}",
                 Title: pl ? "Przeładowanie bez cache" : "Cache bust on model switch",
                 Explanation: (pl
-                    ? $"Zmiana modelu w „{Shorten(session.Title, 30)}” przeładowała {FormatTokens(lastTurn.Tokens.Fresh)} świeżych tokenów."
-                    : $"Model switch in \"{Shorten(session.Title, 30)}\" reloaded {FormatTokens(lastTurn.Tokens.Fresh)} fresh tokens.") + sessionSummary,
+                    ? $"Zmiana modelu przeładowała {FormatTokens(lastTurn.Tokens.Fresh)} świeżych tokenów."
+                    : $"Switching models reloaded {FormatTokens(lastTurn.Tokens.Fresh)} fresh tokens.") + sessionSummary,
                 Advice: pl
                     ? "Jeśli planujesz kolejną zmianę modelu, rozważ najpierw skrócenie kontekstu."
                     : "If you plan another model switch, consider shortening the context first.",
@@ -329,8 +329,8 @@ public sealed class LiveHudStateController
                 HeadlineMetric: PromptMetric(lastReceipt),
                 Title: pl ? $"Długie zadanie ({lastReceipt.StepCount} kroków)" : $"Long prompt ({lastReceipt.StepCount} steps)",
                 Explanation: (pl
-                    ? $"Sesja „{Shorten(session.Title, 28)}” nadal pracuje nad tym zapytaniem i używała narzędzi."
-                    : $"\"{Shorten(session.Title, 28)}\" is still working on this prompt and has used tools.") + sessionSummary,
+                    ? "Zapytanie nadal trwa i korzystało już z narzędzi."
+                    : "This prompt is still running and has used tools.") + sessionSummary,
                 Advice: pl
                     ? "Sprawdź postęp. Jeśli agent utknął, przerwij i doprecyzuj cel."
                     : "Check the progress. If the agent is stuck, pause and clarify the goal.",
@@ -367,8 +367,8 @@ public sealed class LiveHudStateController
                         ? (pl ? "Rachunek za ciężkie zapytanie" : "Heavy prompt receipt")
                         : (pl ? "Koszt zadania w tle" : "Background task cost"),
                     Explanation: (pl
-                        ? $"„{Shorten(session.Title, 28)}” · {lastReceipt.StepCount} kroków · kontekst {FormatTokens(session.ContextTokens)} · {FormatTokens(lastReceipt.Tokens.Total)} tok."
-                        : $"\"{Shorten(session.Title, 28)}\" · {lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.") + sessionSummary,
+                        ? $"{lastReceipt.StepCount} kroków · kontekst {FormatTokens(session.ContextTokens)} · {FormatTokens(lastReceipt.Tokens.Total)} tok."
+                        : $"{lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.") + sessionSummary,
                     Advice: needsCompact
                         ? (pl ? "Kontekst przekroczył 80k — uruchom /compact przed kolejnym pytaniem." : "Context exceeded 80k — run /compact before the next prompt.")
                         : (pl ? "Kliknij kartę, aby sprawdzić szczegóły użycia." : "Click the card to inspect usage details."),
@@ -405,8 +405,8 @@ public sealed class LiveHudStateController
                     HeadlineMetric: pl ? $"~{reloadQuota} przy wznowieniu" : $"~{reloadQuota} on resume",
                     Title: pl ? "Cache sesji wystygł" : "Session cache expired",
                     Explanation: pl
-                        ? $"Wznowienie „{Shorten(session.Title, 26)}” może przeładować {FormatTokens(session.ContextTokens)} tokenów kontekstu."
-                        : $"Resuming \"{Shorten(session.Title, 26)}\" may reload {FormatTokens(session.ContextTokens)} context tokens.",
+                        ? $"Wznowienie sesji może przeładować {FormatTokens(session.ContextTokens)} tokenów kontekstu."
+                        : $"Resuming this session may reload {FormatTokens(session.ContextTokens)} context tokens.",
                     Advice: pl
                         ? "Jeśli zmieniasz temat, zacznij nowy wątek."
                         : "If you're switching topics, start a fresh thread.",
@@ -506,10 +506,6 @@ public sealed class LiveHudStateController
         >= 1_000 => $"{tokens / 1_000.0:0}k",
         _ => tokens.ToString(CultureInfo.InvariantCulture)
     };
-
-    private static string Shorten(string value, int maxLen) =>
-        string.IsNullOrWhiteSpace(value) ? "Session" :
-        value.Length <= maxLen ? value : value[..(maxLen - 1)] + "…";
 
     private sealed record SessionBaseline(
         bool WasRunning,

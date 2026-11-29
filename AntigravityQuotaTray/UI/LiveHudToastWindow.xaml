@@ -31,13 +31,55 @@
         </Border.Effect>
 
         <Grid x:Name="CardContent" Margin="12,11,12,11">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
+            <DockPanel x:Name="SessionHeader" Grid.ColumnSpan="2" Margin="0,0,0,5">
+                <Button x:Name="CloseButton"
+                        DockPanel.Dock="Right"
+                        Content="×"
+                        Width="22"
+                        Height="22"
+                        Padding="0,-2,0,0"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="#94A3B8"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Click="OnCloseClick">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#2A3346" />
+                                    <Setter Property="Foreground" Value="#F8FAFC" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <TextBlock x:Name="SessionTitleText"
+                           FontSize="14"
+                           FontWeight="Bold"
+                           Foreground="#F8FAFC"
+                           Margin="0,0,6,0"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </DockPanel>
+
             <!-- Left: Large 82x82 3D Visual + Fire & Ice Progress Ring + TTL Pill -->
-            <Viewbox x:Name="Artwork" Grid.Column="0" Width="82" Height="82" Margin="0,0,12,0" VerticalAlignment="Center">
+            <Viewbox x:Name="Artwork" Grid.Row="1" Width="82" Height="82" Margin="0,0,12,0" VerticalAlignment="Center">
                 <Grid Width="82" Height="82">
                     <Ellipse Width="78" Height="78" Fill="#0B0F17" Stroke="#242C3D" StrokeThickness="1" />
 
@@ -86,7 +128,7 @@
             </Viewbox>
 
             <!-- Right: Quota Metric Headline, Explanation, and Cost Coach Advice -->
-            <Grid Grid.Column="1" VerticalAlignment="Center">
+            <Grid Grid.Row="1" Grid.Column="1" VerticalAlignment="Center">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -94,59 +136,27 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Top Row: Provider badge + Close button -->
-                <DockPanel Grid.Row="0" Margin="0,0,0,2">
-                    <Button x:Name="CloseButton"
-                            DockPanel.Dock="Right"
-                            Content="×"
-                            Width="22"
-                            Height="22"
-                            Padding="0,-2,0,0"
-                            FontSize="14"
-                            FontWeight="SemiBold"
-                            Foreground="#94A3B8"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Cursor="Hand"
-                            Click="OnCloseClick">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bd" Property="Background" Value="#2A3346" />
-                                        <Setter Property="Foreground" Value="#F8FAFC" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-
-                    <DockPanel VerticalAlignment="Center">
-                        <Border x:Name="ProviderBadge"
-                                DockPanel.Dock="Left"
-                                Background="#1E2534"
-                                BorderBrush="#334155"
-                                BorderThickness="1"
-                                CornerRadius="4"
-                                Padding="5,1,5,1"
-                                Margin="0,0,6,0">
-                            <TextBlock x:Name="ProviderText"
-                                       FontSize="9.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#CBD5E1"
-                                       Text="Antigravity" />
-                        </Border>
-                        <TextBlock x:Name="TitleText"
-                                   FontSize="11.5"
+                <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                    <Border x:Name="ProviderBadge"
+                            DockPanel.Dock="Left"
+                            Background="#1E2534"
+                            BorderBrush="#334155"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="5,1,5,1"
+                            Margin="0,0,6,0">
+                        <TextBlock x:Name="ProviderText"
+                                   FontSize="9.5"
                                    FontWeight="SemiBold"
                                    Foreground="#CBD5E1"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="185" />
-                    </DockPanel>
+                                   Text="Antigravity" />
+                    </Border>
+                    <TextBlock x:Name="TitleText"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="#CBD5E1"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
                 </DockPanel>
 
                 <!-- Prominent Quota Percentage Headline -->

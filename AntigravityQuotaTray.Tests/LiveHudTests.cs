@@ -139,7 +139,7 @@ public sealed class LiveHudTests
         var notification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
         Assert.Equal("Background task cost", notification.Title);
         Assert.Equal("3.2% of weekly quota", notification.HeadlineMetric);
-        Assert.Contains("Session logs", notification.Explanation);
+        Assert.Equal("Session logs", notification.SessionTitle);
         Assert.Equal("Click the card to inspect usage details.", notification.Advice);
         Assert.Null(notification.CacheTtl);
         Assert.False(notification.IsCacheCountdown);
@@ -324,6 +324,7 @@ public sealed class LiveHudTests
                 Assert.InRange(hudBounds.Width, popupBounds.Width - 1, popupBounds.Width + 1);
                 Assert.True(hudBounds.Bottom < popupBounds.Top);
                 Assert.True(Assert.IsType<Viewbox>(hud.FindName("Artwork")).Width < 82);
+                Assert.Equal(notification.SessionTitle, Assert.IsType<TextBlock>(hud.FindName("SessionTitleText")).Text);
 
                 popup.Width = 390;
                 PopupPlacementHelper.EnsureWithinWorkingArea(popup);
@@ -340,6 +341,45 @@ public sealed class LiveHudTests
             {
                 hud.CloseForShutdown();
                 popup.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void WarmCacheHudDistinguishesSessionsWithTheSameContextSize()
+    {
+        var first = BuildSession(AiProvider.Codex, "first", "Review the tray layout on a small screen and verify HUD placement",
+            SessionRunState.Idle, CacheWarmthState.Hot, TimeSpan.FromMinutes(4), 264_000, [], [], BaseTime);
+        var second = first with { Log = first.Log with { Id = "second", Title = "Plan the next release" } };
+        var controller = new LiveHudStateController();
+        var snapshot = BuildSnapshot(BaseTime, first, second);
+
+        RunSta(() =>
+        {
+            var hud = new LiveHudToastWindow();
+            try
+            {
+                Assert.True(controller.UpdateSnapshot(snapshot));
+                var firstNotification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+                Assert.Equal(LiveHudKind.CacheHot, firstNotification.Kind);
+                hud.ShowNotification(firstNotification);
+                var title = Assert.IsType<TextBlock>(hud.FindName("SessionTitleText"));
+                Assert.Equal(first.Title, title.Text);
+                Assert.Equal(FontWeights.Bold, title.FontWeight);
+                Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
+                Assert.Equal(first.Title, title.ToolTip);
+
+                Assert.True(controller.DismissByUser());
+                Assert.True(controller.UpdateSnapshot(snapshot));
+                var secondNotification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+                hud.ShowNotification(secondNotification);
+                Assert.Equal(firstNotification.Explanation, secondNotification.Explanation);
+                Assert.Equal(second.Title, title.Text);
+                Assert.Equal(second.Title, title.ToolTip);
+            }
+            finally
+            {
+                hud.CloseForShutdown();
             }
         });
     }

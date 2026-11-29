@@ -82,6 +82,7 @@ public partial class LiveHudToastWindow : Window
         AdviceBorder.BorderBrush = CreateFrozenBrush(Color.FromArgb(110, accent.R, accent.G, accent.B));
 
         ProviderText.Text = notification.Provider == AiProvider.Codex ? "OpenAI Codex" : "Antigravity";
+        SessionTitleText.Text = notification.SessionTitle.ReplaceLineEndings(" ");
         TitleText.Text = notification.Title;
         HeadlineMetricText.Text = notification.HeadlineMetric;
         HeadlineMetricText.Foreground = accentBrush;
@@ -238,6 +239,8 @@ public partial class LiveHudToastWindow : Window
         Artwork.Width = Artwork.Height = compact ? 52 : narrow ? 64 : 82;
         Artwork.Margin = new Thickness(0, 0, compact || narrow ? 8 : 12, 0);
         CardContent.Margin = compact ? new Thickness(9, 6, 9, 6) : new Thickness(12, 11, 12, 11);
+        SessionHeader.Margin = new Thickness(0, 0, 0, compact ? 2 : 5);
+        SessionTitleText.FontSize = compact ? 12 : 14;
         HeadlineMetricText.FontSize = compact ? 15 : 18;
         ExplanationText.FontSize = compact ? 10.5 : 11.5;
         ExplanationText.Margin = new Thickness(0, 0, 0, compact ? 3 : 6);
