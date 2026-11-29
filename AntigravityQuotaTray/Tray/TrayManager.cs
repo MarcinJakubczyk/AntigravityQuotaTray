@@ -46,7 +46,8 @@ public sealed class TrayManager : IDisposable
         _popup = popup;
 
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
-            () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover, initialSettings.QuotaPopupGeometry);
+            () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover, initialSettings.QuotaPopupGeometry,
+            savedWidth: () => popup.CompactWidth);
         _popupController.PopupOpening += () => PopupOpening?.Invoke();
         _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
         _popup.Dragged += _popupController.OnPopupDragged;

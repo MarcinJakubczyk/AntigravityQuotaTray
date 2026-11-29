@@ -347,6 +347,85 @@ public sealed class SessionTrayTests
         });
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void DroppingOnAnOccupiedEdgeStacksThePopupsAndMatchesThePinnedWidth(bool moveSession, bool leftEdge)
+    {
+        RunSta(() =>
+        {
+            var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            var anchor = new NativeMethods.POINT { X = area.Right - 1, Y = area.Bottom - 1 };
+            var settings = new AppSettings { AntigravityQuotaSectionExpanded = false, CodexQuotaSectionExpanded = false };
+            var quota = new PopupWindow(settings);
+            var session = new SessionPopupWindow(AppLanguage.En);
+            var coordinator = new TrayPopupCoordinator();
+            using var quotaController = new TrayPopupController(quota, () => quota.IsPinned, quota.SetPinned,
+                () => false, coordinator, true, savedWidth: () => quota.CompactWidth);
+            using var sessionController = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
+                () => false, coordinator, true, rememberSize: true);
+            try
+            {
+                var providers = new ProviderAvailability(true, true);
+                quota.UpdateView(null, [], settings, providers: providers);
+                Window lower = moveSession ? quota : session;
+                Window upper = moveSession ? session : quota;
+                var lowerController = moveSession ? quotaController : sessionController;
+                var upperController = moveSession ? sessionController : quotaController;
+                var saved = default(PopupGeometry);
+                upperController.GeometryChanged += geometry => saved = geometry;
+
+                lowerController.ShowPopupAtAnchor(anchor, pinned: true, activate: false);
+                SettleLayout(lower);
+                DropAtCorner(lower, lowerController);
+                SettleLayout(lower);
+                var pinned = PopupPlacementHelper.GetBounds(lower)!.Value;
+                var scale = NativeMethods.GetDpiForWindow(new WindowInteropHelper(lower).Handle) / 96d;
+                var margin = (int)Math.Round(PopupPlacementHelper.MarginDip * scale);
+                Assert.Equal(area.Bottom - margin, pinned.Bottom);
+                Assert.Equal(leftEdge ? area.Left + margin : area.Right - margin,
+                    leftEdge ? pinned.Left : pinned.Right);
+
+                upperController.ShowPopupAtAnchor(anchor, pinned: true, activate: false);
+                SettleLayout(upper);
+                DropAtCorner(upper, upperController);
+                SettleLayout(upper);
+                AssertStacked(pinned);
+                Assert.Equal(upper.Width, saved!.Width);
+
+                // Content can change after docking, including a provider section being expanded.
+                settings.CodexQuotaSectionExpanded = true;
+                quota.UpdateView(null, [], settings, providers: providers);
+                SettleLayout(quota);
+                SettleLayout(upper);
+                AssertStacked(PopupPlacementHelper.GetBounds(lower)!.Value);
+
+                void DropAtCorner(Window window, TrayPopupController controller)
+                {
+                    var bounds = PopupPlacementHelper.GetBounds(window)!.Value;
+                    NativeMethods.MoveWindowWithoutActivation(new WindowInteropHelper(window).Handle,
+                        leftEdge ? area.Left - 16 : area.Right - bounds.Width + 16, area.Bottom - bounds.Height + 20);
+                    controller.OnPopupDragged();
+                }
+
+                void AssertStacked(Rectangle expectedLower)
+                {
+                    var actualUpper = PopupPlacementHelper.GetBounds(upper)!.Value;
+                    Assert.InRange(actualUpper.Left, expectedLower.Left - 1, expectedLower.Left + 1);
+                    Assert.InRange(actualUpper.Width, expectedLower.Width - 1, expectedLower.Width + 1);
+                    Assert.Equal(expectedLower.Top - margin, actualUpper.Bottom);
+                    Assert.True(actualUpper.Top >= area.Top + margin);
+                    Assert.Equal(expectedLower, PopupPlacementHelper.GetBounds(lower));
+                }
+            }
+            finally
+            {
+                quota.Close();
+                session.CloseForShutdown();
+            }
+        });
+    }
+
     [Fact]
     public void SharedControllerHidesTheOtherUnpinnedPopupAndKeepsPinnedWindows()
     {

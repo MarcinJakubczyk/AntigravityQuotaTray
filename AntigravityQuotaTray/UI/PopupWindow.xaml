@@ -4,19 +4,25 @@
         xmlns:ui="clr-namespace:AntigravityQuotaTray.UI"
         Title="Antigravity Quota"
         Width="396"
+        MinWidth="320"
+        MinHeight="88"
         SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
-        Background="Transparent"
+        Background="#01000000"
         Topmost="True"
         ShowInTaskbar="False"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        UseLayoutRounding="True">
 
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="PopupChrome.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="QuotaBarFillStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="3.5" />
+            </Style>
             <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
                 <Setter Property="Background" Value="#3B1A1E" />
                 <Setter Property="Foreground" Value="#FCA5A5" />
@@ -50,20 +56,10 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Border Margin="10"
-            Background="#18181B"
-            BorderBrush="#2E2E36"
-            BorderThickness="1"
-            CornerRadius="12"
-            Padding="14">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="2" Opacity="0.55" />
-        </Border.Effect>
-
+    <Border Style="{StaticResource PopupFrameStyle}">
         <Grid>
             <Grid.ColumnDefinitions>
-                <!-- Compact width minus the outer margin, border, and padding. -->
-                <ColumnDefinition Width="346*" />
+                <ColumnDefinition x:Name="QuotaColumn" Width="*" />
                 <ColumnDefinition x:Name="SettingsColumn" Width="0" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
@@ -117,7 +113,7 @@
                 <StackPanel>
 
                     <StackPanel x:Name="AntigravitySection">
-                        <ToggleButton x:Name="AntigravityHeader" IsChecked="True"
+                        <ToggleButton x:Name="AntigravityHeader" IsChecked="True" Click="OnProviderSectionClick"
                                       Style="{StaticResource ProviderHeaderStyle}"
                                       Content="Antigravity" />
                         <StackPanel x:Name="AntigravityContent">
@@ -165,7 +161,7 @@
                                     </Grid>
                                     <Grid Height="7" Margin="0,0,0,8">
                                         <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="Gemini5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                        <Border x:Name="Gemini5hBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                     </Grid>
 
                                     <!-- Gemini Weekly -->
@@ -178,7 +174,7 @@
                                     </Grid>
                                     <Grid Height="7">
                                         <Border Background="#2E2E38" CornerRadius="3.5" />
-                                        <Border x:Name="GeminiWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                        <Border x:Name="GeminiWeeklyBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -230,7 +226,7 @@
                     </StackPanel>
 
                     <StackPanel x:Name="CodexSection">
-                        <ToggleButton x:Name="CodexHeader" IsChecked="True"
+                        <ToggleButton x:Name="CodexHeader" IsChecked="True" Click="OnProviderSectionClick"
                                       Style="{StaticResource ProviderHeaderStyle}"
                                       Content="OpenAI Codex" />
                         <StackPanel x:Name="CodexContent">
@@ -263,7 +259,7 @@
                                         </Grid>
                                         <Grid Height="7" Margin="0,0,0,8">
                                             <Border Background="#2E2E38" CornerRadius="3.5" />
-                                            <Border x:Name="Codex5hBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                            <Border x:Name="Codex5hBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                         </Grid>
                                     </StackPanel>
 
@@ -277,7 +273,7 @@
                                         </Grid>
                                         <Grid Height="7">
                                             <Border Background="#2E2E38" CornerRadius="3.5" />
-                                            <Border x:Name="CodexWeeklyBarFill" HorizontalAlignment="Left" Width="0" Background="#22C55E" CornerRadius="3.5" />
+                                            <Border x:Name="CodexWeeklyBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                         </Grid>
                                     </StackPanel>
                                 </StackPanel>

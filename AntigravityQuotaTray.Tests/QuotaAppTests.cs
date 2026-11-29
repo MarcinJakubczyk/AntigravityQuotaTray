@@ -174,6 +174,8 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.En, defaults.Language);
         Assert.Null(defaults.QuotaPopupGeometry);
         Assert.Null(defaults.SessionPopupGeometry);
+        Assert.True(defaults.AntigravityQuotaSectionExpanded);
+        Assert.True(defaults.CodexQuotaSectionExpanded);
 
         defaults.PollIntervalMinutes = 5;
         defaults.TrayIconStyle = TrayIconStyle.RingGauge;
@@ -182,7 +184,8 @@ public sealed class QuotaAppTests : IDisposable
         defaults.ChartRangeHours = 168;
         defaults.ShowClaudeOnChart = true;
         defaults.Language = AppLanguage.Pl;
-        defaults.QuotaPopupGeometry = new(-452, 30);
+        defaults.QuotaPopupGeometry = new(-452, 30, 436);
+        defaults.AntigravityQuotaSectionExpanded = false;
         defaults.SessionPopupGeometry = new(800, 60, 530.5, 420);
         store.Save(defaults);
 
@@ -196,6 +199,8 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.Pl, reloaded.Language);
         Assert.Equal(defaults.QuotaPopupGeometry, reloaded.QuotaPopupGeometry);
         Assert.Equal(defaults.SessionPopupGeometry, reloaded.SessionPopupGeometry);
+        Assert.False(reloaded.AntigravityQuotaSectionExpanded);
+        Assert.True(reloaded.CodexQuotaSectionExpanded);
     }
 
     [Fact]

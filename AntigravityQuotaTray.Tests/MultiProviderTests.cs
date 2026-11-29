@@ -373,9 +373,14 @@ public sealed class MultiProviderTests : IDisposable
                     Assert.Equal(Visibility.Visible, codexBadge.Visibility);
                     Assert.Equal(Visibility.Visible, agyHeader.Visibility);
                     Assert.Equal(Visibility.Visible, codexHeader.Visibility);
+                    var store = new SettingsStore(_directory);
+                    window.SettingsChanged += store.Save;
                     codexHeader.IsChecked = false;
+                    codexHeader.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     window.UpdateLayout();
                     Assert.Equal(Visibility.Collapsed, codexContent.Visibility);
+                    Assert.True(store.Load().AntigravityQuotaSectionExpanded);
+                    Assert.False(store.Load().CodexQuotaSectionExpanded);
 
                     var codexRange = (ComboBox)window.FindName("CodexRangeCombo");
                     codexRange.SelectedIndex = 2;
@@ -386,6 +391,10 @@ public sealed class MultiProviderTests : IDisposable
                     Assert.Equal(Visibility.Visible, agySection.Visibility);
                     Assert.Equal(Visibility.Collapsed, codexSection.Visibility);
                     Assert.Equal(Visibility.Collapsed, agyHeader.Visibility);
+                    window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(false, true));
+                    Assert.Equal(Visibility.Visible, codexContent.Visibility);
+                    window.UpdateView(snapshot, [], store.Load(), providers: both);
+                    Assert.Equal(Visibility.Collapsed, codexContent.Visibility);
                 }
                 finally
                 {

@@ -8,7 +8,7 @@
     <Window.Resources>
         <ResourceDictionary Source="PopupChrome.xaml" />
     </Window.Resources>
-    <Border Background="#202026" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="10" Padding="14">
+    <Border Style="{StaticResource PopupFrameStyle}">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Background="Transparent" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">

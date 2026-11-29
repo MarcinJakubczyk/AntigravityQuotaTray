@@ -65,6 +65,11 @@ internal static class PopupPlacementHelper
         var workArea = screen.WorkingArea;
         var scale = Scale(handle);
         LimitSize(window, workArea, scale);
+        window.UpdateLayout();
+        if (!TryGetBounds(handle, out bounds))
+        {
+            return;
+        }
         var location = bounds.Location;
         if (trayAnchor is { } position)
         {
@@ -73,6 +78,94 @@ internal static class PopupPlacementHelper
         }
 
         Move(handle, Clamp(location, workArea, bounds.Size, Pixels(MarginDip, scale)));
+    }
+
+    public static bool SharesDropEdge(Window window, Window neighbor)
+    {
+        if (!TryGetPlacement(window, neighbor, out var handle, out var dropped, out var existing, out var area))
+        {
+            return false;
+        }
+
+        var margin = Pixels(MarginDip, Scale(handle));
+        var clampedLeft = Clamp(dropped.Location, area, dropped.Size, margin).X;
+        // Allow a physical pixel of rounding when reading WPF's edge position.
+        return (dropped.Right >= area.Right - margin && existing.Right >= area.Right - margin - 1) ||
+            (dropped.Left <= area.Left + margin && existing.Left <= area.Left + margin + 1) ||
+            (dropped.Bottom >= area.Bottom - margin && existing.Bottom >= area.Bottom - margin - 1 &&
+                clampedLeft < existing.Right && clampedLeft + dropped.Width > existing.Left);
+    }
+
+    public static bool TryStackAbove(Window window, Window neighbor, bool matchWidth = false)
+    {
+        if (!TryGetPlacement(window, neighbor, out var handle, out var dropped, out var existing, out var area))
+        {
+            return false;
+        }
+
+        var scale = Scale(handle);
+        var margin = Pixels(MarginDip, scale);
+        var availableHeight = existing.Top - area.Top - 2 * margin;
+        if (availableHeight < Pixels(Math.Max(120, window.MinHeight), scale))
+        {
+            return false;
+        }
+
+        LimitSize(window, area, scale);
+        window.MaxHeight = availableHeight / scale;
+        if (matchWidth)
+        {
+            window.Width = existing.Width / scale;
+        }
+        window.UpdateLayout();
+        if (!TryGetBounds(handle, out dropped))
+        {
+            return false;
+        }
+
+        var left = existing.Right >= area.Right - margin - 1
+            ? existing.Right - dropped.Width : existing.Left;
+        var location = new Point(left, existing.Top - margin - dropped.Height);
+        Move(handle, Clamp(location, area, dropped.Size, margin));
+        return true;
+    }
+
+    public static void MoveBeside(Window window, Window neighbor)
+    {
+        if (!TryGetPlacement(window, neighbor, out var handle, out var dropped, out var existing, out var area) ||
+            !dropped.IntersectsWith(existing))
+        {
+            return;
+        }
+
+        var margin = Pixels(MarginDip, Scale(handle));
+        var left = existing.Left - margin - dropped.Width;
+        var right = existing.Right + margin;
+        if (left >= area.Left + margin)
+        {
+            Move(handle, new Point(left, dropped.Top));
+        }
+        else if (right + dropped.Width <= area.Right - margin)
+        {
+            Move(handle, new Point(right, dropped.Top));
+        }
+        else if (existing.Bottom + margin + dropped.Height <= area.Bottom - margin)
+        {
+            Move(handle, new Point(dropped.Left, existing.Bottom + margin));
+        }
+    }
+
+    private static bool TryGetPlacement(Window window, Window neighbor, out IntPtr handle, out Rectangle dropped,
+        out Rectangle existing, out Rectangle area)
+    {
+        handle = new WindowInteropHelper(window).Handle;
+        var screen = Screen.FromHandle(handle);
+        area = screen.WorkingArea;
+        var peerHandle = new WindowInteropHelper(neighbor).Handle;
+        existing = default;
+        dropped = default;
+        return window.IsVisible && neighbor.IsVisible && Screen.FromHandle(peerHandle).DeviceName == screen.DeviceName &&
+            TryGetBounds(handle, out dropped) && TryGetBounds(peerHandle, out existing);
     }
 
     public static int ResizeWithinWorkingArea(Window window, Action resize, int leftOffset)
@@ -158,6 +251,12 @@ internal static class PopupPlacementHelper
         var margins = 2 * Pixels(MarginDip, scale);
         window.MaxWidth = Math.Max(1, (workArea.Width - margins) / scale);
         window.MaxHeight = Math.Max(1, (workArea.Height - margins) / scale);
+    }
+
+    public static void ResetSizeLimits(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        LimitSize(window, Screen.FromHandle(handle).WorkingArea, Scale(handle));
     }
 
     private static int Pixels(double dip, double scale) => (int)Math.Round(dip * scale);

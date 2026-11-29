@@ -12,7 +12,6 @@ namespace AntigravityQuotaTray.UI;
 
 public partial class PopupWindow : Window
 {
-    private const double ProgressTrackWidth = 342.0;
     private const double SettingsColumnWidth = 310;
 
     private static readonly SolidColorBrush OkBrush = CreateFrozen(Color.FromRgb(34, 197, 94));
@@ -30,7 +29,7 @@ public partial class PopupWindow : Window
     private ProviderAvailability _providers = new(true, false);
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _refreshFeedbackTimer;
-    private readonly double _compactWidth;
+    private double _settingsExpandedWidth;
     private bool _isLoading;
     private bool _suppressSettingEvents;
     private int _settingsRestoreOffset;
@@ -38,6 +37,8 @@ public partial class PopupWindow : Window
     public bool IsPinned { get; private set; }
     public bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
     public bool IsCreditsChartVisible => CreditsChartSection.Visibility == Visibility.Visible;
+    internal double CompactWidth => IsSettingsOpen && Width == _settingsExpandedWidth
+        ? Width - SettingsColumnWidth : Width;
 
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
@@ -50,7 +51,6 @@ public partial class PopupWindow : Window
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
-        _compactWidth = Width;
         _settings = initialSettings;
         AntigravityHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         CodexHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
@@ -251,16 +251,27 @@ public partial class PopupWindow : Window
         CodexFiveHourRow.Visibility = _snapshot?.Codex5h is null ? Visibility.Collapsed : Visibility.Visible;
         CodexWeeklyRow.Visibility = _snapshot?.CodexWeekly is null ? Visibility.Collapsed : Visibility.Visible;
 
-        if (!both)
-        {
-            AntigravityHeader.IsChecked = CodexHeader.IsChecked = true;
-        }
+        AntigravityHeader.IsChecked = !both || _settings.AntigravityQuotaSectionExpanded;
+        CodexHeader.IsChecked = !both || _settings.CodexQuotaSectionExpanded;
 
         var source = EffectiveTraySource;
         GeminiTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityGemini ? Visibility.Visible : Visibility.Collapsed;
         CodexTrayBadge.Visibility = source == PrimaryQuotaSource.OpenAiCodex || _providers.HasSeparateCodexTrayIcon(_settings)
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    private void OnProviderSectionClick(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, AntigravityHeader))
+        {
+            _settings.AntigravityQuotaSectionExpanded = AntigravityHeader.IsChecked == true;
+        }
+        else
+        {
+            _settings.CodexQuotaSectionExpanded = CodexHeader.IsChecked == true;
+        }
+        SettingsChanged?.Invoke(_settings);
     }
 
     private void UpdateCreditsChart(
@@ -576,7 +587,7 @@ public partial class PopupWindow : Window
             pctText.Foreground = UnknownBrush;
             resetPill.Visibility = Visibility.Visible;
             resetPill.SetState("-", null, null);
-            barFill.Width = 0;
+            barFill.RenderTransform = new ScaleTransform(0, 1);
             barFill.Background = UnknownBrush;
             return;
         }
@@ -619,7 +630,7 @@ public partial class PopupWindow : Window
             resetPill.SetState(label, progress, tooltip);
         }
         barFill.Background = brush;
-        barFill.Width = Math.Max(0, ProgressTrackWidth * (Math.Clamp(bucket.RemainingPercent, 0, 100) / 100.0));
+        barFill.RenderTransform = new ScaleTransform(Math.Clamp(bucket.RemainingPercent, 0, 100) / 100.0, 1);
     }
 
     private static SolidColorBrush BrushForStatus(QuotaStatus status) => status switch
@@ -651,11 +662,15 @@ public partial class PopupWindow : Window
     private void OnSettingsToggleClick(object sender, RoutedEventArgs e)
     {
         var opening = !IsSettingsOpen;
+        var compactWidth = CompactWidth;
         var leftShift = PopupPlacementHelper.ResizeWithinWorkingArea(this, () =>
         {
             SettingsPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+            QuotaColumn.Width = opening
+                ? new GridLength(compactWidth - 30, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
             SettingsColumn.Width = opening ? new GridLength(SettingsColumnWidth, GridUnitType.Star) : new GridLength(0);
-            Width = opening ? _compactWidth + SettingsColumnWidth : _compactWidth;
+            Width = opening ? compactWidth + SettingsColumnWidth : compactWidth;
+            _settingsExpandedWidth = opening ? Width : 0;
         }, _settingsRestoreOffset);
         _settingsRestoreOffset = opening ? leftShift : 0;
     }

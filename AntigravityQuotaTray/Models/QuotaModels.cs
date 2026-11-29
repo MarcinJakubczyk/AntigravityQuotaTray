@@ -287,5 +287,7 @@ public sealed class AppSettings
     public bool ShowClaudeOnChart { get; set; } = false;
     public AppLanguage Language { get; set; } = AppLanguage.En;
     public PopupGeometry? QuotaPopupGeometry { get; set; }
+    public bool AntigravityQuotaSectionExpanded { get; set; } = true;
+    public bool CodexQuotaSectionExpanded { get; set; } = true;
     public PopupGeometry? SessionPopupGeometry { get; set; }
 }

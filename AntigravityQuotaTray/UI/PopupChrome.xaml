@@ -162,6 +162,14 @@
         </Setter>
     </Style>
 
+    <Style x:Key="PopupFrameStyle" TargetType="Border">
+        <Setter Property="Background" Value="#202026" />
+        <Setter Property="BorderBrush" Value="#3F3F46" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="14" />
+    </Style>
+
     <Style x:Key="ActionButtonStyle" TargetType="Button">
         <Setter Property="Padding" Value="10,5" />
         <Setter Property="Background" Value="#27272A" />
