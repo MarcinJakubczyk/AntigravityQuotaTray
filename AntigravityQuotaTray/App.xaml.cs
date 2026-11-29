@@ -46,6 +46,8 @@ public partial class App : Application
     private LiveHudToastWindow? _hudWindow;
     private DispatcherTimer? _hudTimer;
     private DispatcherOperation? _hudPlacementUpdate;
+    private DispatcherOperation? _popupSettingsUpdate;
+    private bool _popupSettingsSaveFailed;
     private DispatcherTimer? _pollTimer;
 
     private static readonly TimeSpan CodexPollInterval = TimeSpan.FromSeconds(15);
@@ -180,6 +182,7 @@ public partial class App : Application
 
         _popup.RefreshRequested += RequestQuotaRefresh;
         _popup.SettingsChanged += OnSettingsChanged;
+        _popup.PinChanged += _ => QueuePopupSettingsSave();
         _popup.OpenDataFolderRequested += OpenDataFolder;
         _popup.ExitRequested += ShutdownApp;
 
@@ -194,11 +197,7 @@ public partial class App : Application
         };
         _trayManager.OpenDataFolderRequested += OpenDataFolder;
         _trayManager.ExitRequested += ShutdownApp;
-        _trayManager.PopupGeometryChanged += geometry =>
-        {
-            _settings.QuotaPopupGeometry = geometry;
-            SavePopupSettings();
-        };
+        _trayManager.PopupGeometryChanged += _ => QueuePopupSettingsSave();
 
         _sessionTrayManager.RefreshRequested += async () => await RefreshSessionsAsync();
         _sessionTrayManager.OpenLimitsRequested += _trayManager.ShowPopupFromClick;
@@ -208,16 +207,13 @@ public partial class App : Application
             OnSettingsChanged(_settings);
         };
         _sessionTrayManager.ExitRequested += ShutdownApp;
-        _sessionTrayManager.PopupGeometryChanged += geometry =>
-        {
-            _settings.SessionPopupGeometry = geometry;
-            SavePopupSettings();
-        };
+        _sessionTrayManager.PopupGeometryChanged += _ => QueuePopupSettingsSave();
         _sessionMonitor.SnapshotChanged += OnSessionSnapshotChanged;
-        TrackHudPopup(_popup);
+        TrackPopup(_popup);
         if (_sessionPopup is not null)
         {
-            TrackHudPopup(_sessionPopup);
+            TrackPopup(_sessionPopup);
+            _sessionPopup.PinChanged += _ => QueuePopupSettingsSave();
             _sessionPopup.SettingsChanged += OnSettingsChanged;
         }
 
@@ -284,9 +280,13 @@ public partial class App : Application
         }
     }
 
-    private void TrackHudPopup(Window popup)
+    private void TrackPopup(Window popup)
     {
-        popup.IsVisibleChanged += (_, _) => QueueHudPlacementUpdate();
+        popup.IsVisibleChanged += (_, _) =>
+        {
+            QueuePopupSettingsSave();
+            QueueHudPlacementUpdate();
+        };
         popup.LocationChanged += (_, _) => QueueHudPlacementUpdate();
         popup.SizeChanged += (_, _) => QueueHudPlacementUpdate();
     }
@@ -719,16 +719,22 @@ public partial class App : Application
         }
     }
 
-    private void SavePopupSettings()
+    private void QueuePopupSettingsSave()
     {
-        try
+        if (_shuttingDown || _popupSettingsUpdate is not null)
         {
-            _settingsStore?.Save(_settings);
+            return;
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+
+        // Pin and visibility events can fire before placement and stacking finish.
+        _popupSettingsUpdate = Dispatcher.InvokeAsync(() =>
         {
-            _logger?.Warn("Failed to save popup settings.", ex);
-        }
+            _popupSettingsUpdate = null;
+            if (!_shuttingDown)
+            {
+                SavePinnedPopups();
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void RestorePinnedPopups()
@@ -758,14 +764,38 @@ public partial class App : Application
 
         var quotaGeometry = quota.CapturePinnedPopup();
         var sessionGeometry = session.CapturePinnedPopup();
-        _settings.RestoreQuotaPopup = quotaGeometry is not null;
-        _settings.RestoreSessionPopup = sessionGeometry is not null;
-        _settings.QuotaPopupGeometry = quotaGeometry ?? _settings.QuotaPopupGeometry;
-        _settings.SessionPopupGeometry = sessionGeometry ?? _settings.SessionPopupGeometry;
-        _settings.SessionPopupAboveQuota = _settings.RestoreQuotaPopup && _settings.RestoreSessionPopup
+        var restoreQuota = quotaGeometry is not null;
+        var restoreSession = sessionGeometry is not null;
+        var quotaPosition = quotaGeometry ?? _settings.QuotaPopupGeometry;
+        var sessionPosition = sessionGeometry ?? _settings.SessionPopupGeometry;
+        var sessionAbove = restoreQuota && restoreSession
             ? _popupCoordinator.IsStackedAbove(session, quota)
             : null;
-        SavePopupSettings();
+        if (!_popupSettingsSaveFailed &&
+            _settings.RestoreQuotaPopup == restoreQuota &&
+            _settings.RestoreSessionPopup == restoreSession &&
+            _settings.QuotaPopupGeometry == quotaPosition &&
+            _settings.SessionPopupGeometry == sessionPosition &&
+            _settings.SessionPopupAboveQuota == sessionAbove)
+        {
+            return;
+        }
+
+        _settings.RestoreQuotaPopup = restoreQuota;
+        _settings.RestoreSessionPopup = restoreSession;
+        _settings.QuotaPopupGeometry = quotaPosition;
+        _settings.SessionPopupGeometry = sessionPosition;
+        _settings.SessionPopupAboveQuota = sessionAbove;
+        try
+        {
+            _settingsStore?.Save(_settings);
+            _popupSettingsSaveFailed = false;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _popupSettingsSaveFailed = true;
+            _logger?.Warn("Failed to save popup settings.", ex);
+        }
     }
 
     private void OnSettingsChanged(AppSettings updated)
