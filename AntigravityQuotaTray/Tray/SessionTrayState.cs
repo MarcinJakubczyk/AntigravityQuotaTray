@@ -50,7 +50,7 @@ internal static class SessionTrayState
         return new SessionIconKey(
             style,
             style == SessionIconStyle.ContextNumberWithCacheBar ? FormatContext(context) : "",
-            style == SessionIconStyle.ContextNumberWithCacheBar ? ContextColor(context) : Color.Empty,
+            style == SessionIconStyle.TokenSparkBars ? Color.Empty : ContextColor(context),
             style == SessionIconStyle.ContextNumberWithCacheBar ? GetCachePercent(session) : 0,
             style == SessionIconStyle.ContextFireIceRing ? session?.CacheWarmth ?? CacheWarmthState.Cold : default,
             isRunning ? GetActivityColor(session!) : Color.Empty,
@@ -76,13 +76,11 @@ internal static class SessionTrayState
             : FormattableString.Invariant($"{tokens / 1_000_000.0:0.#}m");
     }
 
-    internal static Color ContextColor(long tokens) => tokens switch
+    private static Color ContextColor(long tokens)
     {
-        <= 0 => Color.Silver,
-        < 80_000 => Color.FromArgb(110, 231, 153),
-        <= 130_000 => Color.FromArgb(252, 195, 82),
-        _ => Color.FromArgb(255, 112, 122)
-    };
+        var color = SessionPopupWindow.ContextColor(tokens).Color;
+        return Color.FromArgb(color.R, color.G, color.B);
+    }
 
     public static int GetCachePercent(ConversationSession? session)
     {

@@ -5,15 +5,17 @@ using Point = System.Drawing.Point;
 
 namespace AntigravityQuotaTray.UI;
 
-internal sealed class PopupSettingsPane(Window window, ColumnDefinition bodyColumn,
-    ColumnDefinition settingsColumn, Border panel)
+internal sealed class PopupSettingsPane(Window window, ColumnDefinition settingsColumn, Border panel)
 {
     private const double PanelWidth = 310;
-    private double _expandedWidth;
     private Point _restoreOffset;
 
     public bool IsOpen => panel.Visibility == Visibility.Visible;
-    public double CompactWidth => IsOpen && window.Width == _expandedWidth ? window.Width - PanelWidth : window.Width;
+    public double CompactWidth => Math.Max(window.MinWidth, window.Width - WidthOffset);
+    public double MinimumResizeWidth => window.MinWidth + WidthOffset;
+    private double WidthOffset => IsOpen ? PanelWidth : 0;
+
+    public void SetCompactWidth(double width) => window.Width = width + WidthOffset;
 
     public void SetVisible(bool visible)
     {
@@ -26,10 +28,8 @@ internal sealed class PopupSettingsPane(Window window, ColumnDefinition bodyColu
         var offset = PopupPlacementHelper.ResizeWithinWorkingArea(window, () =>
         {
             panel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            bodyColumn.Width = new GridLength(visible ? compactWidth - 30 : 1, GridUnitType.Star);
-            settingsColumn.Width = new GridLength(visible ? PanelWidth : 0, GridUnitType.Star);
-            window.Width = visible ? compactWidth + PanelWidth : compactWidth;
-            _expandedWidth = visible ? window.Width : 0;
+            settingsColumn.Width = new GridLength(visible ? PanelWidth : 0);
+            SetCompactWidth(compactWidth);
         }, _restoreOffset);
         _restoreOffset = visible ? offset : default;
     }

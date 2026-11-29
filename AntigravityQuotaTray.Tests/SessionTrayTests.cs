@@ -112,7 +112,7 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void CacheBarAndSparkBarsUseLatestTurnsAndExactContextThresholds()
+    public void CacheBarAndSparkBarsUseLatestTurns()
     {
         var session = CreateSession();
         Assert.Equal(82, SessionTrayState.GetCachePercent(session));
@@ -123,10 +123,25 @@ public sealed class SessionTrayTests
             new SessionTurn(Now.AddSeconds(i - 6), "gpt-6", new SessionTokenUsage(i * 1_000, 0, 0))).ToArray();
         Assert.Equal(new SessionSparkBars(6, 9, 12, 15, 18),
             SessionTrayState.GetSparkBars(session with { Log = session.Log with { Turns = turns } }));
+    }
 
-        Assert.NotEqual(SessionTrayState.ContextColor(79_999), SessionTrayState.ContextColor(80_000));
-        Assert.Equal(SessionTrayState.ContextColor(80_000), SessionTrayState.ContextColor(130_000));
-        Assert.NotEqual(SessionTrayState.ContextColor(130_000), SessionTrayState.ContextColor(130_001));
+    [Theory]
+    [InlineData(79_999)]
+    [InlineData(80_000)]
+    [InlineData(99_999)]
+    [InlineData(100_000)]
+    public void BothTrayContextStylesUseTheSameColorAsTheSessionList(long tokens)
+    {
+        var session = CreateSession() with { ContextTokens = tokens };
+        var text = SessionPopupWindow.ContextColor(tokens).Color;
+        var expected = Color.FromArgb(text.R, text.G, text.B);
+        var number = SessionTrayState.GetIconKey(SessionIconStyle.ContextNumberWithCacheBar, session);
+        var ring = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session);
+        Assert.Equal(expected, number.ContextColor);
+        Assert.Equal(expected, ring.ContextColor);
+        using var icon = SessionTrayIconRenderer.Render(ring);
+        using var pixels = icon.ToBitmap();
+        Assert.Equal(expected.ToArgb(), pixels.GetPixel(16, 17).ToArgb());
     }
 
     [Fact]
@@ -335,6 +350,7 @@ public sealed class SessionTrayTests
                 controller.ShowPopupAtAnchor(anchor, pinned: false, activate: false);
                 SettleLayout(popup);
                 var preview = PopupPlacementHelper.GetBounds(popup);
+                Assert.Null(controller.CapturePinnedPopup());
                 Assert.NotNull(preview);
                 Assert.NotEqual(saved.Y, preview.Value.Top);
                 Assert.Equal(370, popup.Width);
@@ -342,6 +358,11 @@ public sealed class SessionTrayTests
 
                 popup.SetPinned(true);
                 Assert.Equal(preview, PopupPlacementHelper.GetBounds(popup));
+                controller.ToggleFromClick();
+                Assert.Null(controller.CapturePinnedPopup());
+                controller.RestorePinnedPopup();
+                Assert.True(popup.IsPinned);
+                Assert.Equal(saved, controller.CapturePinnedPopup());
                 controller.ToggleFromClick();
                 controller.ShowPopupAtAnchor(anchor, pinned: false, activate: false);
                 controller.ToggleFromClick();
@@ -381,7 +402,8 @@ public sealed class SessionTrayTests
             var session = new SessionPopupWindow(AppLanguage.En);
             var coordinator = new TrayPopupCoordinator();
             using var quotaController = new TrayPopupController(quota, () => quota.IsPinned, quota.SetPinned,
-                () => false, coordinator, true, savedWidth: () => quota.CompactWidth);
+                () => false, coordinator, true, rememberSize: true, savedWidth: () => quota.CompactWidth,
+                setSavedWidth: quota.SetCompactWidth);
             using var sessionController = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
                 () => false, coordinator, true, rememberSize: true);
             try
@@ -419,6 +441,40 @@ public sealed class SessionTrayTests
                 SettleLayout(quota);
                 SettleLayout(upper);
                 AssertStacked(PopupPlacementHelper.GetBounds(lower)!.Value);
+
+                var oldQuotaHeight = quota.ActualHeight;
+                sessionController.OnPopupResizeStarted();
+                session.Width = 350;
+                sessionController.OnPopupResizing(widthChanged: true);
+                Assert.Equal(session.Width, quota.Width);
+                sessionController.OnPopupDragged();
+                SettleLayout(upper);
+                AssertStacked(PopupPlacementHelper.GetBounds(lower)!.Value);
+                Assert.Equal(oldQuotaHeight, quota.ActualHeight);
+
+                quotaController.OnPopupResizeStarted();
+                quota.Width = 380;
+                quota.Height = 180;
+                quota.SizeToContent = System.Windows.SizeToContent.Manual;
+                quotaController.OnPopupResizing(widthChanged: true);
+                quotaController.OnPopupDragged();
+                SettleLayout(upper);
+                AssertStacked(PopupPlacementHelper.GetBounds(lower)!.Value);
+                Assert.Equal(quota.Width, session.Width);
+                Assert.Equal(180, quotaController.CapturePinnedPopup()!.Height);
+
+                var savedUpper = upperController.CapturePinnedPopup();
+                var savedLower = lowerController.CapturePinnedPopup();
+                Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
+                upper.Hide();
+                lower.Hide();
+                lowerController.RestorePinnedPopup();
+                upperController.RestorePinnedPopup();
+                coordinator.RestoreStack(upperController, lowerController);
+                SettleLayout(upper);
+                Assert.Equal(savedUpper, upperController.CapturePinnedPopup());
+                Assert.Equal(savedLower, lowerController.CapturePinnedPopup());
+                Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
 
                 void DropAtCorner(Window window, TrayPopupController controller)
                 {

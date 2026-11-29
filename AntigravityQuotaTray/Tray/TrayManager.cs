@@ -34,6 +34,7 @@ public sealed class TrayManager : IDisposable
     internal event Action<PopupGeometry>? PopupGeometryChanged;
 
     internal bool IsHoverWatchActive => _popupController.IsHoverWatchActive;
+    internal TrayPopupController PopupController => _popupController;
     internal bool IsCodexTrayIconVisible => _codexNotifyIcon?.Visible == true;
 
     public TrayManager(PopupWindow popup, AppSettings initialSettings)
@@ -47,10 +48,12 @@ public sealed class TrayManager : IDisposable
 
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
             () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover, initialSettings.QuotaPopupGeometry,
-            savedWidth: () => popup.CompactWidth);
+            rememberSize: true, savedWidth: () => popup.CompactWidth, setSavedWidth: popup.SetCompactWidth);
         _popupController.PopupOpening += () => PopupOpening?.Invoke();
         _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
         _popup.Dragged += _popupController.OnPopupDragged;
+        _popup.ResizeStarted += _popupController.OnPopupResizeStarted;
+        _popup.Resized += _popupController.OnPopupResizing;
         _popup.PositionPinned += _popupController.SavePopupGeometry;
         _popup.PinChanged += _popupController.OnPinChanged;
 
@@ -190,6 +193,8 @@ public sealed class TrayManager : IDisposable
         _disposed = true;
         _popup.PinChanged -= _popupController.OnPinChanged;
         _popup.Dragged -= _popupController.OnPopupDragged;
+        _popup.ResizeStarted -= _popupController.OnPopupResizeStarted;
+        _popup.Resized -= _popupController.OnPopupResizing;
         _popup.PositionPinned -= _popupController.SavePopupGeometry;
         _popupController.Dispose();
         RemoveCodexNotifyIcon();

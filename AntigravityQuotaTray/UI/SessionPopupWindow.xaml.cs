@@ -39,10 +39,12 @@ public partial class SessionPopupWindow : Window
     public bool IsPinned { get; private set; }
     internal bool IsSettingsOpen => _settingsPane.IsOpen;
     internal double CompactWidth => _settingsPane.CompactWidth;
+    internal void SetCompactWidth(double width) => _settingsPane.SetCompactWidth(width);
     public event Action<bool>? PinChanged;
     internal event Action<AppSettings>? SettingsChanged;
     internal event Action? Dragged;
     internal event Action? ResizeStarted;
+    internal event Action<bool>? Resized;
     internal event Action? PositionPinned;
     internal event Action? RefreshRequested;
 
@@ -50,8 +52,9 @@ public partial class SessionPopupWindow : Window
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
-        _settingsPane = new(this, SessionColumn, SettingsColumn, SettingsPanel);
-        _ = new SessionPopupResize(this, BeginManualResize, () => Dragged?.Invoke());
+        _settingsPane = new(this, SettingsColumn, SettingsPanel);
+        _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
+            widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible)
@@ -502,9 +505,9 @@ public partial class SessionPopupWindow : Window
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
         warmth == CacheWarmthState.Cold ? Cold : warmth == CacheWarmthState.Cooling ? Fresh : Hot;
 
-    private static readonly System.Windows.Media.Brush LargeContext = SessionChartDrawing.Brush(251, 113, 133);
+    private static readonly SolidColorBrush LargeContext = SessionChartDrawing.Brush(251, 113, 133);
 
-    internal static System.Windows.Media.Brush ContextColor(long tokens) => tokens switch
+    internal static SolidColorBrush ContextColor(long tokens) => tokens switch
     {
         >= SessionAnalysisRules.HeavyContextThreshold => LargeContext,
         >= SessionAnalysisRules.HeavyContextThreshold * 4 / 5 => Fresh,

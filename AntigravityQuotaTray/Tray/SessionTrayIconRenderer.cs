@@ -71,7 +71,7 @@ internal static class SessionTrayIconRenderer
             clip.AddEllipse(interior);
             var state = graphics.Save();
             graphics.SetClip(clip);
-            using var fill = new SolidBrush(Color.FromArgb(255, (int)(210 - 156 * fraction), (int)(67 + 4 * fraction)));
+            using var fill = new SolidBrush(key.ContextColor);
             var height = interior.Height * fraction;
             graphics.FillRectangle(fill, interior.X, interior.Bottom - height, interior.Width, height);
             graphics.Restore(state);

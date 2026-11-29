@@ -36,6 +36,7 @@ public partial class App : Application
     private DateTimeOffset _lastTickUtc;
     private bool _powerEventsSubscribed;
     private bool _shuttingDown;
+    private readonly TrayPopupCoordinator _popupCoordinator = new();
     private PopupWindow? _popup;
     private TrayManager? _trayManager;
     private SessionPopupWindow? _sessionPopup;
@@ -104,10 +105,9 @@ public partial class App : Application
             _lastPruneUtc = DateTimeOffset.UtcNow;
 
             _popup = new PopupWindow(_settings);
-            var popupCoordinator = new TrayPopupCoordinator();
-            _trayManager = new TrayManager(_popup, _settings, popupCoordinator);
+            _trayManager = new TrayManager(_popup, _settings, _popupCoordinator);
             _sessionPopup = new SessionPopupWindow(_settings.Language);
-            _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, popupCoordinator);
+            _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, _popupCoordinator);
             _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
             _hudController = new LiveHudStateController();
             _hudController.UpdateSettings(_settings);
@@ -139,6 +139,7 @@ public partial class App : Application
 
             _logger.Info($"Startup complete. Tray icon initialized. Triggering initial quota fetch.");
             RequestQuotaRefresh();
+            RestorePinnedPopups();
             _ = ReloadHistoryAsync();
             _ = StartSessionMonitorAsync(_sessionMonitor);
         }
@@ -718,8 +719,45 @@ public partial class App : Application
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
-            _logger?.Warn("Failed to save popup geometry.", ex);
+            _logger?.Warn("Failed to save popup settings.", ex);
         }
+    }
+
+    private void RestorePinnedPopups()
+    {
+        var quota = _trayManager!.PopupController;
+        var session = _sessionTrayManager!.PopupController;
+        if (_settings.RestoreQuotaPopup)
+        {
+            quota.RestorePinnedPopup();
+        }
+        if (_settings.RestoreSessionPopup)
+        {
+            session.RestorePinnedPopup();
+        }
+        if (quota.Window.IsVisible && session.Window.IsVisible && _settings.SessionPopupAboveQuota is { } sessionAbove)
+        {
+            _popupCoordinator.RestoreStack(sessionAbove ? session : quota, sessionAbove ? quota : session);
+        }
+    }
+
+    private void SavePinnedPopups()
+    {
+        if (_trayManager?.PopupController is not { } quota || _sessionTrayManager?.PopupController is not { } session)
+        {
+            return;
+        }
+
+        var quotaGeometry = quota.CapturePinnedPopup();
+        var sessionGeometry = session.CapturePinnedPopup();
+        _settings.RestoreQuotaPopup = quotaGeometry is not null;
+        _settings.RestoreSessionPopup = sessionGeometry is not null;
+        _settings.QuotaPopupGeometry = quotaGeometry ?? _settings.QuotaPopupGeometry;
+        _settings.SessionPopupGeometry = sessionGeometry ?? _settings.SessionPopupGeometry;
+        _settings.SessionPopupAboveQuota = _settings.RestoreQuotaPopup && _settings.RestoreSessionPopup
+            ? _popupCoordinator.IsStackedAbove(session, quota)
+            : null;
+        SavePopupSettings();
     }
 
     private void OnSettingsChanged(AppSettings updated)
@@ -783,6 +821,7 @@ public partial class App : Application
     {
         _shuttingDown = true;
         _logger?.Info("Shutdown requested by user.");
+        SavePinnedPopups();
         _pollTimer?.Stop();
         _hudTimer?.Stop();
         DisposeTrayAndSessionMonitor();
@@ -790,6 +829,15 @@ public partial class App : Application
         _sessionPopup?.CloseForShutdown();
         _popup?.Close();
         Shutdown();
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (!e.Cancel)
+        {
+            SavePinnedPopups();
+        }
     }
 
     private void DisposeTrayAndSessionMonitor()

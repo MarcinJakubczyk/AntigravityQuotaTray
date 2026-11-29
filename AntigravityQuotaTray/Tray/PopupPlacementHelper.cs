@@ -96,7 +96,7 @@ internal static class PopupPlacementHelper
                 clampedLeft < existing.Right && clampedLeft + dropped.Width > existing.Left);
     }
 
-    public static bool TryStackAbove(Window window, Window neighbor, bool matchWidth = false)
+    public static bool TryStackAbove(Window window, Window neighbor)
     {
         if (!TryGetPlacement(window, neighbor, out var handle, out var dropped, out var existing, out var area))
         {
@@ -106,17 +106,13 @@ internal static class PopupPlacementHelper
         var scale = Scale(handle);
         var margin = Pixels(MarginDip, scale);
         var availableHeight = existing.Top - area.Top - 2 * margin;
-        if (availableHeight < Pixels(Math.Max(120, window.MinHeight), scale))
+        if (availableHeight < MinimumStackHeight(window, scale))
         {
             return false;
         }
 
         LimitSize(window, area, scale);
         window.MaxHeight = availableHeight / scale;
-        if (matchWidth)
-        {
-            window.Width = existing.Width / scale;
-        }
         window.UpdateLayout();
         if (!TryGetBounds(handle, out dropped))
         {
@@ -129,6 +125,37 @@ internal static class PopupPlacementHelper
         Move(handle, Clamp(location, area, dropped.Size, margin));
         return true;
     }
+
+    public static void AlignHorizontally(Window window, Window neighbor)
+    {
+        window.UpdateLayout();
+        if (TryGetPlacement(window, neighbor, out var handle, out var bounds, out var reference, out var area))
+        {
+            var margin = Pixels(MarginDip, Scale(handle));
+            var left = reference.Right >= area.Right - margin - 1 ? reference.Right - bounds.Width : reference.Left;
+            var position = Clamp(new Point(left, bounds.Top), area, bounds.Size, margin);
+            Move(handle, position);
+        }
+    }
+
+    public static void KeepRoomAbove(Window lower, Window upper)
+    {
+        if (!TryGetPlacement(lower, upper, out var handle, out var bounds, out _, out var area))
+        {
+            return;
+        }
+
+        var scale = Scale(handle);
+        var minimumTop = area.Top + 2 * Pixels(MarginDip, scale) + MinimumStackHeight(upper, scale);
+        if (bounds.Top < minimumTop && bounds.Bottom - minimumTop >= Pixels(lower.MinHeight, scale))
+        {
+            lower.Height = (bounds.Bottom - minimumTop) / scale;
+            lower.UpdateLayout();
+            Move(handle, new Point(bounds.Left, minimumTop));
+        }
+    }
+
+    private static int MinimumStackHeight(Window window, double scale) => Pixels(Math.Max(120, window.MinHeight), scale);
 
     public static void MoveBeside(Window window, Window neighbor)
     {

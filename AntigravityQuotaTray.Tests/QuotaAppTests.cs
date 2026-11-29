@@ -174,6 +174,9 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.En, defaults.Language);
         Assert.Null(defaults.QuotaPopupGeometry);
         Assert.Null(defaults.SessionPopupGeometry);
+        Assert.False(defaults.RestoreQuotaPopup);
+        Assert.False(defaults.RestoreSessionPopup);
+        Assert.Null(defaults.SessionPopupAboveQuota);
         Assert.True(defaults.AntigravityQuotaSectionExpanded);
         Assert.True(defaults.CodexQuotaSectionExpanded);
 
@@ -184,9 +187,12 @@ public sealed class QuotaAppTests : IDisposable
         defaults.ChartRangeHours = 168;
         defaults.ShowClaudeOnChart = true;
         defaults.Language = AppLanguage.Pl;
-        defaults.QuotaPopupGeometry = new(-452, 30, 436);
+        defaults.QuotaPopupGeometry = new(-452, 30, 436, 310);
         defaults.AntigravityQuotaSectionExpanded = false;
         defaults.SessionPopupGeometry = new(800, 60, 530.5, 420);
+        defaults.RestoreQuotaPopup = true;
+        defaults.RestoreSessionPopup = true;
+        defaults.SessionPopupAboveQuota = false;
         store.Save(defaults);
 
         var reloaded = store.Load();
@@ -199,6 +205,9 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.Pl, reloaded.Language);
         Assert.Equal(defaults.QuotaPopupGeometry, reloaded.QuotaPopupGeometry);
         Assert.Equal(defaults.SessionPopupGeometry, reloaded.SessionPopupGeometry);
+        Assert.True(reloaded.RestoreQuotaPopup);
+        Assert.True(reloaded.RestoreSessionPopup);
+        Assert.False(reloaded.SessionPopupAboveQuota);
         Assert.False(reloaded.AntigravityQuotaSectionExpanded);
         Assert.True(reloaded.CodexQuotaSectionExpanded);
     }

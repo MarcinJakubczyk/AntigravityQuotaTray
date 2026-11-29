@@ -26,10 +26,13 @@ internal sealed class TrayPopupController : IDisposable
     private bool _resizing;
     private readonly bool _rememberSize;
     private readonly Func<double>? _savedWidth;
+    private readonly Action<double>? _setSavedWidth;
     private PopupGeometry? _geometry;
 
     internal Window Window => _window;
     internal bool IsPinned => _isPinned();
+    internal bool IsResizing => _resizing;
+    internal double CompactWidth => _savedWidth?.Invoke() ?? _window.Width;
 
     public event Action? PopupOpening;
     public event Action<PopupGeometry>? GeometryChanged;
@@ -37,7 +40,8 @@ internal sealed class TrayPopupController : IDisposable
 
     public TrayPopupController(Window window, Func<bool> isPinned, Action<bool> setPinned,
         Func<bool> keepOpen, TrayPopupCoordinator coordinator, bool openOnHover,
-        PopupGeometry? geometry = null, bool rememberSize = false, Func<double>? savedWidth = null)
+        PopupGeometry? geometry = null, bool rememberSize = false, Func<double>? savedWidth = null,
+        Action<double>? setSavedWidth = null)
     {
         _window = window;
         _isPinned = isPinned;
@@ -48,6 +52,7 @@ internal sealed class TrayPopupController : IDisposable
         _geometry = geometry;
         _rememberSize = rememberSize;
         _savedWidth = savedWidth;
+        _setSavedWidth = setSavedWidth;
         if ((rememberSize || savedWidth is not null) && geometry?.Width is > 0 and < double.PositiveInfinity)
         {
             window.Width = Math.Max(window.MinWidth, geometry.Width.Value);
@@ -103,7 +108,7 @@ internal sealed class TrayPopupController : IDisposable
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_window.IsVisible || _resizing || _reposition is not null)
+        if (!_window.IsVisible || _resizing || _coordinator.IsResizingStack(this) || _reposition is not null)
         {
             return;
         }
@@ -135,13 +140,18 @@ internal sealed class TrayPopupController : IDisposable
         _placementAnchor = null;
         _reposition?.Abort();
         _reposition = null;
-        _coordinator.Detach(this);
-        if (wasResizing || !_coordinator.TrySnap(this))
+        if (wasResizing ? !_coordinator.FinishResize(this) : !SnapAfterDrag())
         {
             PopupPlacementHelper.EnsureWithinWorkingArea(_window);
         }
         _popupBounds = PopupPlacementHelper.GetBounds(_window);
         SavePopupGeometry();
+    }
+
+    private bool SnapAfterDrag()
+    {
+        _coordinator.Detach(this);
+        return _coordinator.TrySnap(this);
     }
 
     public void OnPopupResizeStarted()
@@ -150,23 +160,45 @@ internal sealed class TrayPopupController : IDisposable
         _placementAnchor = null;
         _reposition?.Abort();
         _reposition = null;
-        _coordinator.Detach(this);
         PopupPlacementHelper.ResetSizeLimits(_window);
+    }
+
+    public void OnPopupResizing(bool widthChanged) => _coordinator.ResizeStack(this, widthChanged);
+
+    internal void SetCompactWidth(double width)
+    {
+        if (_setSavedWidth is { } setWidth)
+        {
+            setWidth(width);
+        }
+        else
+        {
+            _window.Width = width;
+        }
     }
 
     public void SavePopupGeometry()
     {
-        if (PopupPlacementHelper.GetBounds(_window) is not { } bounds)
-        {
-            return;
-        }
-
-        var geometry = new PopupGeometry(bounds.Left, bounds.Top, _savedWidth?.Invoke() ?? (_rememberSize ? _window.Width : null),
-            _rememberSize && _window.SizeToContent == SizeToContent.Manual ? _window.Height : null);
-        if (geometry != _geometry)
+        if (GetPopupGeometry() is { } geometry && geometry != _geometry)
         {
             _geometry = geometry;
             GeometryChanged?.Invoke(geometry);
+        }
+    }
+
+    public PopupGeometry? CapturePinnedPopup() => _isPinned() ? GetPopupGeometry() : null;
+
+    private PopupGeometry? GetPopupGeometry() => PopupPlacementHelper.GetBounds(_window) is { } bounds
+        ? new PopupGeometry(bounds.Left, bounds.Top, _savedWidth?.Invoke() ?? (_rememberSize ? _window.Width : null),
+            _rememberSize && _window.SizeToContent == SizeToContent.Manual ? _window.Height : null)
+        : null;
+
+    public void RestorePinnedPopup()
+    {
+        if (_geometry is { } geometry)
+        {
+            ShowPopupAtAnchor(new NativeMethods.POINT { X = geometry.X, Y = geometry.Y },
+                pinned: true, activate: false, restorePosition: true);
         }
     }
 
@@ -392,6 +424,26 @@ internal sealed class TrayPopupCoordinator
     private TrayPopupController? _lower;
 
     public void Register(TrayPopupController controller) => _controllers.Add(controller);
+
+    public bool? IsStackedAbove(TrayPopupController first, TrayPopupController second) =>
+        _upper == first && _lower == second ? true : _upper == second && _lower == first ? false : null;
+
+    public void RestoreStack(TrayPopupController upper, TrayPopupController lower)
+    {
+        if (PopupPlacementHelper.TryStackAbove(upper.Window, lower.Window))
+        {
+            _upper = upper;
+            _lower = lower;
+        }
+        else
+        {
+            PopupPlacementHelper.MoveBeside(upper.Window, lower.Window);
+        }
+    }
+
+    public bool IsResizingStack(TrayPopupController controller) =>
+        controller == _upper && _lower?.IsResizing == true ||
+        controller == _lower && _upper?.IsResizing == true;
     public void Unregister(TrayPopupController controller)
     {
         Detach(controller);
@@ -407,10 +459,12 @@ internal sealed class TrayPopupCoordinator
             return false;
         }
 
-        if (PopupPlacementHelper.TryStackAbove(moving.Window, neighbor.Window, matchWidth: true))
+        if (PopupPlacementHelper.TryStackAbove(moving.Window, neighbor.Window))
         {
             _upper = moving;
             _lower = neighbor;
+            moving.SetCompactWidth(neighbor.CompactWidth);
+            RepositionStack(moving);
         }
         else
         {
@@ -420,7 +474,9 @@ internal sealed class TrayPopupCoordinator
         return true;
     }
 
-    public bool RepositionStack(TrayPopupController controller)
+    public bool RepositionStack(TrayPopupController controller) => RepositionStack(controller, saveGeometry: true);
+
+    private bool RepositionStack(TrayPopupController controller, bool saveGeometry)
     {
         if (_upper != controller || _lower is not { } lower)
         {
@@ -433,7 +489,47 @@ internal sealed class TrayPopupCoordinator
             PopupPlacementHelper.EnsureWithinWorkingArea(controller.Window);
             PopupPlacementHelper.MoveBeside(controller.Window, lower.Window);
         }
-        controller.SavePopupGeometry();
+        if (saveGeometry)
+        {
+            controller.SavePopupGeometry();
+        }
+        return true;
+    }
+
+    public void ResizeStack(TrayPopupController moving, bool widthChanged)
+    {
+        if (_upper is not { } upper || _lower is not { } lower || (moving != upper && moving != lower))
+        {
+            return;
+        }
+
+        moving.Window.UpdateLayout();
+        if (moving == lower && lower.Window.SizeToContent == SizeToContent.Manual)
+        {
+            PopupPlacementHelper.KeepRoomAbove(lower.Window, upper.Window);
+        }
+        if (widthChanged)
+        {
+            var neighbor = moving == upper ? lower : upper;
+            neighbor.SetCompactWidth(moving.CompactWidth);
+            if (moving == upper)
+            {
+                PopupPlacementHelper.AlignHorizontally(lower.Window, upper.Window);
+            }
+        }
+
+        RepositionStack(upper, saveGeometry: false);
+    }
+
+    public bool FinishResize(TrayPopupController moving)
+    {
+        if (_upper is not { } upper || _lower is not { } lower || (moving != upper && moving != lower))
+        {
+            return false;
+        }
+
+        RepositionStack(upper, saveGeometry: true);
+        lower.SavePopupGeometry();
         return true;
     }
 

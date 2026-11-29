@@ -6,12 +6,14 @@ using Screen = System.Windows.Forms.Screen;
 
 namespace AntigravityQuotaTray.UI;
 
-internal sealed class SessionPopupResize
+internal sealed class PopupResize
 {
     private const int EdgeGrip = 7;
     private readonly Window _window;
     private readonly Action _beginResize;
+    private readonly Action<bool> _resize;
     private readonly Action _endResize;
+    private readonly Func<double> _minimumWidth;
     private ResizeEdge _edges;
     private NativeMethods.RECT _start;
     private NativeMethods.POINT _pointer;
@@ -19,10 +21,12 @@ internal sealed class SessionPopupResize
     private double _scale;
     private IntPtr _handle;
 
-    public SessionPopupResize(Window window, Action beginResize, Action endResize)
+    public PopupResize(Window window, Func<double> minimumWidth, Action beginResize, Action<bool> resize, Action endResize)
     {
         _window = window;
+        _minimumWidth = minimumWidth;
         _beginResize = beginResize;
+        _resize = resize;
         _endResize = endResize;
         window.QueryCursor += OnQueryCursor;
         window.PreviewMouseLeftButtonDown += OnMouseDown;
@@ -96,17 +100,22 @@ internal sealed class SessionPopupResize
 
         var dx = point.X - _pointer.X;
         var dy = point.Y - _pointer.Y;
+        var resizesWidth = (_edges & (ResizeEdge.Left | ResizeEdge.Right)) != 0;
         var (left, right) = ResizeAxis(_start.Left, _start.Right, dx, _area.Left, _area.Right,
-            (int)Math.Ceiling(_window.MinWidth * _scale), _edges.HasFlag(ResizeEdge.Left), _edges.HasFlag(ResizeEdge.Right));
+            (int)Math.Ceiling(_minimumWidth() * _scale), _edges.HasFlag(ResizeEdge.Left), _edges.HasFlag(ResizeEdge.Right));
         var (top, bottom) = ResizeAxis(_start.Top, _start.Bottom, dy, _area.Top, _area.Bottom,
             (int)Math.Ceiling(_window.MinHeight * _scale), _edges.HasFlag(ResizeEdge.Top), _edges.HasFlag(ResizeEdge.Bottom));
-        _window.Width = (right - left) / _scale;
+        if (resizesWidth)
+        {
+            _window.Width = (right - left) / _scale;
+        }
         if (ResizesHeight)
         {
             _window.Height = (bottom - top) / _scale;
         }
 
         NativeMethods.MoveWindowWithoutActivation(_handle, left, top);
+        _resize(resizesWidth);
         e.Handled = true;
     }
 

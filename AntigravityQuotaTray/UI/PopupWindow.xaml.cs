@@ -35,11 +35,14 @@ public partial class PopupWindow : Window
     public bool IsSettingsOpen => _settingsPane.IsOpen;
     public bool IsCreditsChartVisible => CreditsChartSection.Visibility == Visibility.Visible;
     internal double CompactWidth => _settingsPane.CompactWidth;
+    internal void SetCompactWidth(double width) => _settingsPane.SetCompactWidth(width);
 
     public event Action? RefreshRequested;
     public event Action<AppSettings>? SettingsChanged;
     public event Action<bool>? PinChanged;
     internal event Action? Dragged;
+    internal event Action? ResizeStarted;
+    internal event Action<bool>? Resized;
     internal event Action? PositionPinned;
     public event Action? OpenDataFolderRequested;
     public event Action? ExitRequested;
@@ -47,7 +50,9 @@ public partial class PopupWindow : Window
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
-        _settingsPane = new(this, QuotaColumn, SettingsColumn, SettingsPanel);
+        _settingsPane = new(this, SettingsColumn, SettingsPanel);
+        _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
+            widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
         _settings = initialSettings;
         AntigravityHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
         CodexHistoryChart.ModelBreakdownToggled += _ => RebuildChartLegends();
@@ -94,13 +99,19 @@ public partial class PopupWindow : Window
         {
             DragMove();
             _settingsPane.ResetPositionOffset();
-            SizeToContent = SizeToContent.Height;
             Dragged?.Invoke();
         }
         catch (InvalidOperationException)
         {
             // Ignore if mouse button was released before DragMove started
         }
+    }
+
+    private void BeginManualResize()
+    {
+        _settingsPane.ResetPositionOffset();
+        SetPinned(true);
+        ResizeStarted?.Invoke();
     }
 
     public void SetPinned(bool pinned)

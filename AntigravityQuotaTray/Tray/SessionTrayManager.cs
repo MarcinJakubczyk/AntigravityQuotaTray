@@ -39,6 +39,7 @@ internal sealed class SessionTrayManager : IDisposable
     internal event Action<PopupGeometry>? PopupGeometryChanged;
 
     internal bool IsVisible => _notifyIcon.Visible;
+    internal TrayPopupController PopupController => _popupController;
     internal bool IsAnimationActive => _animationTimer.IsEnabled;
     internal int BufferedFrameCount => _iconKey is { IsRunning: true } ? _frames.Length : 0;
 
@@ -48,11 +49,12 @@ internal sealed class SessionTrayManager : IDisposable
         _settings = settings;
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
             () => popup.IsSettingsOpen, coordinator, settings.OpenOnHover, settings.SessionPopupGeometry,
-            rememberSize: true, savedWidth: () => popup.CompactWidth);
+            rememberSize: true, savedWidth: () => popup.CompactWidth, setSavedWidth: popup.SetCompactWidth);
         _popupController.PopupOpening += UpdatePopup;
         _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
         _popup.Dragged += _popupController.OnPopupDragged;
         _popup.ResizeStarted += _popupController.OnPopupResizeStarted;
+        _popup.Resized += _popupController.OnPopupResizing;
         _popup.PositionPinned += _popupController.SavePopupGeometry;
         _popup.PinChanged += _popupController.OnPinChanged;
         _popup.RefreshRequested += RequestRefresh;
@@ -286,6 +288,7 @@ internal sealed class SessionTrayManager : IDisposable
         _popup.PinChanged -= _popupController.OnPinChanged;
         _popup.Dragged -= _popupController.OnPopupDragged;
         _popup.ResizeStarted -= _popupController.OnPopupResizeStarted;
+        _popup.Resized -= _popupController.OnPopupResizing;
         _popup.PositionPinned -= _popupController.SavePopupGeometry;
         _popup.RefreshRequested -= RequestRefresh;
         _popupController.Dispose();
