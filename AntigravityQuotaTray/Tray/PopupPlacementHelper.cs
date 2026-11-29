@@ -96,6 +96,20 @@ internal static class PopupPlacementHelper
                 clampedLeft < existing.Right && clampedLeft + dropped.Width > existing.Left);
     }
 
+    public static bool IsStackedAbove(Window upper, Window lower)
+    {
+        if (!TryGetPlacement(upper, lower, out var handle, out var above, out var below, out var area))
+        {
+            return false;
+        }
+
+        var margin = Pixels(MarginDip, Scale(handle));
+        // Allow one physical pixel for WPF rounding at the stack seam and aligned edge.
+        return Math.Abs(below.Top - above.Bottom - margin) <= 1 &&
+            (Math.Abs(above.Left - below.Left) <= 1 ||
+             (below.Right >= area.Right - margin - 1 && Math.Abs(above.Right - below.Right) <= 1));
+    }
+
     public static bool TryStackAbove(Window window, Window neighbor)
     {
         if (!TryGetPlacement(window, neighbor, out var handle, out var dropped, out var existing, out var area))

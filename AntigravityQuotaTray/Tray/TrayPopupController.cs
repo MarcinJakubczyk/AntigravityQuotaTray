@@ -360,6 +360,10 @@ internal sealed class TrayPopupController : IDisposable
         _placementAnchor = location.HasValue ? null : anchorPx;
         _resizeGraceUntil = 0;
         PopupPlacementHelper.Show(_window, anchorPx, activate, location);
+        if (pinned)
+        {
+            _coordinator.ReconnectStack(this);
+        }
         _popupBounds = PopupPlacementHelper.GetBounds(_window);
 
         if (!pinned)
@@ -441,6 +445,29 @@ internal sealed class TrayPopupCoordinator
         }
     }
 
+    public void ReconnectStack(TrayPopupController opening)
+    {
+        if (_upper is not null)
+        {
+            return;
+        }
+
+        foreach (var other in _controllers.Where(controller => controller != opening && controller.IsPinned))
+        {
+            if (PopupPlacementHelper.IsStackedAbove(opening.Window, other.Window))
+            {
+                RestoreStack(opening, other);
+                return;
+            }
+
+            if (PopupPlacementHelper.IsStackedAbove(other.Window, opening.Window))
+            {
+                RestoreStack(other, opening);
+                return;
+            }
+        }
+    }
+
     public bool IsResizingStack(TrayPopupController controller) =>
         controller == _upper && _lower?.IsResizing == true ||
         controller == _lower && _upper?.IsResizing == true;
@@ -465,6 +492,7 @@ internal sealed class TrayPopupCoordinator
             _lower = neighbor;
             moving.SetCompactWidth(neighbor.CompactWidth);
             RepositionStack(moving);
+            neighbor.SavePopupGeometry();
         }
         else
         {

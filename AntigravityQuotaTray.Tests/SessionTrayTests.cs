@@ -463,6 +463,25 @@ public sealed class SessionTrayTests
                 Assert.Equal(quota.Width, session.Width);
                 Assert.Equal(180, quotaController.CapturePinnedPopup()!.Height);
 
+                var reopened = moveSession ? lowerController : upperController;
+                var originalBounds = PopupPlacementHelper.GetBounds(reopened.Window);
+                reopened.ToggleFromClick();
+                Assert.False(reopened.Window.IsVisible);
+                Assert.Null(coordinator.IsStackedAbove(upperController, lowerController));
+                reopened.ToggleFromClick();
+                SettleLayout(upper);
+                Assert.Equal(originalBounds, PopupPlacementHelper.GetBounds(reopened.Window));
+                Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
+
+                reopened.OnPopupResizeStarted();
+                reopened.Window.Width = 360;
+                reopened.OnPopupResizing(widthChanged: true);
+                reopened.OnPopupDragged();
+                SettleLayout(upper);
+                Assert.Equal(360, upper.Width);
+                Assert.Equal(360, lower.Width);
+                AssertStacked(PopupPlacementHelper.GetBounds(lower)!.Value);
+
                 var savedUpper = upperController.CapturePinnedPopup();
                 var savedLower = lowerController.CapturePinnedPopup();
                 Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
@@ -475,6 +494,16 @@ public sealed class SessionTrayTests
                 Assert.Equal(savedUpper, upperController.CapturePinnedPopup());
                 Assert.Equal(savedLower, lowerController.CapturePinnedPopup());
                 Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
+
+                // A window on the same screen edge with a different vertical gap stays independent.
+                lowerController.ToggleFromClick();
+                var above = PopupPlacementHelper.GetBounds(upper)!.Value;
+                NativeMethods.MoveWindowWithoutActivation(new WindowInteropHelper(upper).Handle,
+                    above.Left, above.Top + 20);
+                upperController.OnPopupDragged();
+                lowerController.ToggleFromClick();
+                SettleLayout(upper);
+                Assert.Null(coordinator.IsStackedAbove(upperController, lowerController));
 
                 void DropAtCorner(Window window, TrayPopupController controller)
                 {
