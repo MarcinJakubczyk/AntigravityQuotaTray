@@ -200,22 +200,6 @@ public sealed class LiveHudStateController
             .ThenByDescending(c => c.CreatedAtUtc)
             .FirstOrDefault();
 
-        if (best is null)
-        {
-            ActiveNotification = null;
-            return previous != ActiveNotification;
-        }
-
-        if (ActiveNotification is { } current)
-        {
-            if (current.EventKey == best.EventKey || (int)best.Kind >= (int)current.Kind)
-            {
-                ActiveNotification = best;
-            }
-
-            return previous != ActiveNotification;
-        }
-
         ActiveNotification = best;
         return previous != ActiveNotification;
     }
@@ -301,9 +285,10 @@ public sealed class LiveHudStateController
                 : QuotaText(receipt.Cost);
         var lastTurn = session.Turns.LastOrDefault();
         var lastReceipt = session.Receipts.LastOrDefault();
+        var interactive = !session.Log.IsNonInteractive && !session.Log.IsSubagent;
 
         // 1. Cache bust (model switch / reload without cache)
-        if (lastTurn is { CacheBust: true } && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
+        if (interactive && lastTurn is { CacheBust: true } && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
         {
             var bustWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, lastTurn.Tokens, lastTurn.Model);
             target.Add(new LiveHudNotification(
@@ -320,8 +305,8 @@ public sealed class LiveHudStateController
                     ? $"Zmiana modelu w „{Shorten(session.Title, 30)}” przeładowała {FormatTokens(lastTurn.Tokens.Fresh)} świeżych tokenów."
                     : $"Model switch in \"{Shorten(session.Title, 30)}\" reloaded {FormatTokens(lastTurn.Tokens.Fresh)} fresh tokens.") + sessionSummary,
                 Advice: pl
-                    ? "Trzymaj jeden model w długiej sesji lub użyj /compact przed przełączeniem."
-                    : "Stick to one model in long sessions or run /compact before switching.",
+                    ? "Jeśli planujesz kolejną zmianę modelu, rozważ najpierw skrócenie kontekstu."
+                    : "If you plan another model switch, consider shortening the context first.",
                 CacheTtl: null,
                 CacheTtlFraction: null,
                 IsCacheCountdown: false,
@@ -329,7 +314,9 @@ public sealed class LiveHudStateController
         }
 
         // 2. Long tool loop in progress
-        if (_showToolLoopNotifications && session.IsRunning && lastReceipt is { StepCount: >= ToolLoopStepThreshold })
+        if (interactive && _showToolLoopNotifications && session.IsRunning &&
+            lastReceipt is { Prompt.CompletedUtc: null, StepCount: >= ToolLoopStepThreshold } &&
+            session.Turns.Any(turn => turn.PromptIndex == lastReceipt.Prompt.Index && turn.ToolCalls is { Count: > 0 }))
         {
             target.Add(new LiveHudNotification(
                 EventKey: $"loop:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
@@ -340,13 +327,13 @@ public sealed class LiveHudStateController
                 AssetFileName: "hud-loop-vortex.png",
                 AccentHex: "#10B981",
                 HeadlineMetric: PromptMetric(lastReceipt),
-                Title: pl ? $"Długa pętla ({lastReceipt.StepCount} kroków)" : $"Long tool loop ({lastReceipt.StepCount} steps)",
+                Title: pl ? $"Długie zadanie ({lastReceipt.StepCount} kroków)" : $"Long prompt ({lastReceipt.StepCount} steps)",
                 Explanation: (pl
-                    ? $"Sesja „{Shorten(session.Title, 28)}” wykonała już {lastReceipt.StepCount} kroków w jednym pytaniu."
-                    : $"\"{Shorten(session.Title, 28)}\" has run {lastReceipt.StepCount} tool steps in a single prompt.") + sessionSummary,
+                    ? $"Sesja „{Shorten(session.Title, 28)}” nadal pracuje nad tym zapytaniem i używała narzędzi."
+                    : $"\"{Shorten(session.Title, 28)}\" is still working on this prompt and has used tools.") + sessionSummary,
                 Advice: pl
-                    ? "Sprawdź, czy agent nie kręci się w kółko; przerwij i doprecyzuj cel."
-                    : "Check if the agent is looping; pause and narrow the next instruction.",
+                    ? "Sprawdź postęp. Jeśli agent utknął, przerwij i doprecyzuj cel."
+                    : "Check the progress. If the agent is stuck, pause and clarify the goal.",
                 CacheTtl: null,
                 CacheTtlFraction: null,
                 IsCacheCountdown: false,
@@ -354,20 +341,19 @@ public sealed class LiveHudStateController
         }
 
         // 3. Heavy query receipt (completed prompt)
-        var isHeavyReceipt = lastReceipt is not null &&
-            !session.IsRunning &&
+        if (lastReceipt is { Prompt.CompletedUtc: { } completedUtc } &&
+            !session.IsRunning && nowUtc - completedUtc <= FreshEventWindow &&
             (WindowPercent(lastReceipt.Cost, weekly) >= HeavyPromptQuotaThreshold ||
-             (!weekly && lastReceipt.Tags.Contains(PromptCostTag.HeavyPrompt)) ||
-             lastReceipt.Tags.Contains(PromptCostTag.HeavyContext));
-
-        if (isHeavyReceipt && lastReceipt is not null && nowUtc - session.LastActivityUtc <= FreshEventWindow)
+             (interactive && ((!weekly && lastReceipt.Tags.Contains(PromptCostTag.HeavyPrompt)) ||
+                              lastReceipt.Tags.Contains(PromptCostTag.HeavyContext)))))
         {
-            var isNewOrExisting = !_hasPrimed || baseline is null || baseline.WasRunning || session.Receipts.Count > baseline.ReceiptCount ||
-                (ActiveNotification?.EventKey == $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}");
+            var isNewOrExisting = !interactive || !_hasPrimed || baseline is null || baseline.WasRunning ||
+                session.Receipts.Count > baseline.ReceiptCount ||
+                ActiveNotification?.EventKey == $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}";
             if (isNewOrExisting)
             {
-                var needsCompact = !session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
-                var nonInteractiveHeavy = session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
+                var needsCompact = interactive && session.ContextTokens >= CompactionThreshold;
+                var receiptTtl = interactive && _showCacheTtlCountdown ? session.CacheTtl : null;
                 target.Add(new LiveHudNotification(
                     EventKey: $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
                     Kind: LiveHudKind.HeavyQueryReceipt,
@@ -377,24 +363,25 @@ public sealed class LiveHudStateController
                     AssetFileName: "hud-query-receipt.png",
                     AccentHex: "#F59E0B",
                     HeadlineMetric: PromptMetric(lastReceipt),
-                    Title: pl ? "Rachunek za ciężkie zapytanie" : "Heavy prompt receipt",
+                    Title: interactive
+                        ? (pl ? "Rachunek za ciężkie zapytanie" : "Heavy prompt receipt")
+                        : (pl ? "Koszt zadania w tle" : "Background task cost"),
                     Explanation: (pl
-                        ? $"{lastReceipt.StepCount} kroków · kontekst {FormatTokens(session.ContextTokens)} · {FormatTokens(lastReceipt.Tokens.Total)} tok."
-                        : $"{lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.") + sessionSummary,
+                        ? $"„{Shorten(session.Title, 28)}” · {lastReceipt.StepCount} kroków · kontekst {FormatTokens(session.ContextTokens)} · {FormatTokens(lastReceipt.Tokens.Total)} tok."
+                        : $"\"{Shorten(session.Title, 28)}\" · {lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.") + sessionSummary,
                     Advice: needsCompact
                         ? (pl ? "Kontekst przekroczył 80k — uruchom /compact przed kolejnym pytaniem." : "Context exceeded 80k — run /compact before the next prompt.")
-                        : nonInteractiveHeavy
-                            ? (pl ? "Długi przebieg bez interakcji — dziel kolejne zadania na mniejsze etapy." : "Large non-interactive run — split future tasks into smaller stages.")
-                            : (pl ? "Kliknij kartę, aby obejrzeć rozbicie kroków i oszczędności." : "Click to inspect step breakdown and Cost Coach tips."),
-                    CacheTtl: session.CacheTtl,
-                    CacheTtlFraction: ComputeTtlFraction(session.CacheTtl),
-                    IsCacheCountdown: session.CacheTtl is { TotalSeconds: > 0 },
-                    CreatedAtUtc: session.LastActivityUtc));
+                        : (pl ? "Kliknij kartę, aby sprawdzić szczegóły użycia." : "Click the card to inspect usage details."),
+                    CacheTtl: receiptTtl,
+                    CacheTtlFraction: ComputeTtlFraction(receiptTtl),
+                    IsCacheCountdown: receiptTtl is { TotalSeconds: > 0 },
+                    CreatedAtUtc: completedUtc));
             }
         }
 
         // 4-6. Fire & Ice Cache TTL notifications (only when enabled & session is idle with meaningful context)
-        if (!_showCacheTtlCountdown || session.IsRunning || session.ContextTokens < HeavyContextThreshold)
+        if (!interactive || !_showCacheTtlCountdown || session.IsRunning || session.ContextTokens < HeavyContextThreshold ||
+            session.Log.CacheInvalidated || session.Log.LastCacheActivityUtc is not { } lastCacheActivity)
         {
             return;
         }
@@ -404,12 +391,11 @@ public sealed class LiveHudStateController
 
         if (session.CacheWarmth == CacheWarmthState.Cold)
         {
-            var justExpired = (baseline is not null && baseline.CacheWarmth != CacheWarmthState.Cold) ||
-                (nowUtc - session.LastActivityUtc <= CacheLifetime + TimeSpan.FromMinutes(3));
-            if (justExpired)
+            var expiredAt = lastCacheActivity + CacheLifetime;
+            if (nowUtc >= expiredAt && nowUtc - expiredAt <= TimeSpan.FromMinutes(3))
             {
                 target.Add(new LiveHudNotification(
-                    EventKey: $"cold:{session.Provider}:{session.Id}:{session.LastActivityUtc.ToUnixTimeSeconds()}",
+                    EventKey: $"cold:{session.Provider}:{session.Id}:{lastCacheActivity.ToUnixTimeSeconds()}",
                     Kind: LiveHudKind.CacheCold,
                     Provider: session.Provider,
                     SessionId: session.Id,
@@ -419,15 +405,15 @@ public sealed class LiveHudStateController
                     HeadlineMetric: pl ? $"~{reloadQuota} przy wznowieniu" : $"~{reloadQuota} on resume",
                     Title: pl ? "Cache sesji wystygł" : "Session cache expired",
                     Explanation: pl
-                        ? $"Kontekst {FormatTokens(session.ContextTokens)} w „{Shorten(session.Title, 26)}” wymaga pełnego przeładowania."
-                        : $"{FormatTokens(session.ContextTokens)} context in \"{Shorten(session.Title, 26)}\" will reload cold.",
+                        ? $"Wznowienie „{Shorten(session.Title, 26)}” może przeładować {FormatTokens(session.ContextTokens)} tokenów kontekstu."
+                        : $"Resuming \"{Shorten(session.Title, 26)}\" may reload {FormatTokens(session.ContextTokens)} context tokens.",
                     Advice: pl
-                        ? "Rozważ /compact albo nowy wątek, jeśli zmieniasz temat."
-                        : "Consider /compact or a fresh thread if switching topics.",
+                        ? "Jeśli zmieniasz temat, zacznij nowy wątek."
+                        : "If you're switching topics, start a fresh thread.",
                     CacheTtl: TimeSpan.Zero,
                     CacheTtlFraction: 0.0,
                     IsCacheCountdown: true,
-                    CreatedAtUtc: session.LastActivityUtc + CacheLifetime));
+                    CreatedAtUtc: expiredAt));
             }
         }
         else if (session.CacheWarmth == CacheWarmthState.Cooling && session.CacheTtl is { TotalSeconds: > 0 } coolingTtl)
@@ -446,8 +432,8 @@ public sealed class LiveHudStateController
                     ? $"Cache dla {FormatTokens(session.ContextTokens)} wygaśnie za {FormatTtl(coolingTtl)}."
                     : $"Cache for {FormatTokens(session.ContextTokens)} expires in {FormatTtl(coolingTtl)}.",
                 Advice: pl
-                    ? "Wyślij kolejne pytanie teraz, aby uniknąć pełnego przeładowania."
-                    : "Send your next prompt now to avoid a cold context reload.",
+                    ? "Jeśli masz już kolejne powiązane pytanie, możesz jeszcze wykorzystać cache."
+                    : "If your next related prompt is ready, it can still reuse the cache.",
                 CacheTtl: coolingTtl,
                 CacheTtlFraction: ComputeTtlFraction(coolingTtl),
                 IsCacheCountdown: true,
@@ -469,8 +455,8 @@ public sealed class LiveHudStateController
                     ? $"Kontekst {FormatTokens(session.ContextTokens)} jest ciepły jeszcze przez {FormatTtl(hotTtl)}."
                     : $"{FormatTokens(session.ContextTokens)} context stays warm for {FormatTtl(hotTtl)}.",
                 Advice: pl
-                    ? "Kontynuuj w oknie 5 min, żeby płacić 10% za odczyt z cache."
-                    : "Continue within 5 min to keep paying 10% cached input cost.",
+                    ? "Kolejne powiązane pytanie może wykorzystać ten cache."
+                    : "Your next related prompt may reuse this cache.",
                 CacheTtl: hotTtl,
                 CacheTtlFraction: ComputeTtlFraction(hotTtl),
                 IsCacheCountdown: true,
@@ -485,10 +471,8 @@ public sealed class LiveHudStateController
             var key = MakeSessionKey(session.Provider, session.Id);
             _baselines[key] = new SessionBaseline(
                 session.IsRunning,
-                session.CacheWarmth,
                 session.Receipts.Count,
-                session.Turns.Count,
-                session.LastActivityUtc);
+                session.Turns.Count);
         }
     }
 
@@ -529,8 +513,6 @@ public sealed class LiveHudStateController
 
     private sealed record SessionBaseline(
         bool WasRunning,
-        CacheWarmthState CacheWarmth,
         int ReceiptCount,
-        int TurnCount,
-        DateTimeOffset LastActivityUtc);
+        int TurnCount);
 }

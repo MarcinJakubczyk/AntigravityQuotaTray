@@ -74,6 +74,95 @@ public sealed class LiveHudTests
         Assert.Equal("hud-cache-frost.png", controller.ActiveNotification.AssetFileName);
     }
 
+    [Theory]
+    [InlineData(CacheWarmthState.Hot)]
+    [InlineData(CacheWarmthState.Cooling)]
+    [InlineData(CacheWarmthState.Cold)]
+    public void SubagentCacheAlertsDoNotDisplaceInteractiveAlerts(CacheWarmthState warmth)
+    {
+        var worker = BuildSession(AiProvider.Codex, "worker", "Background work", SessionRunState.Idle,
+            warmth, warmth == CacheWarmthState.Cold ? TimeSpan.Zero : TimeSpan.FromSeconds(50),
+            110_000, [], [], BaseTime.AddMinutes(-6));
+        worker = worker with { Log = worker.Log with { IsSubagent = true } };
+        var root = BuildSession(AiProvider.Codex, "root", "Interactive chat", SessionRunState.Idle,
+            CacheWarmthState.Hot, TimeSpan.FromMinutes(3), 90_000, [], [], BaseTime.AddMinutes(-2));
+        var controller = new LiveHudStateController();
+
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, worker)));
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, worker, root)));
+        Assert.Equal(root.Id, controller.ActiveNotification?.SessionId);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(1, true)]
+    [InlineData(9, false)]
+    public void ColdCacheAlertRequiresARecentExpiryFromKnownCacheActivity(int? cacheAgeMinutes, bool invalidated)
+    {
+        var session = BuildSession(AiProvider.Codex, "root", "Interactive chat", SessionRunState.Idle,
+            CacheWarmthState.Cold, TimeSpan.Zero, 90_000, [], [], BaseTime.AddSeconds(-10));
+        session = session with
+        {
+            Log = session.Log with
+            {
+                LastCacheActivityUtc = cacheAgeMinutes is { } age ? BaseTime.AddMinutes(-age) : null,
+                CacheInvalidated = invalidated
+            }
+        };
+
+        var controller = new LiveHudStateController();
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+    }
+
+    [Fact]
+    public void BackgroundWorkOnlyShowsAReceiptAfterSignificantQuotaUseAndCompletion()
+    {
+        var controller = new LiveHudStateController();
+        var session = BuildToolLoopSession() with { ContextTokens = 110_000, CacheTtl = TimeSpan.FromMinutes(4) };
+        var bust = session.Turns[0] with { ModelChanged = true };
+        session = session with
+        {
+            Log = session.Log with { IsNonInteractive = true, IsSubagent = true, Turns = [bust] }
+        };
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+
+        var receipt = session.Receipts[0] with
+        {
+            Prompt = session.Receipts[0].Prompt with { CompletedUtc = BaseTime.AddSeconds(1) },
+            Tags = [PromptCostTag.HeavyContext]
+        };
+        session = session with { RunState = SessionRunState.Idle, Receipts = [receipt] };
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddSeconds(1), session)));
+
+        session = session with { Receipts = [receipt with { Cost = new QuotaCost(0, 3.2) }] };
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime.AddSeconds(2), session)));
+        var notification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal("Background task cost", notification.Title);
+        Assert.Equal("3.2% of weekly quota", notification.HeadlineMetric);
+        Assert.Contains("Session logs", notification.Explanation);
+        Assert.Equal("Click the card to inspect usage details.", notification.Advice);
+        Assert.Null(notification.CacheTtl);
+        Assert.False(notification.IsCacheCountdown);
+    }
+
+    [Fact]
+    public void LongPromptAlertRequiresToolsFromTheActivePrompt()
+    {
+        var controller = new LiveHudStateController();
+        var session = BuildToolLoopSession();
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        Assert.Equal(LiveHudKind.ToolLoop, controller.ActiveNotification?.Kind);
+
+        var unfinished = session.Receipts[0];
+        var completed = unfinished with { Prompt = unfinished.Prompt with { CompletedUtc = BaseTime } };
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session with { Receipts = [completed] })));
+        Assert.Null(controller.ActiveNotification);
+
+        var toolFromOlderPrompt = session.Turns[0] with { PromptIndex = 0 };
+        session = session with { Log = session.Log with { Turns = [toolFromOlderPrompt] } };
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+    }
+
     [Fact]
     public void CodexHudUsesTheReportedWindowAndShowsTheSessionTotalSeparately()
     {
@@ -113,7 +202,11 @@ public sealed class LiveHudTests
     public void AHeavyWeeklyCodexPromptTriggersAReceiptWithoutFiveHourUsage()
     {
         var session = BuildToolLoopSession();
-        var receipt = session.Receipts[0] with { Cost = new QuotaCost(0, 3.2) };
+        var receipt = session.Receipts[0] with
+        {
+            Prompt = session.Receipts[0].Prompt with { CompletedUtc = BaseTime },
+            Cost = new QuotaCost(0, 3.2)
+        };
         session = session with { RunState = SessionRunState.Idle, Receipts = [receipt] };
         var controller = new LiveHudStateController();
 
@@ -416,7 +509,7 @@ public sealed class LiveHudTests
     private static ConversationSession BuildToolLoopSession()
     {
         var receipt = new UserPromptReceipt(
-            new SessionPrompt(1, "Inspect session logs", BaseTime.AddMinutes(-1), BaseTime),
+            new SessionPrompt(1, "Inspect session logs", BaseTime.AddMinutes(-1), null),
             StepCount: 16,
             Tokens: new SessionTokenUsage(8_000, 0, 1_000),
             WeightedTokens: 9_000,
@@ -427,7 +520,9 @@ public sealed class LiveHudTests
             Tags: [PromptCostTag.ToolLoop],
             Delegations: []);
         return BuildSession(AiProvider.Codex, "loop", "Session logs", SessionRunState.RunningTools,
-            CacheWarmthState.Hot, null, 10_000, [], [receipt], BaseTime);
+            CacheWarmthState.Hot, null, 10_000,
+            [new SessionTurn(BaseTime, "gpt-6.2-sol", receipt.Tokens, PromptIndex: 1, ToolCalls: ["read"])],
+            [receipt], BaseTime);
     }
 
     private static void WaitForHudAnimation()
