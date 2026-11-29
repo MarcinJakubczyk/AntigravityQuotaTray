@@ -32,7 +32,6 @@ public partial class App : Application
     private Task<IReadOnlyList<ModelUsageEvent>>? _modelReadTask;
     private CodexQuotaReading? _displayedCodex;
     private DateTimeOffset _lastTickUtc;
-    private bool _manualAntigravityPending;
     private bool _powerEventsSubscribed;
     private bool _shuttingDown;
     private PopupWindow? _popup;
@@ -46,7 +45,6 @@ public partial class App : Application
     private DispatcherTimer? _pollTimer;
 
     private static readonly TimeSpan CodexPollInterval = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan IdeCheckInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan AntigravityRetryInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PopupRefreshCooldown = TimeSpan.FromSeconds(15);
 
@@ -55,7 +53,6 @@ public partial class App : Application
     private bool _historyLoading;
     private bool _historyDirty;
     private TimeSpan _configuredPollInterval;
-    private bool _pausePollingWhenIdeClosed;
     private DateTimeOffset _lastPruneUtc = DateTimeOffset.MinValue;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -85,7 +82,6 @@ public partial class App : Application
 
             _settings = _settingsStore.Load();
             _configuredPollInterval = AntigravityPollInterval;
-            _pausePollingWhenIdeClosed = _settings.PausePollingWhenIdeClosed;
             if (!System.IO.File.Exists(_settingsStore.FilePath))
             {
                 _settingsStore.Save(_settings);
@@ -178,13 +174,14 @@ public partial class App : Application
             return;
         }
 
-        _popup.RefreshRequested += () => RequestQuotaRefresh(manual: true);
+        _popup.RefreshRequested += RequestQuotaRefresh;
         _popup.SettingsChanged += OnSettingsChanged;
         _popup.OpenDataFolderRequested += OpenDataFolder;
         _popup.ExitRequested += ShutdownApp;
 
-        _trayManager.RefreshRequested += () => RequestQuotaRefresh(manual: true);
+        _trayManager.RefreshRequested += RequestQuotaRefresh;
         _trayManager.PopupOpening += OnPopupOpening;
+        _trayManager.SessionSettingsRequested += _sessionTrayManager.ShowSettings;
         _trayManager.AutostartToggledFromMenu += OnAutostartToggledFromMenu;
         _trayManager.CodexTrayIconToggledFromMenu += enabled =>
         {
@@ -216,6 +213,7 @@ public partial class App : Application
         if (_sessionPopup is not null)
         {
             _sessionPopup.IsVisibleChanged += OnSessionPopupVisibilityChanged;
+            _sessionPopup.SettingsChanged += OnSettingsChanged;
         }
 
         if (_hudWindow is not null)
@@ -372,20 +370,15 @@ public partial class App : Application
     internal static bool IsProviderActive(ProviderDetectionMode mode, Func<bool> detect) =>
         mode == ProviderDetectionMode.Enabled || (mode == ProviderDetectionMode.AutoDetect && detect());
 
-    internal static bool ShouldPollAntigravity(
-        bool active, bool manual, bool pauseWhenIdeClosed, Func<bool> isIdeRunning) =>
-        active && (manual || !pauseWhenIdeClosed || isIdeRunning());
-
     private TimeSpan AntigravityPollInterval => TimeSpan.FromMinutes(_settings.PollIntervalMinutes);
 
-    private void RequestQuotaRefresh(bool manual = false)
+    private void RequestQuotaRefresh()
     {
         if (_shuttingDown)
         {
             return;
         }
 
-        _manualAntigravityPending |= manual;
         var now = _pollClock.Elapsed;
         _antigravityPoll.BringForward(now);
         _codexPoll.BringForward(now);
@@ -452,21 +445,13 @@ public partial class App : Application
 
         if (checkAntigravity)
         {
-            var manual = _manualAntigravityPending;
-            _manualAntigravityPending = false;
-            if (ShouldPollAntigravity(providers.Antigravity, manual, _settings.PausePollingWhenIdeClosed,
-                    AgyQuotaFetcher.IsIdeRunning))
+            if (providers.Antigravity)
             {
                 _ = RefreshAntigravityAsync();
             }
             else
             {
                 _antigravityPoll.Complete();
-                _antigravityPoll.BringForward(now + IdeCheckInterval);
-                if (providers.Antigravity && _modelReadTask is not { IsCompleted: false })
-                {
-                    _ = RefreshAntigravityModelsAsync();
-                }
             }
         }
 
@@ -761,8 +746,7 @@ public partial class App : Application
         }
 
         var providers = DetectProviders();
-        var changed = _providers != providers || _pausePollingWhenIdeClosed != updated.PausePollingWhenIdeClosed;
-        _pausePollingWhenIdeClosed = updated.PausePollingWhenIdeClosed;
+        var changed = _providers != providers;
         _providers = providers;
         UpdateDisplay();
         if (changed)

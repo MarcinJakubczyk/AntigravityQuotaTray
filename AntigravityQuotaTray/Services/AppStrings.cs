@@ -55,6 +55,10 @@ public sealed record StringBundle(
     string StyleDualBars,
     string StyleRingGauge,
     string ShowSessionMonitorIcon,
+    string SessionSettings,
+    string EnableLiveHud,
+    string ShowToolLoopHud,
+    string ShowCacheTtlHud,
     string SessionIconStyleLabel,
     string SessionStyleRing,
     string SessionStyleCacheBar,
@@ -101,7 +105,6 @@ public sealed record StringBundle(
     string ProviderEnabled,
     string ProviderDisabled,
     string PrimarySourceAuto,
-    string PausePollingWhenIdeClosed,
     string LegendCodexWeekly,
     string ModelActivity)
 {
@@ -184,7 +187,11 @@ public static class AppStrings
         ExitAppBtn: "Exit application",
         MenuRefreshNow: "Refresh now",
         MenuSeparateCodexTrayIcon: "Separate OpenAI Codex tray icon",
-        ShowSessionMonitorIcon: "Show second tray icon for Session Monitor",
+        ShowSessionMonitorIcon: "Show Session Monitor icon in the system tray",
+        SessionSettings: "Session Monitor settings",
+        EnableLiveHud: "Floating Fire & Ice HUD notifications",
+        ShowToolLoopHud: "HUD notifications for long tool loops",
+        ShowCacheTtlHud: "Show 5-minute cache countdown on HUD",
         SessionIconStyleLabel: "Session Monitor icon style",
         SessionStyleRing: "Context fill ring",
         SessionStyleCacheBar: "Context number and cache bar",
@@ -225,7 +232,6 @@ public static class AppStrings
         ProviderEnabled: "Enabled",
         ProviderDisabled: "Disabled",
         PrimarySourceAuto: "Automatic",
-        PausePollingWhenIdeClosed: "Pause Antigravity polling when the IDE is closed",
         LegendCodexWeekly: "Codex weekly",
         ModelActivity: "Model activity");
 
@@ -286,7 +292,11 @@ public static class AppStrings
         ExitAppBtn: "Zamknij aplikację",
         MenuRefreshNow: "Odśwież teraz",
         MenuSeparateCodexTrayIcon: "Osobna ikona OpenAI Codex w trayu",
-        ShowSessionMonitorIcon: "Pokaż drugą ikonę monitora sesji w trayu",
+        ShowSessionMonitorIcon: "Pokaż ikonę Monitora sesji w zasobniku",
+        SessionSettings: "Ustawienia Monitora sesji",
+        EnableLiveHud: "Pływające powiadomienia HUD „Ogień i Lód”",
+        ShowToolLoopHud: "Powiadomienia HUD o długich pętlach",
+        ShowCacheTtlHud: "Pokaż odliczanie 5 minut cache na HUD",
         SessionIconStyleLabel: "Styl ikony monitora sesji",
         SessionStyleRing: "Pierścień wypełnienia kontekstu",
         SessionStyleCacheBar: "Rozmiar kontekstu i pasek cache",
@@ -327,7 +337,6 @@ public static class AppStrings
         ProviderEnabled: "Włączony",
         ProviderDisabled: "Wyłączony",
         PrimarySourceAuto: "Automatyczne",
-        PausePollingWhenIdeClosed: "Wstrzymuj odpytywanie po zamknięciu Antigravity",
         LegendCodexWeekly: "Codex tyg.",
         ModelActivity: "Aktywność modeli");
 

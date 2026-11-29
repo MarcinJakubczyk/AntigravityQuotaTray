@@ -397,9 +397,13 @@ public sealed class SessionTrayTests
             using var tray = new SessionTrayManager(popup, settings, new TrayPopupCoordinator());
             try
             {
-                limits.SettingsChanged += tray.ApplySettings;
-                var checkbox = Assert.IsType<CheckBox>(limits.FindName("ShowSessionIconCheck"));
-                var styles = Assert.IsType<ComboBox>(limits.FindName("SessionStyleCombo"));
+                popup.SettingsChanged += tray.ApplySettings;
+                Assert.Null(limits.FindName("ShowSessionIconCheck"));
+                Assert.Null(limits.FindName("EnableLiveHudCheck"));
+                Assert.Null(limits.FindName("PausePollingCheck"));
+                var checkbox = Assert.IsType<CheckBox>(popup.FindName("ShowSessionIconCheck"));
+                var styles = Assert.IsType<ComboBox>(popup.FindName("SessionStyleCombo"));
+                Assert.Equal("Show Session Monitor icon in the system tray", checkbox.Content);
                 var running = CreateSession() with { RunState = SessionRunState.RunningTools };
                 Assert.True(tray.IsVisible);
                 Assert.False(tray.IsAnimationActive);
@@ -414,6 +418,11 @@ public sealed class SessionTrayTests
                 Assert.False(tray.IsAnimationActive);
                 Assert.Equal(0, tray.BufferedFrameCount);
 
+                tray.ShowSettings();
+                Assert.True(popup.IsVisible);
+                Assert.True(popup.IsSettingsOpen);
+                Assert.False(tray.IsVisible);
+
                 styles.SelectedIndex = 2;
                 Assert.Equal(SessionIconStyle.TokenSparkBars, settings.SessionIconStyle);
                 checkbox.IsChecked = true;
@@ -425,6 +434,21 @@ public sealed class SessionTrayTests
                 Assert.False(tray.IsAnimationActive);
                 Assert.Equal(0, tray.BufferedFrameCount);
                 Assert.True(tray.IsVisible);
+
+                var hud = Assert.IsType<CheckBox>(popup.FindName("EnableLiveHudCheck"));
+                var loop = Assert.IsType<CheckBox>(popup.FindName("ShowToolLoopHudCheck"));
+                var countdown = Assert.IsType<CheckBox>(popup.FindName("ShowCacheTtlHudCheck"));
+                hud.IsChecked = true;
+                Assert.True(loop.IsEnabled);
+                Assert.True(countdown.IsEnabled);
+                loop.IsChecked = false;
+                countdown.IsChecked = false;
+                hud.IsChecked = false;
+                Assert.False(settings.EnableLiveHudNotifications);
+                Assert.False(settings.ShowToolLoopHudNotifications);
+                Assert.False(settings.ShowCacheTtlHudCountdown);
+                Assert.False(loop.IsEnabled);
+                Assert.False(countdown.IsEnabled);
             }
             finally
             {

@@ -13,6 +13,7 @@ public sealed class TrayManager : IDisposable
     private readonly PopupWindow _popup;
     private readonly ToolStripMenuItem _refreshMenuItem;
     private readonly ToolStripMenuItem _toggleMenuItem;
+    private readonly ToolStripMenuItem _sessionSettingsMenuItem;
     private readonly ToolStripMenuItem _autostartMenuItem;
     private readonly ToolStripMenuItem _codexIconMenuItem;
     private readonly ToolStripMenuItem _openFolderMenuItem;
@@ -25,6 +26,7 @@ public sealed class TrayManager : IDisposable
 
     public event Action? RefreshRequested;
     public event Action? PopupOpening;
+    internal event Action? SessionSettingsRequested;
     public event Action<bool>? AutostartToggledFromMenu;
     public event Action<bool>? CodexTrayIconToggledFromMenu;
     public event Action? OpenDataFolderRequested;
@@ -59,6 +61,9 @@ public sealed class TrayManager : IDisposable
         _toggleMenuItem = new ToolStripMenuItem();
         _toggleMenuItem.Click += (_, _) => _popupController.ToggleFromClick();
 
+        _sessionSettingsMenuItem = new ToolStripMenuItem();
+        _sessionSettingsMenuItem.Click += (_, _) => SessionSettingsRequested?.Invoke();
+
         _autostartMenuItem = new ToolStripMenuItem
         {
             Checked = initialSettings.AutostartEnabled,
@@ -83,6 +88,7 @@ public sealed class TrayManager : IDisposable
 
         _menu.Items.Add(_refreshMenuItem);
         _menu.Items.Add(_toggleMenuItem);
+        _menu.Items.Add(_sessionSettingsMenuItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_codexIconMenuItem);
         _menu.Items.Add(_autostartMenuItem);
@@ -165,6 +171,7 @@ public sealed class TrayManager : IDisposable
         _refreshMenuItem.Text = s.MenuRefreshNow;
         _codexIconMenuItem.Text = s.MenuSeparateCodexTrayIcon;
         _toggleMenuItem.Text = s.MenuToggleWindow;
+        _sessionSettingsMenuItem.Text = s.SessionSettings;
         _autostartMenuItem.Text = s.MenuAutostart;
         _openFolderMenuItem.Text = s.MenuOpenDataFolder;
         _exitMenuItem.Text = s.MenuExit;

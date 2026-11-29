@@ -440,15 +440,7 @@ public partial class PopupWindow : Window
             SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
             ShowCodexIconCheck.IsChecked = settings.ShowCodexTrayIcon;
-            PausePollingCheck.IsChecked = settings.PausePollingWhenIdeClosed;
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
-            ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
-            SelectComboByTag(SessionStyleCombo, settings.SessionIconStyle.ToString());
-            EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
-            ShowToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
-            ShowToolLoopHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
-            ShowCacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
-            ShowCacheTtlHudCheck.IsEnabled = settings.EnableLiveHudNotifications;
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
         }
@@ -511,27 +503,11 @@ public partial class PopupWindow : Window
         ((ComboBoxItem)PrimarySourceCombo.Items[2]).Content = "Antigravity Claude & GPT";
         ((ComboBoxItem)PrimarySourceCombo.Items[3]).Content = "OpenAI Codex";
         ShowCodexIconCheck.Content = s.MenuSeparateCodexTrayIcon;
-        PausePollingCheck.Content = s.PausePollingWhenIdeClosed;
 
         TrayStyleLabelText.Text = s.TrayStyleLabel;
         StyleNumberItem.Content = s.StyleNumberWithWeeklyBar;
         StyleDualBarsItem.Content = s.StyleDualBars;
         StyleRingGaugeItem.Content = s.StyleRingGauge;
-        ShowSessionIconCheck.Content = s.ShowSessionMonitorIcon;
-        SessionStyleLabelText.Text = s.SessionIconStyleLabel;
-        SessionRingItem.Content = s.SessionStyleRing;
-        SessionCacheBarItem.Content = s.SessionStyleCacheBar;
-        SessionSparkBarsItem.Content = s.SessionStyleSparkBars;
-        EnableLiveHudCheck.Content = language == AppLanguage.Pl
-            ? "Pływające powiadomienia HUD „Ogień i Lód”"
-            : "Floating Fire & Ice HUD notifications";
-        ShowToolLoopHudCheck.Content = language == AppLanguage.Pl
-            ? "Powiadomienia HUD o długich pętlach"
-            : "HUD notifications for long tool loops";
-        ShowCacheTtlHudCheck.Content = language == AppLanguage.Pl
-            ? "Odliczanie 5-min TTL cache na HUD"
-            : "Show 5-min cache TTL countdown on HUD";
-
         OpenOnHoverCheck.Content = s.OpenOnHoverCheck;
         AutostartCheck.Content = s.AutostartCheck;
         OpenDataFolderBtn.Content = s.OpenDataFolderBtn;
@@ -735,13 +711,6 @@ public partial class PopupWindow : Window
         SettingsChanged?.Invoke(_settings);
     }
 
-    private void OnPausePollingChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.PausePollingWhenIdeClosed = PausePollingCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
-    }
-
     private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSettingEvents) return;
@@ -775,46 +744,6 @@ public partial class PopupWindow : Window
             _settings.TrayIconStyle = style;
             SettingsChanged?.Invoke(_settings);
         }
-    }
-
-    private void OnShowSessionIconChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.ShowSessionMonitorIcon = ShowSessionIconCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
-    }
-
-    private void OnSessionStyleChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_suppressSettingEvents && SessionStyleCombo.SelectedItem is ComboBoxItem item &&
-            Enum.TryParse<SessionIconStyle>(item.Tag?.ToString(), out var style))
-        {
-            _settings.SessionIconStyle = style;
-            SettingsChanged?.Invoke(_settings);
-        }
-    }
-
-    private void OnEnableLiveHudChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.EnableLiveHudNotifications = EnableLiveHudCheck.IsChecked == true;
-        ShowToolLoopHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
-        ShowCacheTtlHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
-        SettingsChanged?.Invoke(_settings);
-    }
-
-    private void OnShowToolLoopHudChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.ShowToolLoopHudNotifications = ShowToolLoopHudCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
-    }
-
-    private void OnShowCacheTtlHudChanged(object sender, RoutedEventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.ShowCacheTtlHudCountdown = ShowCacheTtlHudCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
     }
 
     private void OnOpenOnHoverChanged(object sender, RoutedEventArgs e)

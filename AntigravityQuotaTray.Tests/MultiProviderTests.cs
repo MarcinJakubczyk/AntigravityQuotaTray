@@ -194,7 +194,6 @@ public sealed class MultiProviderTests : IDisposable
         var legacy = store.Load();
         Assert.Equal(1, legacy.PollIntervalMinutes);
         Assert.Equal(AppLanguage.Pl, legacy.Language);
-        Assert.True(legacy.PausePollingWhenIdeClosed);
         Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.Auto, legacy.PrimaryQuotaSource);
@@ -204,7 +203,7 @@ public sealed class MultiProviderTests : IDisposable
         File.WriteAllText(store.FilePath, """
             {"PollIntervalMinutes":0,"ChartRangeHours":7,"CodexChartRangeHours":-1,"Language":"Pl",
              "AntigravityProviderMode":"unknown","CodexProviderMode":99,"PrimaryQuotaSource":{"bad":true},
-             "PausePollingWhenIdeClosed":false}
+             "PausePollingWhenIdeClosed":true}
             """);
         var validated = store.Load();
         Assert.Equal(AppSettings.DefaultPollIntervalMinutes, validated.PollIntervalMinutes);
@@ -214,7 +213,6 @@ public sealed class MultiProviderTests : IDisposable
         Assert.Equal(ProviderDetectionMode.AutoDetect, validated.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.AutoDetect, validated.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.Auto, validated.PrimaryQuotaSource);
-        Assert.False(validated.PausePollingWhenIdeClosed);
 
         validated.AntigravityProviderMode = ProviderDetectionMode.Disabled;
         validated.CodexProviderMode = ProviderDetectionMode.Enabled;
@@ -222,30 +220,17 @@ public sealed class MultiProviderTests : IDisposable
         validated.CodexChartRangeHours = 168;
         validated.ShowCodexTrayIcon = true;
         store.Save(validated);
+        Assert.DoesNotContain("PausePollingWhenIdeClosed", File.ReadAllText(store.FilePath));
         var reloaded = store.Load();
         Assert.Equal(ProviderDetectionMode.Disabled, reloaded.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.Enabled, reloaded.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.OpenAiCodex, reloaded.PrimaryQuotaSource);
         Assert.Equal(168, reloaded.CodexChartRangeHours);
         Assert.True(reloaded.ShowCodexTrayIcon);
-        Assert.False(reloaded.PausePollingWhenIdeClosed);
 
         reloaded.ShowCodexTrayIcon = false;
         store.Save(reloaded);
         Assert.False(store.Load().ShowCodexTrayIcon);
-    }
-
-    [Theory]
-    [InlineData(false, false, true, true, false)]
-    [InlineData(false, true, true, true, false)]
-    [InlineData(true, false, true, false, false)]
-    [InlineData(true, false, true, true, true)]
-    [InlineData(true, true, true, false, true)]
-    [InlineData(true, false, false, false, true)]
-    public void PollingPolicy_RespectsProviderModeAndManualRefresh(
-        bool active, bool manual, bool pause, bool running, bool expected)
-    {
-        Assert.Equal(expected, App.ShouldPollAntigravity(active, manual, pause, () => running));
     }
 
     [Fact]

@@ -270,7 +270,6 @@ public sealed class AppSettings
     internal const int MaxPollIntervalMinutes = 60;
 
     public int PollIntervalMinutes { get; set; } = DefaultPollIntervalMinutes;
-    public bool PausePollingWhenIdeClosed { get; set; } = true;
     public ProviderDetectionMode AntigravityProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public ProviderDetectionMode CodexProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;

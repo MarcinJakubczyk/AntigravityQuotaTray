@@ -47,108 +47,6 @@
                 </Setter>
             </Style>
 
-            <Style TargetType="CheckBox">
-                <Setter Property="Foreground" Value="#D4D4D8" />
-                <Setter Property="FontSize" Value="11.5" />
-                <Setter Property="Cursor" Value="Hand" />
-            </Style>
-
-            <Style TargetType="ComboBox">
-                <Setter Property="Foreground" Value="#F4F4F5" />
-                <Setter Property="Background" Value="#27272A" />
-                <Setter Property="BorderBrush" Value="#3F3F46" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Padding" Value="8,4" />
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ComboBox">
-                            <Grid>
-                                <ToggleButton x:Name="ToggleButton"
-                                              Grid.Column="2"
-                                              Focusable="False"
-                                              Foreground="{TemplateBinding Foreground}"
-                                              IsChecked="{Binding Path=IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              ClickMode="Press">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border Background="#27272A"
-                                                    BorderBrush="#3F3F46"
-                                                    BorderThickness="1"
-                                                    CornerRadius="6"
-                                                    Padding="8,4"
-                                                    TextElement.Foreground="#F4F4F5">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="16" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <ContentPresenter Grid.Column="0"
-                                                                      VerticalAlignment="Center"
-                                                                      HorizontalAlignment="Left"
-                                                                      Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                                      ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}" />
-                                                    <TextBlock Grid.Column="1"
-                                                               Text="▾"
-                                                               Foreground="#A1A1AA"
-                                                               HorizontalAlignment="Right"
-                                                               VerticalAlignment="Center" />
-                                                </Grid>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
-                                <Popup x:Name="Popup"
-                                       Placement="Bottom"
-                                       IsOpen="{TemplateBinding IsDropDownOpen}"
-                                       AllowsTransparency="True"
-                                       Focusable="False"
-                                       PopupAnimation="Slide">
-                                    <Border Background="#202026"
-                                            BorderBrush="#3F3F46"
-                                            BorderThickness="1"
-                                            CornerRadius="6"
-                                            Margin="0,2,0,0"
-                                            MinWidth="{TemplateBinding ActualWidth}">
-                                        <ScrollViewer MaxHeight="200">
-                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
-                                        </ScrollViewer>
-                                    </Border>
-                                </Popup>
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-                <Setter Property="ItemContainerStyle">
-                    <Setter.Value>
-                        <Style TargetType="ComboBoxItem">
-                            <Setter Property="Foreground" Value="#F4F4F5" />
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="Padding" Value="8,5" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ComboBoxItem">
-                                        <Border x:Name="ItemBd"
-                                                Background="{TemplateBinding Background}"
-                                                Padding="{TemplateBinding Padding}"
-                                                TextElement.Foreground="{TemplateBinding Foreground}">
-                                            <ContentPresenter />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsHighlighted" Value="True">
-                                                <Setter TargetName="ItemBd" Property="Background" Value="#3F3F46" />
-                                            </Trigger>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="ItemBd" Property="Background" Value="#2563EB" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -465,31 +363,12 @@
                         <CheckBox x:Name="ShowCodexIconCheck" Margin="0,0,0,8"
                                   Checked="OnShowCodexIconChanged" Unchecked="OnShowCodexIconChanged" />
 
-                        <CheckBox x:Name="PausePollingCheck" Margin="0,0,0,8"
-                                  Checked="OnPausePollingChanged" Unchecked="OnPausePollingChanged" />
-
                         <TextBlock x:Name="TrayStyleLabelText" Text="Tray icon style" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
                         <ComboBox x:Name="TrayStyleCombo" Margin="0,0,0,9" SelectionChanged="OnTrayStyleChanged">
                             <ComboBoxItem x:Name="StyleNumberItem" Content="5h number + weekly bar" Tag="NumberWithWeeklyBar" />
                             <ComboBoxItem x:Name="StyleDualBarsItem" Content="Dual bars (5h / Weekly)" Tag="DualBars" />
                             <ComboBoxItem x:Name="StyleRingGaugeItem" Content="Ring gauge" Tag="RingGauge" />
                         </ComboBox>
-
-                        <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
-                                  Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
-                        <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
-                        <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectionChanged="OnSessionStyleChanged">
-                            <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
-                            <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
-                            <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
-                        </ComboBox>
-
-                        <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
-                                  Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
-                        <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
-                                  Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
-                        <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
-                                  Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
 
                         <CheckBox x:Name="OpenOnHoverCheck"
                                   Content="Open popup on tray icon hover"

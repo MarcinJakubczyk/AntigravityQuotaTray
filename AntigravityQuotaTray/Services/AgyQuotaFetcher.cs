@@ -53,22 +53,6 @@ public sealed class AgyQuotaFetcher
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity")) ||
         ResolveAgyPath() is not null;
 
-    public static bool IsIdeRunning()
-    {
-        var processes = Process.GetProcessesByName("Antigravity");
-        try
-        {
-            return processes.Length > 0;
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
-        }
-    }
-
     public static bool? ReadUseAiCreditsSetting()
     {
         try

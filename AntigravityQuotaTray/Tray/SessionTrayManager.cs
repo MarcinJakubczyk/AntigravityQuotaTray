@@ -47,7 +47,7 @@ internal sealed class SessionTrayManager : IDisposable
         _popup = popup;
         _settings = settings;
         _popupController = new TrayPopupController(popup, () => popup.IsPinned, popup.SetPinned,
-            () => false, coordinator, settings.OpenOnHover, settings.SessionPopupGeometry, rememberSize: true);
+            () => popup.IsSettingsOpen, coordinator, settings.OpenOnHover, settings.SessionPopupGeometry, rememberSize: true);
         _popupController.PopupOpening += UpdatePopup;
         _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
         _popup.Dragged += _popupController.OnPopupDragged;
@@ -79,6 +79,7 @@ internal sealed class SessionTrayManager : IDisposable
     public void ApplySettings(AppSettings settings)
     {
         _settings = settings;
+        _popup.ApplySettings(settings);
         var strings = AppStrings.For(settings.Language);
         _refreshItem.Text = strings.SessionRefresh;
         _toggleItem.Text = strings.SessionToggle;
@@ -87,6 +88,12 @@ internal sealed class SessionTrayManager : IDisposable
         _exitItem.Text = strings.ExitAppBtn;
         _popupController.SetOpenOnHover(settings.ShowSessionMonitorIcon && settings.OpenOnHover);
         UpdateDisplay();
+    }
+
+    internal void ShowSettings()
+    {
+        _popup.SetSettingsVisible(true);
+        _popupController.ShowFromClick();
     }
 
     public void UpdateSnapshot(SessionMonitorSnapshot snapshot)

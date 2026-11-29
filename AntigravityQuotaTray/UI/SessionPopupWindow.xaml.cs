@@ -22,6 +22,8 @@ public partial class SessionPopupWindow : Window
     private readonly List<SessionRow> _rows = [];
     private SessionMonitorSnapshot _snapshot = new(DateTimeOffset.UtcNow, [], new Dictionary<AiProvider, QuotaCapacityEstimate>());
     private StringBundle _strings;
+    private AppSettings _settings = new();
+    private bool _updatingSettings = true;
     private ProviderAvailability _providers;
     private AiProvider? _provider;
     private SessionWindow _period;
@@ -34,7 +36,9 @@ public partial class SessionPopupWindow : Window
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
 
     public bool IsPinned { get; private set; }
+    internal bool IsSettingsOpen => SettingsPanel.Visibility == Visibility.Visible;
     public event Action<bool>? PinChanged;
+    internal event Action<AppSettings>? SettingsChanged;
     internal event Action? Dragged;
     internal event Action? ResizeStarted;
     internal event Action? PositionPinned;
@@ -51,11 +55,32 @@ public partial class SessionPopupWindow : Window
             {
                 _selection.Reset();
                 SetFiltersVisible(false);
+                SetSettingsVisible(false);
                 Render();
             }
         };
         ApplyLanguage();
+        ApplySettings(_settings);
         Render();
+    }
+
+    internal void ApplySettings(AppSettings settings)
+    {
+        _settings = settings;
+        _updatingSettings = true;
+        try
+        {
+            ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
+            SessionStyleCombo.SelectedValue = settings.SessionIconStyle.ToString();
+            EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
+            ShowToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
+            ShowCacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
+            UpdateHudControls();
+        }
+        finally
+        {
+            _updatingSettings = false;
+        }
     }
 
     internal void UpdateView(SessionMonitorSnapshot? snapshot, ProviderAvailability providers, StringBundle strings, QuotaSnapshot? quota = null)
@@ -98,8 +123,18 @@ public partial class SessionPopupWindow : Window
         Title = TitleText.Text = _strings.SessionTitle;
         SetLabel(PinButton, _strings.PinTooltip);
         SetLabel(RefreshButton, _strings.RefreshTooltip);
+        SetLabel(SettingsButton, _strings.SessionSettings);
         SetLabel(DetailsButton, _strings.NumberLocale == "pl-PL" ? "Szczegóły zużycia" : "Usage details");
         SetLabel(FiltersButton, _strings.NumberLocale == "pl-PL" ? "Filtry sesji" : "Session filters");
+        SettingsTitleText.Text = _strings.SessionSettings;
+        ShowSessionIconCheck.Content = _strings.ShowSessionMonitorIcon;
+        SessionStyleLabelText.Text = _strings.SessionIconStyleLabel;
+        SessionRingItem.Content = _strings.SessionStyleRing;
+        SessionCacheBarItem.Content = _strings.SessionStyleCacheBar;
+        SessionSparkBarsItem.Content = _strings.SessionStyleSparkBars;
+        EnableLiveHudCheck.Content = _strings.EnableLiveHud;
+        ShowToolLoopHudCheck.Content = _strings.ShowToolLoopHud;
+        ShowCacheTtlHudCheck.Content = _strings.ShowCacheTtlHud;
         DragHeader.ToolTip = _strings.HeaderDragTooltip;
         PoolTitle.Text = _strings.Analytics.StartingPool;
         WasteToggle.Content = _strings.Analytics.Waste;
@@ -535,6 +570,59 @@ public partial class SessionPopupWindow : Window
     }
     private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
     private void OnFiltersClick(object sender, RoutedEventArgs e) => SetFiltersVisible(Filters.Visibility != Visibility.Visible);
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e) => SetSettingsVisible(!IsSettingsOpen);
+
+    internal void SetSettingsVisible(bool visible)
+    {
+        SettingsPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SettingsButton.Background = visible ? Selected : Chip;
+    }
+
+    private void OnShowSessionIconChanged(object sender, RoutedEventArgs e)
+    {
+        if (_updatingSettings) return;
+        _settings.ShowSessionMonitorIcon = ShowSessionIconCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnSessionStyleChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatingSettings && SessionStyleCombo.SelectedValue is string value &&
+            Enum.TryParse<SessionIconStyle>(value, out var style))
+        {
+            _settings.SessionIconStyle = style;
+            SettingsChanged?.Invoke(_settings);
+        }
+    }
+
+    private void OnEnableLiveHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_updatingSettings) return;
+        _settings.EnableLiveHudNotifications = EnableLiveHudCheck.IsChecked == true;
+        UpdateHudControls();
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void UpdateHudControls()
+    {
+        ShowToolLoopHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
+        ShowCacheTtlHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
+    }
+
+    private void OnShowToolLoopHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_updatingSettings) return;
+        _settings.ShowToolLoopHudNotifications = ShowToolLoopHudCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnShowCacheTtlHudChanged(object sender, RoutedEventArgs e)
+    {
+        if (_updatingSettings) return;
+        _settings.ShowCacheTtlHudCountdown = ShowCacheTtlHudCheck.IsChecked == true;
+        SettingsChanged?.Invoke(_settings);
+    }
 
     private void SetFiltersVisible(bool visible)
     {
