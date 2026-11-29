@@ -112,6 +112,37 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
+    public void ConcurrentSessionsShowTheirCountAndUseTheLargestRunningContext()
+    {
+        var recent = CreateSession() with { RunState = SessionRunState.Thinking, ContextTokens = 60_000 };
+        var heavy = CreateSession(now: Now.AddSeconds(-1), provider: AiProvider.Codex) with
+        {
+            RunState = SessionRunState.RunningTools,
+            ContextTokens = 105_000
+        };
+        var idle = CreateSession() with { ContextTokens = 200_000 };
+        var (session, count) = SessionTrayState.SelectIconSession([recent, idle, heavy]);
+        Assert.Same(heavy, session);
+        Assert.Equal(2, count);
+        var expected = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, heavy).ContextColor;
+
+        foreach (var style in Enum.GetValues<SessionIconStyle>())
+        {
+            var key = SessionTrayState.GetIconKey(style, session, count);
+            Assert.Equal(2, key.ActiveCount);
+            Assert.Equal(expected, key.ContextColor);
+            Assert.Equal(0, SessionTrayState.GetIconKey(style, recent, 1).ActiveCount);
+
+            using var two = SessionTrayIconRenderer.Render(key);
+            using var three = SessionTrayIconRenderer.Render(key with { ActiveCount = 3 });
+            Assert.NotEqual(PixelHash(two), PixelHash(three));
+        }
+
+        Assert.Equal((recent, 1), SessionTrayState.SelectIconSession([idle, recent]));
+        Assert.Equal((idle, 0), SessionTrayState.SelectIconSession([idle]));
+    }
+
+    [Fact]
     public void CacheBarAndSparkBarsUseLatestTurns()
     {
         var session = CreateSession();
@@ -389,9 +420,11 @@ public sealed class SessionTrayTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void DroppingOnAnOccupiedEdgeStacksThePopupsAndMatchesThePinnedWidth(bool moveSession, bool leftEdge)
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void DroppingOnAnOccupiedEdgeStacksThePopupsAndMatchesThePinnedWidth(bool moveSession, bool leftEdge, bool clickUpper)
     {
         RunSta(() =>
         {
@@ -406,6 +439,8 @@ public sealed class SessionTrayTests
                 setSavedWidth: quota.SetCompactWidth);
             using var sessionController = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
                 () => false, coordinator, true, rememberSize: true);
+            quota.PinChanged += quotaController.OnPinChanged;
+            session.PinChanged += sessionController.OnPinChanged;
             try
             {
                 var providers = new ProviderAvailability(true, true);
@@ -465,7 +500,7 @@ public sealed class SessionTrayTests
 
                 var reopened = moveSession ? lowerController : upperController;
                 var originalBounds = PopupPlacementHelper.GetBounds(reopened.Window);
-                reopened.ToggleFromClick();
+                reopened.ToggleVisibility();
                 Assert.False(reopened.Window.IsVisible);
                 Assert.Null(coordinator.IsStackedAbove(upperController, lowerController));
                 reopened.ToggleFromClick();
@@ -485,8 +520,12 @@ public sealed class SessionTrayTests
                 var savedUpper = upperController.CapturePinnedPopup();
                 var savedLower = lowerController.CapturePinnedPopup();
                 Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
-                upper.Hide();
-                lower.Hide();
+                (clickUpper ? upperController : lowerController).OnMouseClick(null, new System.Windows.Forms.MouseEventArgs(
+                    System.Windows.Forms.MouseButtons.Left, 1, 0, 0, 0));
+                Assert.False(upper.IsVisible);
+                Assert.False(lower.IsVisible);
+                Assert.Null(upperController.CapturePinnedPopup());
+                Assert.Null(lowerController.CapturePinnedPopup());
                 lowerController.RestorePinnedPopup();
                 upperController.RestorePinnedPopup();
                 coordinator.RestoreStack(upperController, lowerController);
@@ -495,8 +534,23 @@ public sealed class SessionTrayTests
                 Assert.Equal(savedLower, lowerController.CapturePinnedPopup());
                 Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
 
+                if (moveSession)
+                {
+                    session.SetPinned(false);
+                }
+                else
+                {
+                    quota.SetPinned(false);
+                }
+                Assert.True(lower.IsVisible);
+                Assert.True(lowerController.IsPinned);
+                Assert.Null(coordinator.IsStackedAbove(upperController, lowerController));
+                upperController.ShowFromClick();
+                SettleLayout(upper);
+                Assert.True(coordinator.IsStackedAbove(upperController, lowerController));
+
                 // A window on the same screen edge with a different vertical gap stays independent.
-                lowerController.ToggleFromClick();
+                lowerController.ToggleVisibility();
                 var above = PopupPlacementHelper.GetBounds(upper)!.Value;
                 NativeMethods.MoveWindowWithoutActivation(new WindowInteropHelper(upper).Handle,
                     above.Left, above.Top + 20);

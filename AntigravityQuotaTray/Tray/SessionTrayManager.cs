@@ -25,6 +25,7 @@ internal sealed class SessionTrayManager : IDisposable
     private AppSettings _settings;
     private SessionMonitorSnapshot? _snapshot;
     private ConversationSession? _session;
+    private int _activeCount;
     private ProviderAvailability? _providers;
     private SessionIconKey? _iconKey;
     private Icon[] _frames = [];
@@ -144,10 +145,10 @@ internal sealed class SessionTrayManager : IDisposable
         }
     }
 
-    private void SelectSession() => _session = _snapshot is { } snapshot
-        ? SessionTrayState.SelectSession(snapshot.Sessions
+    private void SelectSession() => (_session, _activeCount) = _snapshot is { } snapshot
+        ? SessionTrayState.SelectIconSession(snapshot.Sessions
             .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray())
-        : null;
+        : (null, 0);
 
     private ProviderAvailability ActiveProviders => _providers ?? new(
         _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Antigravity) == true,
@@ -172,7 +173,7 @@ internal sealed class SessionTrayManager : IDisposable
             return;
         }
 
-        var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session);
+        var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session, _activeCount);
         if (!key.IsRunning)
         {
             _animationTimer.Stop();

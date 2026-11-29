@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Globalization;
 using AntigravityQuotaTray.Models;
 
 namespace AntigravityQuotaTray.Tray;
@@ -35,6 +36,11 @@ internal static class SessionTrayIconRenderer
             default:
                 DrawContextRing(graphics, key, frame);
                 break;
+        }
+
+        if (key.ActiveCount >= 2)
+        {
+            DrawActiveCount(graphics, key);
         }
 
         var handle = bitmap.GetHicon();
@@ -95,7 +101,10 @@ internal static class SessionTrayIconRenderer
         graphics.FillEllipse(background, RingBounds);
         using var border = new Pen(Color.FromArgb(102, 115, 147), 1.5f);
         graphics.DrawEllipse(border, RingBounds);
-        DrawLabel(graphics, key.ContextLabel, key.ContextColor, new RectangleF(4, 6, 24, 14));
+        if (key.ActiveCount < 2)
+        {
+            DrawLabel(graphics, key.ContextLabel, key.ContextColor, new RectangleF(4, 6, 24, 14));
+        }
 
         const float width = 18;
         using var miss = new SolidBrush(CacheMiss);
@@ -139,6 +148,31 @@ internal static class SessionTrayIconRenderer
             FormatFlags = StringFormatFlags.NoWrap
         };
         graphics.DrawString(label, font, brush, bounds, format);
+    }
+
+    private static void DrawActiveCount(Graphics graphics, SessionIconKey key)
+    {
+        if (key.Style == SessionIconStyle.TokenSparkBars)
+        {
+            using var border = new Pen(key.ContextColor, 2f);
+            graphics.DrawEllipse(border, RingBounds);
+        }
+
+        var label = key.ActiveCount.ToString(CultureInfo.InvariantCulture);
+        var fontSize = Math.Min(14f, 25f / (label.Length * 0.65f));
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center
+        };
+        var hasCacheBar = key.Style == SessionIconStyle.ContextNumberWithCacheBar;
+        using var path = new GraphicsPath();
+        path.AddString(label, FontFamily.GenericSansSerif, (int)FontStyle.Bold, fontSize,
+            new RectangleF(3, hasCacheBar ? 5 : 3, 26, hasCacheBar ? 17 : 26), format);
+        using var outline = new Pen(Background, 2f) { LineJoin = LineJoin.Round };
+        using var text = new SolidBrush(hasCacheBar ? key.ContextColor : TextColor);
+        graphics.DrawPath(outline, path);
+        graphics.FillPath(text, path);
     }
 
     private static void DrawComet(Graphics graphics, RectangleF bounds, Color color, int frame)

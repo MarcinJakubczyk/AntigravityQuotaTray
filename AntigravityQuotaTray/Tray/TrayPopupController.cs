@@ -305,6 +305,9 @@ internal sealed class TrayPopupController : IDisposable
     {
         if (_window.IsVisible && _isPinned())
         {
+            // Hiding either member detaches the stack, so capture its neighbor first.
+            var neighbor = _coordinator.GetStackedNeighbor(this);
+            neighbor?.Hide();
             Hide();
         }
         else
@@ -431,6 +434,9 @@ internal sealed class TrayPopupCoordinator
 
     public bool? IsStackedAbove(TrayPopupController first, TrayPopupController second) =>
         _upper == first && _lower == second ? true : _upper == second && _lower == first ? false : null;
+
+    public TrayPopupController? GetStackedNeighbor(TrayPopupController controller) =>
+        controller == _upper ? _lower : controller == _lower ? _upper : null;
 
     public void RestoreStack(TrayPopupController upper, TrayPopupController lower)
     {

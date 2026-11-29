@@ -21,7 +21,8 @@ internal readonly record struct SessionSparkBars(int First, int Second, int Thir
 
 internal readonly record struct SessionIconKey(
     SessionIconStyle Style, string ContextLabel, Color ContextColor, int CachePercent,
-    CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0);
+    CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0,
+    int ActiveCount = 0);
 
 internal static class SessionTrayState
 {
@@ -43,20 +44,43 @@ internal static class SessionTrayState
         return selected;
     }
 
-    public static SessionIconKey GetIconKey(SessionIconStyle style, ConversationSession? session)
+    public static (ConversationSession? Session, int ActiveCount) SelectIconSession(IReadOnlyList<ConversationSession> sessions)
+    {
+        ConversationSession? highestContext = null;
+        var activeCount = 0;
+        foreach (var session in sessions)
+        {
+            if (!session.IsRunning)
+            {
+                continue;
+            }
+
+            activeCount++;
+            if (highestContext is null || session.ContextTokens > highestContext.ContextTokens ||
+                (session.ContextTokens == highestContext.ContextTokens && session.LastActivityUtc > highestContext.LastActivityUtc))
+            {
+                highestContext = session;
+            }
+        }
+
+        return (highestContext ?? SelectSession(sessions), activeCount);
+    }
+
+    public static SessionIconKey GetIconKey(SessionIconStyle style, ConversationSession? session, int activeCount = 0)
     {
         var context = session?.ContextTokens ?? 0;
         var isRunning = session?.IsRunning == true;
         return new SessionIconKey(
             style,
             style == SessionIconStyle.ContextNumberWithCacheBar ? FormatContext(context) : "",
-            style == SessionIconStyle.TokenSparkBars ? Color.Empty : ContextColor(context),
+            style == SessionIconStyle.TokenSparkBars && activeCount < 2 ? Color.Empty : ContextColor(context),
             style == SessionIconStyle.ContextNumberWithCacheBar ? GetCachePercent(session) : 0,
             style == SessionIconStyle.ContextFireIceRing ? session?.CacheWarmth ?? CacheWarmthState.Cold : default,
             isRunning ? GetActivityColor(session!) : Color.Empty,
             style == SessionIconStyle.TokenSparkBars ? GetSparkBars(session) : default,
             isRunning,
-            style == SessionIconStyle.ContextFireIceRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0);
+            style == SessionIconStyle.ContextFireIceRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0,
+            activeCount >= 2 ? activeCount : 0);
     }
 
     public static string FormatContext(long tokens)
