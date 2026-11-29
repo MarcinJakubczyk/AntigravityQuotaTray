@@ -156,8 +156,7 @@
                            FontWeight="Bold"
                            Foreground="#F97316"
                            Margin="0,0,0,3"
-                           TextWrapping="Wrap"
-                           Text="-5.0% 5h quota" />
+                           TextWrapping="Wrap" />
 
                 <!-- 1-sentence explanation -->
                 <TextBlock x:Name="ExplanationText"

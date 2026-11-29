@@ -1,5 +1,6 @@
 using System.Globalization;
 using AntigravityQuotaTray.Models;
+using AntigravityQuotaTray.UI;
 
 namespace AntigravityQuotaTray.Services;
 
@@ -37,13 +38,14 @@ public sealed class LiveHudStateController
     internal static readonly TimeSpan FreshEventWindow = TimeSpan.FromMinutes(8);
     internal const long HeavyContextThreshold = 50_000;
     internal const long CompactionThreshold = 80_000;
-    internal const double HeavyPromptFiveHourThreshold = 2.0;
+    internal const double HeavyPromptQuotaThreshold = 2.0;
     internal const int ToolLoopStepThreshold = 15;
 
     private readonly HashSet<string> _dismissedKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SessionBaseline> _baselines = new(StringComparer.Ordinal);
     private SessionMonitorSnapshot? _latestSnapshot;
     private ProviderAvailability _providers = new(true, true);
+    private QuotaWindows _codexWindows;
     private bool _enabled = true;
     private bool _showCacheTtlCountdown = true;
     private bool _showToolLoopNotifications = true;
@@ -76,14 +78,16 @@ public sealed class LiveHudStateController
         return false;
     }
 
-    public bool UpdateProviders(ProviderAvailability providers, DateTimeOffset? nowUtc = null)
+    public bool UpdateProviders(ProviderAvailability providers, QuotaSnapshot? quota, DateTimeOffset? nowUtc = null)
     {
-        if (_providers == providers)
+        var codexWindows = SessionPopupText.Windows(quota, AiProvider.Codex);
+        if (_providers == providers && _codexWindows == codexWindows)
         {
             return false;
         }
 
         _providers = providers;
+        _codexWindows = codexWindows;
         if (_latestSnapshot is not null)
         {
             return Evaluate(_latestSnapshot, _providers, nowUtc ?? _latestSnapshot.TimestampUtc);
@@ -280,15 +284,28 @@ public sealed class LiveHudStateController
         DateTimeOffset nowUtc)
     {
         var pl = _language == AppLanguage.Pl;
-        var culture = CultureInfo.GetCultureInfo(pl ? "pl-PL" : "en-US");
+        var strings = AppStrings.For(_language);
+        var weekly = session.Provider == AiProvider.Codex && _codexWindows != QuotaWindows.FiveHour;
+        var window = weekly ? QuotaWindows.Weekly : QuotaWindows.FiveHour;
+        var quotaLabel = weekly
+            ? (pl ? "limitu tygodniowego" : "of weekly quota")
+            : (pl ? "limitu 5h" : "of 5h quota");
+        string QuotaText(QuotaCost cost) =>
+            $"{SessionPopupText.Percent(WindowPercent(cost, weekly), strings)} {quotaLabel}";
+        var sessionSummary = WindowPercent(session.Cost, weekly) > 0
+            ? (pl ? $"\nSesja łącznie: {QuotaText(session.Cost)}" : $"\nSession total: {QuotaText(session.Cost)}")
+            : "";
+        string PromptMetric(UserPromptReceipt receipt) =>
+            SessionPopupText.ChargedWindows(window, receipt.QuotaWeights) == QuotaWindows.None
+                ? (pl ? "Brak rozliczenia zapytania" : "Prompt usage unavailable")
+                : QuotaText(receipt.Cost);
         var lastTurn = session.Turns.LastOrDefault();
         var lastReceipt = session.Receipts.LastOrDefault();
 
         // 1. Cache bust (model switch / reload without cache)
         if (lastTurn is { CacheBust: true } && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
         {
-            var bustCost = capacity.Estimate5hPercent(lastTurn.Tokens, lastTurn.Model);
-            var metric = FormatPercent(bustCost, culture, pl ? "-{0} limitu 5h" : "-{0} 5h quota");
+            var bustWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, lastTurn.Tokens, lastTurn.Model);
             target.Add(new LiveHudNotification(
                 EventKey: $"bust:{session.Provider}:{session.Id}:{lastTurn.TimestampUtc.ToUnixTimeSeconds()}",
                 Kind: LiveHudKind.CacheBust,
@@ -297,11 +314,11 @@ public sealed class LiveHudStateController
                 SessionTitle: session.Title,
                 AssetFileName: "hud-cache-bust.png",
                 AccentHex: "#A855F7",
-                HeadlineMetric: metric,
+                HeadlineMetric: $"~{QuotaText(capacity.Estimate(bustWeight))}",
                 Title: pl ? "Przeładowanie bez cache" : "Cache bust on model switch",
-                Explanation: pl
+                Explanation: (pl
                     ? $"Zmiana modelu w „{Shorten(session.Title, 30)}” przeładowała {FormatTokens(lastTurn.Tokens.Fresh)} świeżych tokenów."
-                    : $"Model switch in \"{Shorten(session.Title, 30)}\" reloaded {FormatTokens(lastTurn.Tokens.Fresh)} fresh tokens.",
+                    : $"Model switch in \"{Shorten(session.Title, 30)}\" reloaded {FormatTokens(lastTurn.Tokens.Fresh)} fresh tokens.") + sessionSummary,
                 Advice: pl
                     ? "Trzymaj jeden model w długiej sesji lub użyj /compact przed przełączeniem."
                     : "Stick to one model in long sessions or run /compact before switching.",
@@ -314,7 +331,6 @@ public sealed class LiveHudStateController
         // 2. Long tool loop in progress
         if (_showToolLoopNotifications && session.IsRunning && lastReceipt is { StepCount: >= ToolLoopStepThreshold })
         {
-            var loopMetric = FormatPercent(lastReceipt.Cost.FiveHourPercent, culture, pl ? "-{0} limitu 5h" : "-{0} 5h quota");
             target.Add(new LiveHudNotification(
                 EventKey: $"loop:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
                 Kind: LiveHudKind.ToolLoop,
@@ -323,11 +339,11 @@ public sealed class LiveHudStateController
                 SessionTitle: session.Title,
                 AssetFileName: "hud-loop-vortex.png",
                 AccentHex: "#10B981",
-                HeadlineMetric: loopMetric,
+                HeadlineMetric: PromptMetric(lastReceipt),
                 Title: pl ? $"Długa pętla ({lastReceipt.StepCount} kroków)" : $"Long tool loop ({lastReceipt.StepCount} steps)",
-                Explanation: pl
+                Explanation: (pl
                     ? $"Sesja „{Shorten(session.Title, 28)}” wykonała już {lastReceipt.StepCount} kroków w jednym pytaniu."
-                    : $"\"{Shorten(session.Title, 28)}\" has run {lastReceipt.StepCount} tool steps in a single prompt.",
+                    : $"\"{Shorten(session.Title, 28)}\" has run {lastReceipt.StepCount} tool steps in a single prompt.") + sessionSummary,
                 Advice: pl
                     ? "Sprawdź, czy agent nie kręci się w kółko; przerwij i doprecyzuj cel."
                     : "Check if the agent is looping; pause and narrow the next instruction.",
@@ -340,8 +356,8 @@ public sealed class LiveHudStateController
         // 3. Heavy query receipt (completed prompt)
         var isHeavyReceipt = lastReceipt is not null &&
             !session.IsRunning &&
-            (lastReceipt.Cost.FiveHourPercent >= HeavyPromptFiveHourThreshold ||
-             lastReceipt.Tags.Contains(PromptCostTag.HeavyPrompt) ||
+            (WindowPercent(lastReceipt.Cost, weekly) >= HeavyPromptQuotaThreshold ||
+             (!weekly && lastReceipt.Tags.Contains(PromptCostTag.HeavyPrompt)) ||
              lastReceipt.Tags.Contains(PromptCostTag.HeavyContext));
 
         if (isHeavyReceipt && lastReceipt is not null && nowUtc - session.LastActivityUtc <= FreshEventWindow)
@@ -350,7 +366,6 @@ public sealed class LiveHudStateController
                 (ActiveNotification?.EventKey == $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}");
             if (isNewOrExisting)
             {
-                var metric = FormatPercent(lastReceipt.Cost.FiveHourPercent, culture, pl ? "-{0} limitu 5h" : "-{0} 5h quota");
                 var needsCompact = !session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
                 var nonInteractiveHeavy = session.Log.IsNonInteractive && session.ContextTokens >= CompactionThreshold;
                 target.Add(new LiveHudNotification(
@@ -361,11 +376,11 @@ public sealed class LiveHudStateController
                     SessionTitle: session.Title,
                     AssetFileName: "hud-query-receipt.png",
                     AccentHex: "#F59E0B",
-                    HeadlineMetric: metric,
+                    HeadlineMetric: PromptMetric(lastReceipt),
                     Title: pl ? "Rachunek za ciężkie zapytanie" : "Heavy prompt receipt",
-                    Explanation: pl
+                    Explanation: (pl
                         ? $"{lastReceipt.StepCount} kroków · kontekst {FormatTokens(session.ContextTokens)} · {FormatTokens(lastReceipt.Tokens.Total)} tok."
-                        : $"{lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.",
+                        : $"{lastReceipt.StepCount} steps · {FormatTokens(session.ContextTokens)} context · {FormatTokens(lastReceipt.Tokens.Total)} tok.") + sessionSummary,
                     Advice: needsCompact
                         ? (pl ? "Kontekst przekroczył 80k — uruchom /compact przed kolejnym pytaniem." : "Context exceeded 80k — run /compact before the next prompt.")
                         : nonInteractiveHeavy
@@ -384,8 +399,8 @@ public sealed class LiveHudStateController
             return;
         }
 
-        var reloadCost = EstimateColdReloadSavingsPercent(session, capacity);
-        var saveMetric = FormatPercent(reloadCost, culture, pl ? "Oszczędź ~{0} 5h" : "Save ~{0} 5h");
+        var reloadQuota = QuotaText(EstimateColdReloadSavings(session, capacity));
+        var saveMetric = pl ? $"Oszczędź ~{reloadQuota}" : $"Save ~{reloadQuota}";
 
         if (session.CacheWarmth == CacheWarmthState.Cold)
         {
@@ -393,7 +408,6 @@ public sealed class LiveHudStateController
                 (nowUtc - session.LastActivityUtc <= CacheLifetime + TimeSpan.FromMinutes(3));
             if (justExpired)
             {
-                var lostMetric = FormatPercent(reloadCost, culture, pl ? "+{0} 5h przy wznowieniu" : "+{0} 5h on resume");
                 target.Add(new LiveHudNotification(
                     EventKey: $"cold:{session.Provider}:{session.Id}:{session.LastActivityUtc.ToUnixTimeSeconds()}",
                     Kind: LiveHudKind.CacheCold,
@@ -402,7 +416,7 @@ public sealed class LiveHudStateController
                     SessionTitle: session.Title,
                     AssetFileName: "hud-cache-frost.png",
                     AccentHex: "#38BDF8",
-                    HeadlineMetric: lostMetric,
+                    HeadlineMetric: pl ? $"~{reloadQuota} przy wznowieniu" : $"~{reloadQuota} on resume",
                     Title: pl ? "Cache sesji wystygł" : "Session cache expired",
                     Explanation: pl
                         ? $"Kontekst {FormatTokens(session.ContextTokens)} w „{Shorten(session.Title, 26)}” wymaga pełnego przeładowania."
@@ -478,11 +492,11 @@ public sealed class LiveHudStateController
         }
     }
 
-    private static double EstimateColdReloadSavingsPercent(ConversationSession session, QuotaCapacityEstimate capacity)
+    private static QuotaCost EstimateColdReloadSavings(ConversationSession session, QuotaCapacityEstimate capacity)
     {
         var freshWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, new SessionTokenUsage(session.ContextTokens, 0, 0), session.Log.CurrentModel);
         var warmWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, new SessionTokenUsage(0, session.ContextTokens, 0), session.Log.CurrentModel);
-        return Math.Max(0.1, capacity.Estimate(Math.Max(0, freshWeight - warmWeight)).FiveHourPercent);
+        return capacity.Estimate(Math.Max(0, freshWeight - warmWeight));
     }
 
     private static double? ComputeTtlFraction(TimeSpan? ttl) =>
@@ -493,13 +507,8 @@ public sealed class LiveHudStateController
 
     private static string MakeSessionKey(AiProvider provider, string id) => $"{provider}:{id}";
 
-    private static string FormatPercent(double percent, CultureInfo culture, string format)
-    {
-        var pctText = percent >= 10
-            ? percent.ToString("0.#", culture) + "%"
-            : percent.ToString("0.0", culture) + "%";
-        return string.Format(culture, format, pctText);
-    }
+    private static double WindowPercent(QuotaCost cost, bool weekly) =>
+        weekly ? cost.WeeklyPercent : cost.FiveHourPercent;
 
     internal static string FormatTtl(TimeSpan ttl)
     {

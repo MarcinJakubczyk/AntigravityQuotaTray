@@ -75,6 +75,55 @@ public sealed class LiveHudTests
     }
 
     [Fact]
+    public void CodexHudUsesTheReportedWindowAndShowsTheSessionTotalSeparately()
+    {
+        var controller = new LiveHudStateController();
+        controller.UpdateSettings(new AppSettings { Language = AppLanguage.Pl });
+        var session = BuildToolLoopSession();
+        var receipt = session.Receipts[0] with { Cost = new QuotaCost(0.5, 0.004) };
+        session = session with { Cost = new QuotaCost(2.5, 24), Receipts = [receipt] };
+        var fiveHour = new QuotaBucket("Codex", "subscription", "5h", 0.5, 50, QuotaStatus.Ok, BaseTime.AddHours(1));
+        var quota = new QuotaSnapshot(BaseTime, null, null, null, null, null, false, null) { Codex5h = fiveHour };
+        var providers = new ProviderAvailability(true, true);
+
+        controller.UpdateProviders(providers, quota);
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        var initial = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal("0,5% limitu 5h", initial.HeadlineMetric);
+
+        var weeklyOnly = quota with
+        {
+            Codex5h = null,
+            CodexWeekly = fiveHour with { Window = "weekly", ResetUtc = BaseTime.AddDays(1) }
+        };
+        Assert.True(controller.UpdateProviders(providers, weeklyOnly));
+        var weekly = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal(initial.EventKey, weekly.EventKey);
+        Assert.Equal("<0,01% limitu tygodniowego", weekly.HeadlineMetric);
+        Assert.Contains("Sesja łącznie: 24% limitu tygodniowego", weekly.Explanation);
+
+        session = session with { Receipts = [receipt with { Cost = default, QuotaWeights = new(0, 0) }] };
+        controller.UpdateSnapshot(BuildSnapshot(BaseTime, session));
+        var unaccounted = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal("Brak rozliczenia zapytania", unaccounted.HeadlineMetric);
+        Assert.Contains("Sesja łącznie: 24% limitu tygodniowego", unaccounted.Explanation);
+    }
+
+    [Fact]
+    public void AHeavyWeeklyCodexPromptTriggersAReceiptWithoutFiveHourUsage()
+    {
+        var session = BuildToolLoopSession();
+        var receipt = session.Receipts[0] with { Cost = new QuotaCost(0, 3.2) };
+        session = session with { RunState = SessionRunState.Idle, Receipts = [receipt] };
+        var controller = new LiveHudStateController();
+
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        var notification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        Assert.Equal(LiveHudKind.HeavyQueryReceipt, notification.Kind);
+        Assert.Equal("3.2% of weekly quota", notification.HeadlineMetric);
+    }
+
+    [Fact]
     public void StateDrivenDismissalClearsReceiptWhenNewPromptStarts()
     {
         var controller = new LiveHudStateController();

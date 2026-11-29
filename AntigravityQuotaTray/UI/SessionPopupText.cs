@@ -97,7 +97,7 @@ internal static class SessionPopupText
         _ => "Combined usage of all turns in this chat as a share of one quota window"
     };
 
-    private static string Percent(double amount, StringBundle strings) => amount is > 0 and < 0.01
+    internal static string Percent(double amount, StringBundle strings) => amount is > 0 and < 0.01
         ? "<" + 0.01.ToString("0.00", Culture(strings)) + "%"
         : amount.ToString(amount is > 0 and < 0.1 ? "0.##" : "0.#", Culture(strings)) + "%";
 

@@ -48,6 +48,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - **Session context:** the context chip turns amber at 80k and rose at the 100k compaction suggestion threshold. Hover to see the exact context size.
 - **Floating 3D Fire & Ice HUD (`LiveHudToastWindow`)**
   - Non-intrusive, click-through-focus (`Topmost`, `ShowActivated="False"`) notifications with 6 dark-frosted-glass 3D icons (`Assets/Hud/`), a Fire & Ice TTL countdown ring, prominent `%` quota headline, and Cost Coach tip.
+  - Codex HUD notifications use weekly quota when it is available. Cost notifications show the usage for the prompt or cache reload and a separate session total when usage has been attributed.
   - **Placement:** with either popup open, the HUD matches the Session Monitor width or the quota popup width when it is the only window open. It uses available space below or above the open windows, with a smaller illustration and tighter spacing when space is limited. [View the HUD above the stacked popups](docs/hud-stacked.png).
   - **State-driven dismissal:** alerts stay visible if you step away and dismiss automatically when a new prompt starts, the cache warms back up, or you click the card to jump straight to that session.
   - Session Monitor settings control floating Fire & Ice notifications, long tool loop alerts, and the 5-minute cache countdown.

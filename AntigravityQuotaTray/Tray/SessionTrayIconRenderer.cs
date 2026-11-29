@@ -99,7 +99,9 @@ internal static class SessionTrayIconRenderer
     {
         using var background = new SolidBrush(Background);
         graphics.FillEllipse(background, RingBounds);
-        using var border = new Pen(Color.FromArgb(102, 115, 147), 1.5f);
+        using var border = key.ActiveCount >= 2
+            ? new Pen(key.ContextColor, 2.5f)
+            : new Pen(Color.FromArgb(102, 115, 147), 1.5f);
         graphics.DrawEllipse(border, RingBounds);
         if (key.ActiveCount < 2)
         {
@@ -159,18 +161,18 @@ internal static class SessionTrayIconRenderer
         }
 
         var label = key.ActiveCount.ToString(CultureInfo.InvariantCulture);
-        var fontSize = Math.Min(14f, 25f / (label.Length * 0.65f));
+        var hasCacheBar = key.Style == SessionIconStyle.ContextNumberWithCacheBar;
+        var fontSize = Math.Min(hasCacheBar ? 15f : 18f, 21f / (label.Length * 0.65f));
         using var format = new StringFormat(StringFormat.GenericTypographic)
         {
             Alignment = StringAlignment.Center,
             LineAlignment = StringAlignment.Center
         };
-        var hasCacheBar = key.Style == SessionIconStyle.ContextNumberWithCacheBar;
         using var path = new GraphicsPath();
         path.AddString(label, FontFamily.GenericSansSerif, (int)FontStyle.Bold, fontSize,
             new RectangleF(3, hasCacheBar ? 5 : 3, 26, hasCacheBar ? 17 : 26), format);
-        using var outline = new Pen(Background, 2f) { LineJoin = LineJoin.Round };
-        using var text = new SolidBrush(hasCacheBar ? key.ContextColor : TextColor);
+        using var outline = new Pen(Color.Black, 3f) { LineJoin = LineJoin.Round };
+        using var text = new SolidBrush(Color.White);
         graphics.DrawPath(outline, path);
         graphics.FillPath(text, path);
     }

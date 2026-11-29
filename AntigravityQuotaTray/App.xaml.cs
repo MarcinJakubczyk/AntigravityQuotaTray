@@ -713,7 +713,7 @@ public partial class App : Application
         _popup?.UpdateView(snapshot, _history, _settings, _antigravityEvents, codex?.ModelEvents, _providers);
         _trayManager?.UpdateDisplay(snapshot, _settings, _providers);
         _sessionTrayManager?.UpdateProviders(_providers, snapshot);
-        if (_hudController is not null && _hudController.UpdateProviders(_providers))
+        if (_hudController is not null && _hudController.UpdateProviders(_providers, snapshot))
         {
             SyncHudWindow();
         }
