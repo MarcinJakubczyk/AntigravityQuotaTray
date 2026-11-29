@@ -45,8 +45,9 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - **Request costs and badges:** quota shares are shown in amber. Without quota attribution, the row shows an abbreviated total token count in gray, with the exact total and the reason in its tooltip. The Tool loop badge explains which conditions triggered it on hover.
   - **Session context:** the context chip turns amber at 80k and rose at the 100k compaction suggestion threshold. Hover to see the exact context size.
 - **Floating 3D Fire & Ice HUD (`LiveHudToastWindow`)**
-  - Non-intrusive, click-through-focus (`Topmost`, `ShowActivated="False"`) notifications with 6 dark-frosted-glass 3D icons (`Assets/Hud/`), an `82×82 px` Fire & Ice TTL countdown ring, prominent `%` quota headline, and Cost Coach tip.
-  - **State-Driven Dismissal:** no blind short timer — alerts stay visible if you step away and dismiss automatically the moment a new prompt starts, cache warms back up, you click the card (jumping straight to that session in `SessionPopupWindow`), or open the Session Monitor.
+  - Non-intrusive, click-through-focus (`Topmost`, `ShowActivated="False"`) notifications with 6 dark-frosted-glass 3D icons (`Assets/Hud/`), a Fire & Ice TTL countdown ring, prominent `%` quota headline, and Cost Coach tip.
+  - **Placement:** with either popup open, the HUD matches the Session Monitor width or the quota popup width when it is the only window open. It uses available space below or above the open windows, with a smaller illustration and tighter spacing when space is limited. [View the HUD above the stacked popups](docs/hud-stacked.png).
+  - **State-driven dismissal:** alerts stay visible if you step away and dismiss automatically when a new prompt starts, the cache warms back up, or you click the card to jump straight to that session.
   - Session Monitor settings control floating Fire & Ice notifications, long tool loop alerts, and the 5-minute cache countdown.
 - **Localization, Configuration & Autostart**
   - Built-in language switcher: **English** *(default)* and **Polish**.

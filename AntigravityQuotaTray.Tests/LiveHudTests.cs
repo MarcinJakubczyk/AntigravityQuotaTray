@@ -5,8 +5,10 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.Tray;
 using AntigravityQuotaTray.UI;
 using Xunit;
+using Drawing = System.Drawing;
 
 namespace AntigravityQuotaTray.Tests;
 
@@ -107,7 +109,7 @@ public sealed class LiveHudTests
     }
 
     [Fact]
-    public void DismissByPopupOpenOrUserPreventsReShowingSameEvent()
+    public void DismissByUserPreventsReShowingSameEvent()
     {
         var controller = new LiveHudStateController();
         var session = BuildSession(
@@ -120,12 +122,84 @@ public sealed class LiveHudTests
         Assert.True(controller.UpdateSnapshot(snapshot));
         Assert.Equal(LiveHudKind.CacheCooling, controller.ActiveNotification!.Kind);
 
-        Assert.True(controller.NotifySessionPopupOpened());
+        Assert.True(controller.DismissByUser());
         Assert.Null(controller.ActiveNotification);
 
         // Same snapshot should not re-trigger dismissed notification
         Assert.False(controller.UpdateSnapshot(snapshot));
         Assert.Null(controller.ActiveNotification);
+    }
+
+    [Theory]
+    [InlineData(40, 402)]
+    [InlineData(400, 208)]
+    public void HudFindsSpaceBelowOrAboveTheEntireStack(int stackTop, int expectedTop)
+    {
+        var workArea = new Drawing.Rectangle(-1240, 0, 1240, 800);
+        var upper = new Drawing.Rectangle(-330, stackTop, 320, 150);
+        var lower = new Drawing.Rectangle(-330, stackTop + 160, 320, 190);
+        var size = new Drawing.Size(320, 180);
+        var point = LiveHudToastWindow.FindPosition(workArea, size, [upper, lower], 1, allowSide: false);
+
+        Assert.Equal(new Drawing.Point(upper.Left, expectedTop), point);
+        var hud = new Drawing.Rectangle(point!.Value, size);
+        Assert.False(hud.IntersectsWith(upper));
+        Assert.False(hud.IntersectsWith(lower));
+        Assert.True(workArea.Contains(hud));
+    }
+
+    [Fact]
+    public void HudCanFitInACompactLayoutWhenTheFullLayoutWouldOverlap()
+    {
+        var area = new Drawing.Rectangle(0, 0, 500, 500);
+        Drawing.Rectangle[] popups = [new(90, 130, 320, 160), new(90, 300, 320, 190)];
+
+        Assert.Null(LiveHudToastWindow.FindPosition(area, new(320, 140), popups, 1, allowSide: true));
+        Assert.Equal(new Drawing.Point(90, 18),
+            LiveHudToastWindow.FindPosition(area, new(320, 100), popups, 1, allowSide: false));
+    }
+
+    [Fact]
+    public void LiveHudMatchesVisiblePopupWidthAndReturnsToDefaultWhenItCloses()
+    {
+        var controller = new LiveHudStateController();
+        controller.UpdateSnapshot(BuildSnapshot(BaseTime, BuildToolLoopSession()));
+        var notification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
+        RunSta(() =>
+        {
+            var workArea = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            var popup = new Window { Width = 320, Height = 160, WindowStyle = WindowStyle.None };
+            var hud = new LiveHudToastWindow();
+            try
+            {
+                var anchor = new NativeMethods.POINT { X = workArea.Right - 1, Y = workArea.Bottom - 1 };
+                PopupPlacementHelper.Show(popup, anchor, activate: false);
+                var popupBounds = PopupPlacementHelper.GetBounds(popup)!.Value;
+                hud.ShowNotification(notification, popup);
+                var hudBounds = PopupPlacementHelper.GetBounds(hud)!.Value;
+
+                Assert.Equal(popupBounds.Left, hudBounds.Left);
+                Assert.InRange(hudBounds.Width, popupBounds.Width - 1, popupBounds.Width + 1);
+                Assert.True(hudBounds.Bottom < popupBounds.Top);
+                Assert.True(Assert.IsType<Viewbox>(hud.FindName("Artwork")).Width < 82);
+
+                popup.Width = 390;
+                PopupPlacementHelper.EnsureWithinWorkingArea(popup);
+                hud.ShowNotification(notification, popup);
+                var newWidth = PopupPlacementHelper.GetBounds(popup)!.Value.Width;
+                Assert.InRange(PopupPlacementHelper.GetBounds(hud)!.Value.Width, newWidth - 1, newWidth + 1);
+
+                popup.Hide();
+                hud.ShowNotification(notification, popup);
+                Assert.Equal(396, hud.Width);
+                Assert.Equal(82, Assert.IsType<Viewbox>(hud.FindName("Artwork")).Width);
+            }
+            finally
+            {
+                hud.CloseForShutdown();
+                popup.Close();
+            }
+        });
     }
 
     [Fact]

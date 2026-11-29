@@ -138,8 +138,6 @@ public sealed class LiveHudStateController
 
     public bool DismissByClick() => DismissByUser();
 
-    public bool NotifySessionPopupOpened() => DismissByUser();
-
     private bool ClearActive()
     {
         if (ActiveNotification is null)

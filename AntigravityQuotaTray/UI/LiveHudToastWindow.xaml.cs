@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
+using Drawing = System.Drawing;
 
 namespace AntigravityQuotaTray.UI;
 
@@ -18,6 +19,7 @@ public partial class LiveHudToastWindow : Window
     private const double RingCenter = 41.0;
     private const int MarginDip = 14;
     private const int PopupGapDip = 12;
+    private const double DefaultWidth = 396;
 
     private static readonly Dictionary<string, BitmapImage> AssetCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -31,6 +33,7 @@ public partial class LiveHudToastWindow : Window
     public LiveHudToastWindow()
     {
         InitializeComponent();
+        Width = DefaultWidth;
         RingTrackPath.Data = BuildArcGeometry(1.0);
     }
 
@@ -58,7 +61,7 @@ public partial class LiveHudToastWindow : Window
         if (wasVisible && !_hiding && _current is { } current &&
             current == (notification with { CreatedAtUtc = current.CreatedAtUtc }))
         {
-            PositionAboveTray(avoidWindows);
+            PlaceNotification(avoidWindows);
             return;
         }
 
@@ -123,8 +126,10 @@ public partial class LiveHudToastWindow : Window
             Show();
         }
 
-        UpdateLayout();
-        PositionAboveTray(avoidWindows);
+        if (!PlaceNotification(avoidWindows))
+        {
+            return;
+        }
 
         if (shouldFadeIn)
         {
@@ -169,67 +174,126 @@ public partial class LiveHudToastWindow : Window
         Close();
     }
 
-    internal void PositionAboveTray(params Window?[] avoidWindows)
+    private bool PlaceNotification(Window?[] avoidWindows)
     {
         var handle = new WindowInteropHelper(this).EnsureHandle();
-        var screen = Screen.PrimaryScreen ?? Screen.FromHandle(handle);
+        var popups = avoidWindows.OfType<Window>().Select(PopupPlacementHelper.GetBounds)
+            .OfType<Drawing.Rectangle>().ToArray();
+        Drawing.Rectangle? reference = popups.Length > 0 ? popups[0] : null;
+        var currentScreen = Screen.FromHandle(handle);
+        var screen = reference is { } popup ? Screen.FromRectangle(popup) : Screen.PrimaryScreen ?? currentScreen;
         var workArea = screen.WorkingArea;
+        if (screen.DeviceName != currentScreen.DeviceName)
+        {
+            NativeMethods.MoveWindowWithoutActivation(handle, workArea.Left, workArea.Top);
+        }
+
         var dpi = NativeMethods.GetDpiForWindow(handle);
         var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-
-        if (!NativeMethods.GetWindowRect(handle, out var selfRect))
+        var nearby = popups.Where(bounds => bounds.IntersectsWith(workArea)).ToArray();
+        Width = reference is { } target
+            ? Math.Min(target.Width, workArea.Width) / scale
+            : Math.Clamp(workArea.Width / scale - 2 * MarginDip, 1, DefaultWidth);
+        RootCard.Margin = reference.HasValue ? new Thickness(0, 8, 0, 8) : new Thickness(8);
+        SetCompactLayout(false);
+        if (TryPlace(allowSide: false))
         {
-            return;
+            return true;
         }
 
-        var width = selfRect.Right - selfRect.Left;
-        var height = selfRect.Bottom - selfRect.Top;
+        SetCompactLayout(true);
+        if (TryPlace(allowSide: true))
+        {
+            return true;
+        }
+
+        Hide();
+        return false;
+
+        bool TryPlace(bool allowSide)
+        {
+            UpdateLayout();
+            if (!NativeMethods.GetWindowRect(handle, out var bounds))
+            {
+                return false;
+            }
+
+            var size = new Drawing.Size(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
+            if (FindPosition(workArea, size, nearby, scale, allowSide) is not { } position)
+            {
+                return false;
+            }
+
+            if (position.X != bounds.Left || position.Y != bounds.Top)
+            {
+                NativeMethods.MoveWindowWithoutActivation(handle, position.X, position.Y);
+            }
+            return true;
+        }
+    }
+
+    private void SetCompactLayout(bool compact)
+    {
+        var narrow = Width < 360;
+        Artwork.Width = Artwork.Height = compact ? 52 : narrow ? 64 : 82;
+        Artwork.Margin = new Thickness(0, 0, compact || narrow ? 8 : 12, 0);
+        CardContent.Margin = compact ? new Thickness(9, 6, 9, 6) : new Thickness(12, 11, 12, 11);
+        HeadlineMetricText.FontSize = compact ? 15 : 18;
+        ExplanationText.FontSize = compact ? 10.5 : 11.5;
+        ExplanationText.Margin = new Thickness(0, 0, 0, compact ? 3 : 6);
+        AdviceText.FontSize = compact ? 10.5 : 11;
+        AdviceBorder.Padding = compact ? new Thickness(6, 3, 6, 3) : new Thickness(8, 5, 8, 5);
+    }
+
+    internal static Drawing.Point? FindPosition(Drawing.Rectangle workArea, Drawing.Size size,
+        IReadOnlyList<Drawing.Rectangle> popups, double scale, bool allowSide)
+    {
         var margin = (int)Math.Round(MarginDip * scale);
+        var hasPopups = popups.Count > 0;
+        var area = Drawing.Rectangle.Inflate(workArea, hasPopups ? 0 : -margin, -margin);
+        if (size.Width <= 0 || size.Height <= 0 || size.Width > area.Width || size.Height > area.Height)
+        {
+            return null;
+        }
+
+        var bottom = area.Bottom - size.Height;
+        if (!hasPopups)
+        {
+            return new Drawing.Point(area.Right - size.Width, bottom);
+        }
+
         var gap = (int)Math.Round(PopupGapDip * scale);
-
-        var left = workArea.Right - width - margin;
-        var top = workArea.Bottom - height - margin;
-
-        // Avoid overlapping visible popup windows by shifting left of the leftmost visible popup near the bottom-right corner.
-        foreach (var other in avoidWindows)
+        var stack = popups.Aggregate(Drawing.Rectangle.Union);
+        var left = Math.Clamp(popups[0].Left, area.Left, area.Right - size.Width);
+        var below = stack.Bottom + gap;
+        if (below <= bottom)
         {
-            if (other is null || !other.IsVisible)
+            return new Drawing.Point(left, below);
+        }
+
+        var above = stack.Top - gap - size.Height;
+        if (above >= area.Top)
+        {
+            return new Drawing.Point(left, above);
+        }
+
+        if (allowSide)
+        {
+            var top = Math.Clamp(stack.Bottom - size.Height, area.Top, bottom);
+            var leftOfStack = stack.Left - gap - size.Width;
+            if (leftOfStack >= area.Left)
             {
-                continue;
+                return new Drawing.Point(leftOfStack, top);
             }
 
-            var otherHandle = new WindowInteropHelper(other).Handle;
-            if (otherHandle == IntPtr.Zero || !NativeMethods.GetWindowRect(otherHandle, out var otherRect))
+            var rightOfStack = stack.Right + gap;
+            if (rightOfStack <= area.Right - size.Width)
             {
-                continue;
-            }
-
-            var hudBounds = new System.Drawing.Rectangle(left, top, width, height);
-            var otherBounds = System.Drawing.Rectangle.FromLTRB(otherRect.Left, otherRect.Top, otherRect.Right, otherRect.Bottom);
-            if (hudBounds.IntersectsWith(otherBounds))
-            {
-                var candidateLeft = otherBounds.Left - width - gap;
-                if (candidateLeft >= workArea.Left + margin)
-                {
-                    left = candidateLeft;
-                }
-                else
-                {
-                    var candidateTop = otherBounds.Top - height - gap;
-                    if (candidateTop >= workArea.Top + margin)
-                    {
-                        top = candidateTop;
-                    }
-                }
+                return new Drawing.Point(rightOfStack, top);
             }
         }
 
-        left = Math.Clamp(left, workArea.Left + margin, Math.Max(workArea.Left + margin, workArea.Right - width - margin));
-        top = Math.Clamp(top, workArea.Top + margin, Math.Max(workArea.Top + margin, workArea.Bottom - height - margin));
-        if (left != selfRect.Left || top != selfRect.Top)
-        {
-            NativeMethods.MoveWindowWithoutActivation(handle, left, top);
-        }
+        return null;
     }
 
     private void OnCardClick(object sender, MouseButtonEventArgs e)

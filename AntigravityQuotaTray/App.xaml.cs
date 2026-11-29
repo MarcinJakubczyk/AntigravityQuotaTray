@@ -45,6 +45,7 @@ public partial class App : Application
     private LiveHudStateController? _hudController;
     private LiveHudToastWindow? _hudWindow;
     private DispatcherTimer? _hudTimer;
+    private DispatcherOperation? _hudPlacementUpdate;
     private DispatcherTimer? _pollTimer;
 
     private static readonly TimeSpan CodexPollInterval = TimeSpan.FromSeconds(15);
@@ -213,9 +214,10 @@ public partial class App : Application
             SavePopupSettings();
         };
         _sessionMonitor.SnapshotChanged += OnSessionSnapshotChanged;
+        TrackHudPopup(_popup);
         if (_sessionPopup is not null)
         {
-            _sessionPopup.IsVisibleChanged += OnSessionPopupVisibilityChanged;
+            TrackHudPopup(_sessionPopup);
             _sessionPopup.SettingsChanged += OnSettingsChanged;
         }
 
@@ -282,12 +284,25 @@ public partial class App : Application
         }
     }
 
-    private void OnSessionPopupVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void TrackHudPopup(Window popup)
     {
-        if (_sessionPopup is { IsVisible: true } && _hudController is not null && _hudController.NotifySessionPopupOpened())
+        popup.IsVisibleChanged += (_, _) => QueueHudPlacementUpdate();
+        popup.LocationChanged += (_, _) => QueueHudPlacementUpdate();
+        popup.SizeChanged += (_, _) => QueueHudPlacementUpdate();
+    }
+
+    private void QueueHudPlacementUpdate()
+    {
+        if (_shuttingDown || _hudPlacementUpdate is not null || _hudController?.ActiveNotification is null)
         {
-            SyncHudWindow();
+            return;
         }
+
+        _hudPlacementUpdate = Dispatcher.InvokeAsync(() =>
+        {
+            _hudPlacementUpdate = null;
+            SyncHudWindow();
+        }, DispatcherPriority.Background);
     }
 
     private void OnHudNotificationClicked(AiProvider provider, string sessionId)
@@ -324,13 +339,6 @@ public partial class App : Application
             return;
         }
 
-        if (_sessionPopup is { IsVisible: true })
-        {
-            _hudTimer?.Stop();
-            _hudWindow.HideAnimated();
-            return;
-        }
-
         var active = _hudController.ActiveNotification;
         if (active is null)
         {
@@ -339,7 +347,7 @@ public partial class App : Application
             return;
         }
 
-        _hudWindow.ShowNotification(active, _popup, _sessionPopup);
+        _hudWindow.ShowNotification(active, _sessionPopup, _popup);
         if (active.IsCacheCountdown && active.CacheTtl is { TotalSeconds: > 0 })
         {
             _hudTimer?.Start();
