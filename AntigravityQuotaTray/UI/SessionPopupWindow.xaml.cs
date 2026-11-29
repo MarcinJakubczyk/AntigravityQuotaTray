@@ -4,15 +4,19 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
+using Path = System.Windows.Shapes.Path;
 using static AntigravityQuotaTray.UI.SessionChartDrawing;
 
 namespace AntigravityQuotaTray.UI;
 
 public partial class SessionPopupWindow : Window
 {
+    private static readonly Geometry ActivityArc = CreateActivityArc();
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
@@ -330,7 +334,11 @@ public partial class SessionPopupWindow : Window
             BorderThickness = new Thickness(1, 0, 0, 0), BorderBrush = SessionChartDrawing.Track
         });
         container.Children.Add(body);
-        var status = new TextBlock { Margin = new Thickness(0, 0, 5, 0), FontSize = 11 };
+        var cacheStatus = new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        var activity = CreateActivityIndicator();
+        var status = new Grid { Margin = new Thickness(0, 0, 5, 0), Background = Brushes.Transparent };
+        status.Children.Add(cacheStatus);
+        status.Children.Add(activity);
         var cost = new TextBlock { Margin = new Thickness(5, 0, 4, 0), Foreground = Fresh, FontSize = 11 };
         var context = new TextBlock { FontSize = 10, Foreground = Output };
         var pill = new Border
@@ -365,15 +373,54 @@ public partial class SessionPopupWindow : Window
             _selection.Toggle(key);
             RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
         };
-        return new SessionRow(key, container, branch, header, body, status, cost, context, badge, provider, model, name);
+        return new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost, context, badge, provider, model, name);
+    }
+
+    private static Geometry CreateActivityArc()
+    {
+        var arc = Geometry.Parse("M 7,1.5 A 5.5,5.5 0 1 1 1.5,7");
+        arc.Freeze();
+        return arc;
+    }
+
+    private static Path CreateActivityIndicator()
+    {
+        var rotation = new RotateTransform();
+        var activity = new Path
+        {
+            Data = ActivityArc,
+            Stroke = Cache,
+            StrokeThickness = 1.8,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Width = 14,
+            Height = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = rotation,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            Visibility = Visibility.Collapsed
+        };
+        activity.IsVisibleChanged += (_, _) =>
+        {
+            var animation = activity.IsVisible && SystemParameters.ClientAreaAnimation
+                ? new DoubleAnimation(0, 360, SessionTrayManager.FrameInterval * SessionTrayIconRenderer.FrameCount)
+                {
+                    RepeatBehavior = RepeatBehavior.Forever
+                }
+                : null;
+            rotation.BeginAnimation(RotateTransform.AngleProperty, animation);
+        };
+        return activity;
     }
 
     private void RenderHeader(SessionRow row, ConversationSession session)
     {
         var ttl = session.CacheTtl.GetValueOrDefault();
-        row.Status.Text = session.IsRunning ? "⚡" : ttl > TimeSpan.Zero
+        row.Activity.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
+        row.CacheStatus.Visibility = session.IsRunning ? Visibility.Collapsed : Visibility.Visible;
+        row.CacheStatus.Text = ttl > TimeSpan.Zero
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
-        row.Status.Foreground = session.IsRunning ? Cache : WarmthColor(session.CacheWarmth);
+        row.CacheStatus.Foreground = WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
         row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
         var resume = SessionPopupText.Cost(SessionCostAdvisor.ResumeCost(session,
@@ -538,7 +585,8 @@ public partial class SessionPopupWindow : Window
     }
 
     private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
-        TextBlock Status, TextBlock Cost, TextBlock Context, Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name)
+        Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
+        Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name)
     {
         public SessionKey? Parent { get; set; }
         public SessionDetailsView? Details { get; set; }
