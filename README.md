@@ -47,7 +47,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - **Request costs and badges:** quota shares are shown in amber. Without quota attribution, the row shows an abbreviated total token count in gray, with the exact total and the reason in its tooltip. The Tool loop badge explains which conditions triggered it on hover.
   - **Session context:** the context chip turns amber at 80k and rose at the 100k compaction suggestion threshold. Hover to see the exact context size.
 - **Floating 3D Fire & Ice HUD (`LiveHudToastWindow`)**
-  - Every notification shows the session title in bold at the top. Hover over the title to read it in full.
+  - Every notification shows a chat bubble next to the bold session title. Hover over the title to read it in full.
   - Non-intrusive, click-through-focus (`Topmost`, `ShowActivated="False"`) notifications with 6 dark-frosted-glass 3D icons (`Assets/Hud/`), a Fire & Ice TTL countdown ring, prominent `%` quota headline, and Cost Coach tip.
   - Codex HUD notifications use weekly quota when it is available. Cost notifications show the usage for the prompt or cache reload and a separate session total when usage has been attributed.
   - Cache reminders, model-switch alerts, and long-running tool alerts are shown for interactive chats. The tool alert requires an unfinished prompt with recorded tool use. For a subagent or other non-interactive run, the HUD shows a cost receipt when a completed request uses at least 2% of the displayed quota window. The Session Monitor still shows the background run and its telemetry.
