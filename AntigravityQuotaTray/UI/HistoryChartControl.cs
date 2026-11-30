@@ -41,12 +41,18 @@ public sealed class HistoryChartControl : FrameworkElement
 
     private IReadOnlyList<HistoryPoint> _points = [];
     private IReadOnlyList<ModelUsageEvent> _modelEvents = [];
+    private OpeningSegment? _fiveHourOpening;
+    private OpeningSegment? _weeklyOpening;
+    private OpeningSegment? _claudeOpening;
+    private DateTimeOffset? _firstObservedUtc;
+    private DateTimeOffset _endUtc = DateTimeOffset.UtcNow;
     private int _rangeHours = 24;
     private bool _showClaude;
     private AppLanguage _language = AppLanguage.En;
     private Point? _hoverPos;
 
     private readonly record struct SegmentStyle(bool IsDrop, Color PrimaryColor, Color? SecondaryColor);
+    internal sealed record OpeningSegment(DateTimeOffset ReadUtc, int Value, HistoryPoint? FirstInRange, int? FirstValue);
 
     public bool IsCodexChart { get; set; }
 
@@ -68,14 +74,54 @@ public sealed class HistoryChartControl : FrameworkElement
         int rangeHours,
         bool showClaude,
         AppLanguage language = AppLanguage.En,
-        IReadOnlyList<ModelUsageEvent>? modelEvents = null)
+        IReadOnlyList<ModelUsageEvent>? modelEvents = null,
+        DateTimeOffset? endUtc = null)
     {
-        _points = points;
         _rangeHours = Math.Max(1, rangeHours);
+        _endUtc = endUtc ?? DateTimeOffset.UtcNow;
+        var startUtc = _endUtc.AddHours(-_rangeHours);
+        _points = points.Where(p => p.T >= startUtc && p.T <= _endUtc).ToArray();
+        _firstObservedUtc = _points.FirstOrDefault(p =>
+            FiveHour(p).HasValue || Weekly(p).HasValue || (showClaude && p.C5.HasValue))?.T;
+        _fiveHourOpening = FindOpeningSegment(points, startUtc, _endUtc, FiveHour);
+        _weeklyOpening = FindOpeningSegment(points, startUtc, _endUtc, Weekly);
+        _claudeOpening = showClaude ? FindOpeningSegment(points, startUtc, _endUtc, p => p.C5) : null;
         _showClaude = showClaude;
         _language = language;
         _modelEvents = modelEvents ?? [];
         InvalidateVisual();
+    }
+
+    internal static OpeningSegment? FindOpeningSegment(
+        IReadOnlyList<HistoryPoint> points,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        Func<HistoryPoint, int?> selector)
+    {
+        (DateTimeOffset Time, int Value)? prior = null;
+        foreach (var point in points)
+        {
+            if (point.T > endUtc)
+            {
+                break;
+            }
+
+            if (selector(point) is not { } value)
+            {
+                continue;
+            }
+
+            if (point.T >= startUtc)
+            {
+                return prior is { } reading && point.T > startUtc
+                    ? new OpeningSegment(reading.Time, reading.Value, point, value)
+                    : null;
+            }
+
+            prior = (point.T, value);
+        }
+
+        return prior is { } last ? new OpeningSegment(last.Time, last.Value, null, null) : null;
     }
 
     public void ToggleModelBreakdown()
@@ -149,7 +195,7 @@ public sealed class HistoryChartControl : FrameworkElement
         var warnY = MapY(20, plot);
         dc.DrawLine(WarningPen, new Point(plot.Left, warnY), new Point(plot.Right, warnY));
 
-        var endUtc = DateTimeOffset.UtcNow;
+        var endUtc = _endUtc;
         var startUtc = endUtc - TimeSpan.FromHours(_rangeHours);
         var spanSeconds = Math.Max(1.0, (endUtc - startUtc).TotalSeconds);
 
@@ -182,7 +228,7 @@ public sealed class HistoryChartControl : FrameworkElement
 
         var strings = AppStrings.For(_language);
         var visible = Downsample(_points, 220);
-        if (visible.Count == 0)
+        if (visible.Count == 0 && _fiveHourOpening is null && _weeklyOpening is null && _claudeOpening is null)
         {
             var emptyText = CreateText(strings.ChartEmptyHint, 10.5, HintTextBrush, pixelsPerDip);
             dc.DrawText(emptyText, new Point(
@@ -198,12 +244,13 @@ public sealed class HistoryChartControl : FrameworkElement
             // Variant A: clean uniform 1.8px lines with model-colored drop slopes
             if (_showClaude)
             {
-                DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, VariantAClaudePen, null, Claude5hColor);
+                DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, VariantAClaudePen, null, Claude5hColor, _claudeOpening);
             }
 
             DrawSeries(dc, visible, Weekly, MapTimeX, plot, VariantAWeeklyPen,
-                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor);
+                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor, _weeklyOpening);
 
+            DrawOpening(dc, _fiveHourOpening, MapTimeX, plot, VariantAIdlePen);
             dropSpans = ModelActivityTracker.DetectDropSpans(_points, FiveHour, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
             DrawModelColoredFiveHourSeries(dc, visible, dropSpans, MapTimeX, plot);
         }
@@ -212,24 +259,84 @@ public sealed class HistoryChartControl : FrameworkElement
             // Default: clean original chart appearance
             if (_showClaude)
             {
-                DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, Claude5hPen, null, Claude5hColor);
+                DrawSeries(dc, visible, p => p.C5, MapTimeX, plot, Claude5hPen, null, Claude5hColor, _claudeOpening);
             }
 
             DrawSeries(dc, visible, Weekly, MapTimeX, plot, GeminiWeeklyPen,
-                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor);
-            DrawSeries(dc, visible, FiveHour, MapTimeX, plot, Gemini5hPen, Gemini5hAreaBrush, Gemini5hColor);
+                IsCodexChart ? CodexWeeklyAreaBrush : null, GeminiWeeklyColor, _weeklyOpening);
+            DrawSeries(dc, visible, FiveHour, MapTimeX, plot, Gemini5hPen, Gemini5hAreaBrush, Gemini5hColor, _fiveHourOpening);
         }
 
-        if (visible.Count == 1)
+        if (visible.Count == 1 && _fiveHourOpening is null && _weeklyOpening is null && _claudeOpening is null)
         {
             var hint = CreateText(strings.ChartCollectingHint, 10, HintTextBrush, pixelsPerDip);
             dc.DrawText(hint, new Point(plot.Left + 8, plot.Top + 6));
         }
 
-        if (_hoverPos is { } hp && plot.Contains(hp))
+        if (_hoverPos is { } hp && plot.Contains(hp) && !DrawOpeningHover(dc, hp, MapTimeX, plot, pixelsPerDip))
         {
             dropSpans ??= ModelActivityTracker.DetectDropSpans(_points, FiveHour, _modelEvents, minDropPercent: 1, maxPlateauMinutes: 6.0);
             DrawHoverOverlay(dc, visible, dropSpans, hp, MapTimeX, plot, pixelsPerDip);
+        }
+    }
+
+    private static void DrawOpening(
+        DrawingContext dc, OpeningSegment? segment, Func<DateTimeOffset, double> mapX, Rect plot, Pen pen)
+    {
+        if (segment is null)
+        {
+            return;
+        }
+
+        var x = segment.FirstInRange is { } first ? mapX(first.T) : plot.Right;
+        var y = MapY(segment.Value, plot);
+        var end = new Point(x, y);
+        dc.DrawLine(pen, new Point(plot.Left, y), end);
+        if (segment.FirstValue is { } firstValue && firstValue != segment.Value)
+        {
+            dc.DrawLine(pen, end, new Point(x, MapY(firstValue, plot)));
+        }
+    }
+
+    private bool DrawOpeningHover(
+        DrawingContext dc, Point hover, Func<DateTimeOffset, double> mapX, Rect plot, double pixelsPerDip)
+    {
+        var rows = new List<string>(3);
+        var overObservedHistory = _firstObservedUtc is { } firstObserved && hover.X >= mapX(firstObserved);
+        AddReading(_fiveHourOpening, "5h", ShowModelBreakdownOnChart ? GeminiIdleColor : Gemini5hColor);
+        AddReading(_weeklyOpening, _language == AppLanguage.Pl ? "Tyg" : "Wk", GeminiWeeklyColor);
+        AddReading(_claudeOpening, "C5", Claude5hColor);
+        if (rows.Count == 0)
+        {
+            return false;
+        }
+
+        dc.DrawLine(CrosshairPen, new Point(hover.X, plot.Top), new Point(hover.X, plot.Bottom));
+        var heading = _language == AppLanguage.Pl ? "Ostatni znany odczyt" : "Last known reading";
+        var text = CreateText(heading + "\n" + string.Join("\n", rows), 9.5, TooltipTextBrush, pixelsPerDip);
+        var width = text.Width + 14;
+        var x = hover.X + 8 + width <= plot.Right ? hover.X + 8 : Math.Max(plot.Left, hover.X - 8 - width);
+        var y = plot.Top + 4;
+        dc.DrawRoundedRectangle(TooltipBgBrush, TooltipBorderPen, new Rect(x, y, width, text.Height + 10), 5, 5);
+        dc.DrawText(text, new Point(x + 7, y + 5));
+        return true;
+
+        void AddReading(OpeningSegment? segment, string label, Color color)
+        {
+            if (segment is null || (segment.FirstInRange is { } first && hover.X >= mapX(first.T)))
+            {
+                return;
+            }
+
+            var y = MapY(segment.Value, plot);
+            if (overObservedHistory && Math.Abs(hover.Y - y) > 5)
+            {
+                return;
+            }
+
+            var time = segment.ReadUtc.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
+            rows.Add($"{label}: {segment.Value}%  ·  {time}");
+            dc.DrawEllipse(CreateFrozenBrush(color), null, new Point(hover.X, y), 3.5, 3.5);
         }
     }
 
@@ -464,9 +571,17 @@ public sealed class HistoryChartControl : FrameworkElement
         Rect plot,
         Pen linePen,
         Brush? areaBrush,
-        Color dotColor)
+        Color dotColor,
+        OpeningSegment? opening)
     {
-        var coords = new List<Point>(points.Count);
+        var coords = new List<Point>(points.Count + 2);
+        if (opening is not null)
+        {
+            var y = MapY(opening.Value, plot);
+            coords.Add(new Point(plot.Left, y));
+            coords.Add(new Point(opening.FirstInRange is { } first ? mapX(first.T) : plot.Right, y));
+        }
+
         foreach (var p in points)
         {
             var val = selector(p);
@@ -505,9 +620,11 @@ public sealed class HistoryChartControl : FrameworkElement
             DrawPolyline(dc, coords, linePen);
         }
 
-        var last = coords[^1];
-        var dotBrush = CreateFrozenBrush(dotColor);
-        dc.DrawEllipse(dotBrush, null, last, 3.0, 3.0);
+        if (opening is null || opening.FirstInRange is not null)
+        {
+            var dotBrush = CreateFrozenBrush(dotColor);
+            dc.DrawEllipse(dotBrush, null, coords[^1], 3.0, 3.0);
+        }
     }
 
     private static void DrawPolyline(DrawingContext dc, List<Point> coords, Pen pen)
@@ -785,7 +902,7 @@ public sealed class HistoryChartControl : FrameworkElement
         return diff > 0 ? $" (+{diff}%)" : $" ({diff}%)";
     }
 
-    private static IReadOnlyList<HistoryPoint> Downsample(IReadOnlyList<HistoryPoint> points, int maxCount)
+    private IReadOnlyList<HistoryPoint> Downsample(IReadOnlyList<HistoryPoint> points, int maxCount)
     {
         if (points.Count <= maxCount)
         {
@@ -798,6 +915,16 @@ public sealed class HistoryChartControl : FrameworkElement
         {
             var idx = (int)Math.Round(i * step);
             sampled.Add(points[Math.Clamp(idx, 0, points.Count - 1)]);
+        }
+
+        // Keep the observed endpoints that join the carried readings to the measured series.
+        foreach (var opening in new[] { _fiveHourOpening, _weeklyOpening, _claudeOpening })
+        {
+            if (opening?.FirstInRange is { } first && !sampled.Contains(first))
+            {
+                var index = sampled.FindIndex(point => point.T >= first.T);
+                sampled.Insert(index < 0 ? sampled.Count : index, first);
+            }
         }
 
         return sampled;

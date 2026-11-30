@@ -7,6 +7,15 @@ namespace AntigravityQuotaTray.Services;
 
 public sealed class HistoryStore
 {
+    private static readonly Func<HistoryPoint, int?>[] ChartSeries =
+    [
+        point => point.G5,
+        point => point.Gw,
+        point => point.C5,
+        point => point.Codex5hPercent,
+        point => point.CodexWeeklyPercent
+    ];
+
     private readonly object _gate = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -61,10 +70,17 @@ public sealed class HistoryStore
         }
     }
 
-    public IReadOnlyList<HistoryPoint> LoadRange(TimeSpan window, DateTimeOffset? nowUtc = null)
+    public IReadOnlyList<HistoryPoint> LoadRange(TimeSpan window, DateTimeOffset? nowUtc = null) =>
+        LoadRange(window, nowUtc ?? DateTimeOffset.UtcNow, includePriorQuotaReadings: false);
+
+    internal IReadOnlyList<HistoryPoint> LoadChartRange(TimeSpan window, DateTimeOffset nowUtc) =>
+        LoadRange(window, nowUtc, includePriorQuotaReadings: true);
+
+    private IReadOnlyList<HistoryPoint> LoadRange(TimeSpan window, DateTimeOffset nowUtc, bool includePriorQuotaReadings)
     {
-        var cutoff = (nowUtc ?? DateTimeOffset.UtcNow) - window;
+        var cutoff = nowUtc - window;
         var points = new List<HistoryPoint>();
+        var priorReadings = includePriorQuotaReadings ? new HistoryPoint?[ChartSeries.Length] : null;
 
         lock (_gate)
         {
@@ -89,12 +105,28 @@ public sealed class HistoryStore
                     {
                         points.Add(point);
                     }
+                    else if (point is not null && priorReadings is not null)
+                    {
+                        for (var i = 0; i < ChartSeries.Length; i++)
+                        {
+                            if (ChartSeries[i](point).HasValue &&
+                                (priorReadings[i] is not { } prior || point.T >= prior.T))
+                            {
+                                priorReadings[i] = point;
+                            }
+                        }
+                    }
                 }
                 catch
                 {
                     // Skip malformed line
                 }
             }
+        }
+
+        if (priorReadings is not null)
+        {
+            points.AddRange(priorReadings.OfType<HistoryPoint>().Distinct());
         }
 
         points.Sort((a, b) => a.T.CompareTo(b.T));

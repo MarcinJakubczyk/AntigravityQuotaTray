@@ -187,6 +187,53 @@ public sealed class MultiProviderTests : IDisposable
     }
 
     [Fact]
+    public void HistoryStore_ChartRangeKeepsLatestReadingBeforeSevenDaysForEachQuotaSeries()
+    {
+        var store = new HistoryStore(_directory);
+        var cutoff = Now.AddDays(-7);
+        var latestGemini = cutoff.AddMinutes(-20);
+        var latestCodexFiveHour = cutoff.AddHours(-2);
+        var latestCodexWeekly = cutoff.AddHours(-3);
+        store.Append(BlankSnapshot(latestGemini) with { Gemini5h = Bucket(75, "5h"), GeminiWeekly = Bucket(90, "weekly") });
+        store.Append(BlankSnapshot(latestCodexFiveHour) with { Codex5h = Bucket(65, "5h") });
+        store.Append(BlankSnapshot(latestCodexWeekly) with { CodexWeekly = Bucket(0, "weekly") });
+        store.Append(BlankSnapshot(cutoff.AddDays(-1)) with { Gemini5h = Bucket(82, "5h") });
+        store.Append(BlankSnapshot(cutoff.AddMinutes(-5)) with { RemainingCredits = 200 });
+        store.Append(BlankSnapshot(cutoff) with { Gemini5h = Bucket(74, "5h") });
+
+        var chart = store.LoadChartRange(TimeSpan.FromDays(7), Now);
+        Assert.Equal(new[] { latestCodexWeekly, latestCodexFiveHour, latestGemini, cutoff }, chart.Select(p => p.T));
+        Assert.Equal(0, chart[0].CodexWeeklyPercent);
+        Assert.Equal(cutoff, Assert.Single(store.LoadRange(TimeSpan.FromDays(7), Now)).T);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(24)]
+    [InlineData(168)]
+    public void HistoryChart_CarriesEachQuotaSeriesUntilItsOwnFirstReading(int rangeHours)
+    {
+        var cutoff = Now.AddHours(-rangeHours);
+        var oldFiveHour = new HistoryPoint(cutoff.AddMinutes(-10), 80, null, null, null, null);
+        var oldWeekly = new HistoryPoint(cutoff.AddMinutes(-5), null, 0, null, null, null, CodexWeeklyPercent: 70);
+        var firstFiveHour = oldFiveHour with { T = cutoff.AddHours(1), G5 = 65 };
+        var firstWeekly = oldWeekly with { T = cutoff.AddHours(2), Gw = 1, CodexWeeklyPercent = null };
+        HistoryPoint[] points = [oldFiveHour, oldWeekly, firstFiveHour, firstWeekly];
+
+        var fiveHour = HistoryChartControl.FindOpeningSegment(points, cutoff, Now, p => p.G5);
+        var weekly = HistoryChartControl.FindOpeningSegment(points, cutoff, Now, p => p.Gw);
+        var codexWeekly = HistoryChartControl.FindOpeningSegment(points, cutoff, Now, p => p.CodexWeeklyPercent);
+
+        Assert.Equal(new HistoryChartControl.OpeningSegment(oldFiveHour.T, 80, firstFiveHour, 65), fiveHour);
+        Assert.Equal(new HistoryChartControl.OpeningSegment(oldWeekly.T, 0, firstWeekly, 1), weekly);
+        Assert.Equal(new HistoryChartControl.OpeningSegment(oldWeekly.T, 70, null, null), codexWeekly);
+        Assert.Null(HistoryChartControl.FindOpeningSegment(points, cutoff, Now, p => p.Codex5hPercent));
+        Assert.Null(HistoryChartControl.FindOpeningSegment([firstFiveHour], cutoff, Now, p => p.G5));
+        Assert.Null(HistoryChartControl.FindOpeningSegment(
+            [oldFiveHour, firstFiveHour with { T = cutoff }], cutoff, Now, p => p.G5));
+    }
+
+    [Fact]
     public void SettingsStore_UsesProviderDefaultsAndValidatesFieldsIndividually()
     {
         var store = new SettingsStore(_directory);

@@ -222,17 +222,17 @@ public partial class PopupWindow : Window
 
         if (_providers.Antigravity)
         {
-            var history = _historyPoints.Where(p => p.HasAntigravityData && p.T >= antigravityCutoff).ToArray();
+            var history = _historyPoints.Where(p => p.HasAntigravityData).ToArray();
             var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
-            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events);
-            UpdateCreditsChart(history, antigravityRange, language, events);
+            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now);
+            UpdateCreditsChart(history.Where(p => p.T >= antigravityCutoff).ToArray(), antigravityRange, language, events);
         }
 
         if (_providers.Codex)
         {
             var hasFiveHour = _snapshot?.Codex5h is not null;
             var hasWeekly = _snapshot?.CodexWeekly is not null;
-            var history = _historyPoints.Where(p => p.HasCodexData && p.T >= codexCutoff)
+            var history = _historyPoints.Where(p => p.HasCodexData)
                 .Select(p => p with
                 {
                     Codex5hPercent = hasFiveHour ? p.Codex5hPercent : null,
@@ -241,7 +241,7 @@ public partial class PopupWindow : Window
                 .Where(p => p.HasCodexData)
                 .ToArray();
             var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
-            CodexHistoryChart.SetData(history, codexRange, false, language, events);
+            CodexHistoryChart.SetData(history, codexRange, false, language, events, now);
         }
 
         RebuildChartLegends();

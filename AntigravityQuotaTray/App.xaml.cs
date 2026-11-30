@@ -655,7 +655,7 @@ public partial class App : Application
                         history.PruneOlderThan(TimeSpan.FromDays(30), now);
                     }
 
-                    return history.LoadRange(TimeSpan.FromDays(7), now);
+                    return history.LoadChartRange(TimeSpan.FromDays(7), now);
                 });
                 if (prune)
                 {
