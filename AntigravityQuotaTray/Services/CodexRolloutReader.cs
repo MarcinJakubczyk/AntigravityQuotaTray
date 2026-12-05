@@ -164,15 +164,13 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
                 }
                 break;
             case "function_call" or "custom_tool_call" or "local_shell_call" or "web_search_call":
-                log.QueueTool(payload.Text("name") ?? payload.Text("type")!, timestamp);
+                log.QueueTool(payload.Text("name") ?? payload.Text("type")!, timestamp,
+                    payload.Text("type") == "web_search_call" ? null : payload.Text("call_id"));
                 log.RecordCommand(timestamp, SessionToolCommand.Read(payload.Property("arguments")) ??
                     SessionToolCommand.Read(payload.Property("input")) ?? SessionToolCommand.Read(payload.Property("action")));
                 break;
-            case "function_call_output" or "custom_tool_call_output":
-                if (log.State != SessionRunState.Idle)
-                {
-                    log.Think(timestamp);
-                }
+            case "function_call_output" or "custom_tool_call_output" or "local_shell_call_output":
+                log.ReceiveToolResult(payload.Text("call_id"), timestamp);
                 break;
         }
     }

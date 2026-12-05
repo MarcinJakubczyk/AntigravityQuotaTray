@@ -137,6 +137,11 @@ internal static class SessionTrayState
             return strings.DescribeSessionRunState(session.RunState);
         }
 
+        if (session.IsWaitingForToolResult)
+        {
+            return strings.SessionWaitingForToolResult;
+        }
+
         var status = strings.DescribeCacheState(session.CacheWarmth);
         return session.CacheTtl is { } ttl && ttl > TimeSpan.Zero
             ? FormattableString.Invariant($"{status} ({(int)ttl.TotalMinutes}:{ttl.Seconds:00})")

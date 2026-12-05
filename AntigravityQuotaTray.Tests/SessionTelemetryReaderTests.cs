@@ -120,6 +120,39 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     }
 
     [Fact]
+    public void CacheReminderWaitsForTurnCompletionEvenAfterTheToolReturns()
+    {
+        var path = Rollout("waiting");
+        Append(path, Codex(Now, "session_meta", new { id = "waiting" }),
+            Event(Now, new { type = "user_message", message = "Wait for the result" }),
+            TokenCount(Now, 80_200, 80_000, 70_000, 200, 75, 10, 2),
+            Codex(Now.AddSeconds(1), "response_item", new { type = "function_call", name = "wait", call_id = "one" }),
+            Codex(Now.AddSeconds(1), "response_item", new { type = "function_call", name = "wait", call_id = "two" }),
+            Codex(Now.AddSeconds(2), "response_item", new { type = "function_call_output", call_id = "one" }));
+        var clock = new ManualClock(Now.AddMinutes(4.5));
+        using var monitor = Monitor(clock, new CodexRolloutReader(CodexRoot));
+        var controller = new LiveHudStateController();
+
+        var waiting = monitor.Refresh();
+        var session = Assert.Single(waiting.Sessions);
+        Assert.False(session.IsRunning);
+        Assert.True(session.IsWaitingForToolResult);
+        Assert.Equal(CacheWarmthState.Cooling, session.CacheWarmth);
+        Assert.False(controller.UpdateSnapshot(waiting));
+
+        clock.Now = clock.Now.AddSeconds(1);
+        Append(path, Codex(clock.Now, "response_item", new { type = "function_call_output", call_id = "two" }));
+        var processing = monitor.Refresh();
+        Assert.False(Assert.Single(processing.Sessions).IsWaitingForToolResult);
+        Assert.False(controller.UpdateSnapshot(processing));
+
+        clock.Now = clock.Now.AddSeconds(1);
+        Append(path, Event(clock.Now, new { type = "turn_completed" }));
+        Assert.True(controller.UpdateSnapshot(monitor.Refresh()));
+        Assert.Equal(LiveHudKind.CacheCooling, controller.ActiveNotification?.Kind);
+    }
+
+    [Fact]
     public void CodexReadsNamesToolStepsReasoningAndQuotaOnlyUpdates()
     {
         var path = Rollout("id");

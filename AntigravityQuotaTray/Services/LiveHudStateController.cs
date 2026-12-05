@@ -418,7 +418,7 @@ public sealed class LiveHudStateController
                 CreatedAtUtc: finishedUtc));
         }
 
-        if (!interactive || session.IsRunning || session.ContextTokens < HeavyContextThreshold ||
+        if (!interactive || !session.CanShowCacheReminder || session.ContextTokens < HeavyContextThreshold ||
             session.Log.CacheInvalidated || session.Log.LastCacheActivityUtc is not { } lastCacheActivity)
         {
             return;

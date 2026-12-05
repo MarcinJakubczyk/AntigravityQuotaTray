@@ -27,6 +27,7 @@ internal sealed class SessionLogBuilder
     internal long? CodexLastTotalCount { get; set; }
 
     private readonly List<string> _pendingTools = [];
+    private readonly HashSet<string> _pendingToolResults = new(StringComparer.Ordinal);
     private DateTimeOffset _lastToolCall;
     private bool? _promptFromEvent;
 
@@ -50,11 +51,29 @@ internal sealed class SessionLogBuilder
         _promptFromEvent = fromEvent;
     }
 
-    internal void QueueTool(string name, DateTimeOffset timestamp)
+    internal void QueueTool(string name, DateTimeOffset timestamp, string? callId)
     {
         _pendingTools.Add(name);
+        if (!string.IsNullOrEmpty(callId))
+        {
+            _pendingToolResults.Add(callId);
+        }
         _lastToolCall = timestamp;
         RunTools(timestamp);
+    }
+
+    internal void ReceiveToolResult(string? callId, DateTimeOffset timestamp)
+    {
+        if (callId is not null)
+        {
+            _pendingToolResults.Remove(callId);
+        }
+
+        if (State != SessionRunState.Idle)
+        {
+            if (_pendingToolResults.Count > 0) RunTools(timestamp);
+            else Think(timestamp);
+        }
     }
 
     internal IReadOnlyList<string> TakeTools()
@@ -76,6 +95,7 @@ internal sealed class SessionLogBuilder
     {
         Think(timestamp);
         CompletePrompt(timestamp);
+        _pendingToolResults.Clear();
         _promptIndex = _prompts.Count;
         _prompts.Add(new SessionPrompt(_prompts.Count, text, timestamp, null));
     }
@@ -140,6 +160,7 @@ internal sealed class SessionLogBuilder
     {
         Touch(timestamp);
         State = SessionRunState.Idle;
+        _pendingToolResults.Clear();
         CompletePrompt(timestamp);
     }
 
@@ -160,6 +181,7 @@ internal sealed class SessionLogBuilder
             ContextTokens = _contextTokens,
             LastCacheActivityUtc = _lastCacheActivity,
             CacheInvalidated = _cacheInvalidated,
+            HasPendingToolResult = _pendingToolResults.Count > 0,
             IsNonInteractive = IsNonInteractive,
             IsSubagent = IsSubagent,
             ParentSessionId = ParentSessionId,

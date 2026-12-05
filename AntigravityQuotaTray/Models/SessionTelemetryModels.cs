@@ -98,6 +98,7 @@ public sealed record SessionTelemetryLog(
     public DateTimeOffset? LastCacheActivityUtc { get; init; }
     public long ContextTokens { get; init; }
     public bool CacheInvalidated { get; init; }
+    internal bool HasPendingToolResult { get; init; }
     public bool IsNonInteractive { get; init; }
     public bool IsSubagent { get; init; }
     public string? ParentSessionId { get; init; }
@@ -139,6 +140,9 @@ public sealed record ConversationSession(
     IReadOnlyList<LinkedDelegationSummary> Delegations)
 {
     public bool IsRunning => RunState != SessionRunState.Idle;
+    internal bool IsWaitingForToolResult => !IsRunning && Log.HasPendingToolResult;
+    internal bool CanShowCacheReminder => !IsRunning && Log.RunState == SessionRunState.Idle &&
+        Log.Prompts.LastOrDefault() is not { CompletedUtc: null };
     public AiProvider Provider => Log.Provider;
     public string Id => Log.Id;
     public string Title => Log.Title;

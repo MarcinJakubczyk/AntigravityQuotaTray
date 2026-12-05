@@ -491,9 +491,9 @@ public partial class SessionPopupWindow : Window
         var ttl = session.CacheTtl.GetValueOrDefault();
         row.Activity.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         row.CacheStatus.Visibility = session.IsRunning ? Visibility.Collapsed : Visibility.Visible;
-        row.CacheStatus.Text = ttl > TimeSpan.Zero
+        row.CacheStatus.Text = session.IsWaitingForToolResult ? _strings.SessionWaiting : ttl > TimeSpan.Zero
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
-        row.CacheStatus.Foreground = WarmthColor(session.CacheWarmth);
+        row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
         row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
         var resume = SessionPopupText.Cost(SessionCostAdvisor.ResumeCost(session,

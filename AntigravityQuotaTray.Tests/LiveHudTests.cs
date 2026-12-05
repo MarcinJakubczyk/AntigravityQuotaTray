@@ -538,7 +538,7 @@ public sealed class LiveHudTests
             ContextTokens = 60_000,
             CacheTtl = TimeSpan.FromMinutes(5),
             Receipts = [receipt],
-            Log = running.Log with { RunState = SessionRunState.Idle, ContextTokens = 60_000 }
+            Log = running.Log with { RunState = SessionRunState.Idle, ContextTokens = 60_000, Prompts = [receipt.Prompt] }
         };
         Assert.True(controller.UpdateSnapshot(BuildSnapshot(finishedAt, finished)));
         Assert.Equal(LiveHudKind.PromptCompleted, controller.ActiveNotification?.Kind);
