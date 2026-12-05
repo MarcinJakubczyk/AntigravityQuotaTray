@@ -86,10 +86,24 @@
 
                         <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
                                   Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
-                        <CheckBox x:Name="ShowToolLoopHudCheck" Margin="0,0,0,6"
-                                  Checked="OnShowToolLoopHudChanged" Unchecked="OnShowToolLoopHudChanged" />
-                        <CheckBox x:Name="ShowCacheTtlHudCheck" Margin="0,0,0,9"
-                                  Checked="OnShowCacheTtlHudChanged" Unchecked="OnShowCacheTtlHudChanged" />
+                        <StackPanel Margin="16,0,0,3"
+                                    Visibility="{Binding IsChecked, ElementName=EnableLiveHudCheck, Converter={StaticResource BooleanToVisibility}}">
+                            <StackPanel.Resources>
+                                <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                    <Setter Property="Margin" Value="0,0,0,6" />
+                                    <EventSetter Event="Click" Handler="OnHudNoticeChanged" />
+                                </Style>
+                            </StackPanel.Resources>
+                            <CheckBox x:Name="PromptCompletedHudCheck" />
+                            <CheckBox x:Name="WarmCacheHudCheck" />
+                            <CheckBox x:Name="ExpiringCacheHudCheck" />
+                            <CheckBox x:Name="ExpiredCacheHudCheck" />
+                            <CheckBox x:Name="HeavyPromptHudCheck" />
+                            <CheckBox x:Name="BackgroundCostHudCheck" />
+                            <CheckBox x:Name="ToolLoopHudCheck" />
+                            <CheckBox x:Name="CacheBustHudCheck" />
+                            <CheckBox x:Name="CacheTtlHudCheck" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>

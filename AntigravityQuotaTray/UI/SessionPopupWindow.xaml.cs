@@ -79,9 +79,15 @@ public partial class SessionPopupWindow : Window
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
             SessionStyleCombo.SelectedValue = settings.SessionIconStyle.ToString();
             EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
-            ShowToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
-            ShowCacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
-            UpdateHudControls();
+            PromptCompletedHudCheck.IsChecked = settings.ShowPromptCompletedHud;
+            WarmCacheHudCheck.IsChecked = settings.ShowWarmCacheHud;
+            ExpiringCacheHudCheck.IsChecked = settings.ShowExpiringCacheHud;
+            ExpiredCacheHudCheck.IsChecked = settings.ShowExpiredCacheHud;
+            HeavyPromptHudCheck.IsChecked = settings.ShowHeavyPromptHud;
+            BackgroundCostHudCheck.IsChecked = settings.ShowBackgroundCostHud;
+            ToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
+            CacheBustHudCheck.IsChecked = settings.ShowCacheBustHud;
+            CacheTtlHudCheck.IsChecked = settings.ShowCacheTtlHudCountdown;
         }
         finally
         {
@@ -139,8 +145,22 @@ public partial class SessionPopupWindow : Window
         SessionCacheBarItem.Content = _strings.SessionStyleCacheBar;
         SessionSparkBarsItem.Content = _strings.SessionStyleSparkBars;
         EnableLiveHudCheck.Content = _strings.EnableLiveHud;
-        ShowToolLoopHudCheck.Content = _strings.ShowToolLoopHud;
-        ShowCacheTtlHudCheck.Content = _strings.ShowCacheTtlHud;
+        EnableLiveHudCheck.ToolTip = new TextBlock
+        {
+            Text = _strings.EnableLiveHudTooltip,
+            MaxWidth = 250,
+            TextWrapping = TextWrapping.Wrap
+        };
+        AutomationProperties.SetHelpText(EnableLiveHudCheck, _strings.EnableLiveHudTooltip);
+        PromptCompletedHudCheck.Content = _strings.PromptCompletedHudLabel;
+        WarmCacheHudCheck.Content = _strings.WarmCacheHudLabel;
+        ExpiringCacheHudCheck.Content = _strings.ExpiringCacheHudLabel;
+        ExpiredCacheHudCheck.Content = _strings.ExpiredCacheHudLabel;
+        HeavyPromptHudCheck.Content = _strings.HeavyPromptHudLabel;
+        BackgroundCostHudCheck.Content = _strings.BackgroundCostHudLabel;
+        ToolLoopHudCheck.Content = _strings.ToolLoopHudLabel;
+        CacheBustHudCheck.Content = _strings.CacheBustHudLabel;
+        CacheTtlHudCheck.Content = _strings.CacheTtlHudLabel;
         DragHeader.ToolTip = _strings.HeaderDragTooltip;
         PoolTitle.Text = _strings.Analytics.StartingPool;
         WasteToggle.Content = _strings.Analytics.Waste;
@@ -607,27 +627,21 @@ public partial class SessionPopupWindow : Window
     {
         if (_updatingSettings) return;
         _settings.EnableLiveHudNotifications = EnableLiveHudCheck.IsChecked == true;
-        UpdateHudControls();
         SettingsChanged?.Invoke(_settings);
     }
 
-    private void UpdateHudControls()
-    {
-        ShowToolLoopHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
-        ShowCacheTtlHudCheck.IsEnabled = _settings.EnableLiveHudNotifications;
-    }
-
-    private void OnShowToolLoopHudChanged(object sender, RoutedEventArgs e)
+    private void OnHudNoticeChanged(object sender, RoutedEventArgs e)
     {
         if (_updatingSettings) return;
-        _settings.ShowToolLoopHudNotifications = ShowToolLoopHudCheck.IsChecked == true;
-        SettingsChanged?.Invoke(_settings);
-    }
-
-    private void OnShowCacheTtlHudChanged(object sender, RoutedEventArgs e)
-    {
-        if (_updatingSettings) return;
-        _settings.ShowCacheTtlHudCountdown = ShowCacheTtlHudCheck.IsChecked == true;
+        _settings.ShowPromptCompletedHud = PromptCompletedHudCheck.IsChecked == true;
+        _settings.ShowWarmCacheHud = WarmCacheHudCheck.IsChecked == true;
+        _settings.ShowExpiringCacheHud = ExpiringCacheHudCheck.IsChecked == true;
+        _settings.ShowExpiredCacheHud = ExpiredCacheHudCheck.IsChecked == true;
+        _settings.ShowHeavyPromptHud = HeavyPromptHudCheck.IsChecked == true;
+        _settings.ShowBackgroundCostHud = BackgroundCostHudCheck.IsChecked == true;
+        _settings.ShowToolLoopHudNotifications = ToolLoopHudCheck.IsChecked == true;
+        _settings.ShowCacheBustHud = CacheBustHudCheck.IsChecked == true;
+        _settings.ShowCacheTtlHudCountdown = CacheTtlHudCheck.IsChecked == true;
         SettingsChanged?.Invoke(_settings);
     }
 

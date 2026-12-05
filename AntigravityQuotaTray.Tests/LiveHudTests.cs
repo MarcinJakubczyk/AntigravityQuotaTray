@@ -485,6 +485,68 @@ public sealed class LiveHudTests
     }
 
     [Fact]
+    public void PromptCompletionCanReplaceAHeavyReceiptWhileOnlyTheCacheWarningIsEnabled()
+    {
+        var controller = new LiveHudStateController();
+        var settings = new AppSettings
+        {
+            ShowPromptCompletedHud = true,
+            ShowHeavyPromptHud = false,
+            ShowToolLoopHudNotifications = false,
+            ShowWarmCacheHud = false,
+            ShowExpiredCacheHud = false
+        };
+        controller.UpdateSettings(settings);
+        var running = BuildToolLoopSession();
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime, running)));
+
+        var finishedAt = BaseTime.AddSeconds(1);
+        var receipt = running.Receipts[0] with
+        {
+            Prompt = running.Receipts[0].Prompt with { CompletedUtc = finishedAt },
+            Cost = new QuotaCost(3, 3)
+        };
+        var finished = running with
+        {
+            RunState = SessionRunState.Idle,
+            ContextTokens = 60_000,
+            CacheTtl = TimeSpan.FromMinutes(5),
+            Receipts = [receipt],
+            Log = running.Log with { RunState = SessionRunState.Idle, ContextTokens = 60_000 }
+        };
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(finishedAt, finished)));
+        Assert.Equal(LiveHudKind.PromptCompleted, controller.ActiveNotification?.Kind);
+        Assert.True(controller.Tick(finishedAt.AddSeconds(12)));
+        Assert.Null(controller.ActiveNotification);
+
+        var cooling = BaseTime.AddMinutes(4).AddSeconds(30);
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(cooling, SessionAnalysisRules.AtTime(finished, cooling))));
+        Assert.Equal(LiveHudKind.CacheCooling, controller.ActiveNotification?.Kind);
+        settings.ShowExpiringCacheHud = false;
+        Assert.True(controller.UpdateSettings(settings, cooling));
+        Assert.Null(controller.ActiveNotification);
+
+        var cold = BaseTime.AddMinutes(6);
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(cold, SessionAnalysisRules.AtTime(finished, cold))));
+        Assert.Null(controller.ActiveNotification);
+    }
+
+    [Fact]
+    public void HistoricalCompletionsDoNotAlertAtStartup()
+    {
+        var controller = new LiveHudStateController();
+        controller.UpdateSettings(new AppSettings { ShowPromptCompletedHud = true });
+        var session = BuildToolLoopSession();
+        var receipt = session.Receipts[0] with
+        {
+            Prompt = session.Receipts[0].Prompt with { CompletedUtc = BaseTime.AddSeconds(-1) }
+        };
+        Assert.False(controller.UpdateSnapshot(BuildSnapshot(BaseTime,
+            session with { RunState = SessionRunState.Idle, Receipts = [receipt] })));
+        Assert.Null(controller.ActiveNotification);
+    }
+
+    [Fact]
     public void SettingsStorePersistsLiveHudFlags()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aqt-hud-settings-" + Guid.NewGuid().ToString("N"));
@@ -496,21 +558,32 @@ public sealed class LiveHudTests
             {
                 EnableLiveHudNotifications = false,
                 ShowCacheTtlHudCountdown = false,
-                ShowToolLoopHudNotifications = false
+                ShowToolLoopHudNotifications = false,
+                ShowPromptCompletedHud = true,
+                ShowExpiringCacheHud = true,
+                ShowCacheBustHud = false
             };
             store.Save(settings);
             var reloaded = store.Load();
             Assert.False(reloaded.EnableLiveHudNotifications);
             Assert.False(reloaded.ShowCacheTtlHudCountdown);
             Assert.False(reloaded.ShowToolLoopHudNotifications);
+            Assert.True(reloaded.ShowPromptCompletedHud);
+            Assert.True(reloaded.ShowExpiringCacheHud);
+            Assert.False(reloaded.ShowWarmCacheHud);
+            Assert.False(reloaded.ShowExpiredCacheHud);
+            Assert.False(reloaded.ShowCacheBustHud);
 
             using var json = JsonDocument.Parse(File.ReadAllText(store.FilePath));
             Assert.False(json.RootElement.GetProperty(nameof(AppSettings.ShowToolLoopHudNotifications)).GetBoolean());
 
-            File.WriteAllText(store.FilePath, """{"EnableLiveHudNotifications":false}""");
+            File.WriteAllText(store.FilePath, """{"EnableLiveHudNotifications":false,"ShowCacheTtlHudCountdown":false}""");
             var legacy = store.Load();
             Assert.False(legacy.EnableLiveHudNotifications);
             Assert.True(legacy.ShowToolLoopHudNotifications);
+            Assert.False(legacy.ShowWarmCacheHud);
+            Assert.False(legacy.ShowExpiringCacheHud);
+            Assert.False(legacy.ShowExpiredCacheHud);
         }
         finally
         {

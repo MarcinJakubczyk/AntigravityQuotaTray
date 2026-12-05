@@ -53,7 +53,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Cache reminders, model-switch alerts, and long-running tool alerts are shown for interactive chats. The tool alert requires an unfinished prompt with recorded tool use. For a subagent or other non-interactive run, the HUD shows a cost receipt when a completed request uses at least 2% of the displayed quota window. The Session Monitor still shows the background run and its telemetry.
   - **Placement:** with either popup open, the HUD matches the Session Monitor width or the quota popup width when it is the only window open. It uses available space below or above the open windows, with a smaller illustration and tighter spacing when space is limited. [View the HUD above the stacked popups](docs/hud-stacked.png).
   - **State-driven dismissal:** alerts stay visible if you step away and dismiss automatically when a new prompt starts, the cache warms back up, or you click the card to jump straight to that session.
-  - Session Monitor settings control floating Fire & Ice notifications, long tool loop alerts, and the 5-minute cache countdown.
+  - Turn on Fire & Ice in Session Monitor settings to choose individual HUD messages. The optional Prompt finished alert reports when work on an interactive prompt ends. Warm-cache countdown, cache about to expire, and cache expired are separate choices, as are heavy prompt receipts, background task costs, long tool loops, and reloads without cache. The countdown on cost receipts has its own switch.
 - **Localization, Configuration & Autostart**
   - Built-in language switcher: **English** *(default)* and **Polish**.
   - Windows startup integration via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.

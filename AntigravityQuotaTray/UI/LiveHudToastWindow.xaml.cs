@@ -88,6 +88,9 @@ public partial class LiveHudToastWindow : Window
         HeadlineMetricText.Foreground = accentBrush;
         ExplanationText.Text = notification.Explanation;
         AdviceText.Text = notification.Advice;
+        HeadlineMetricText.Visibility = string.IsNullOrEmpty(notification.HeadlineMetric) ? Visibility.Collapsed : Visibility.Visible;
+        ExplanationText.Visibility = string.IsNullOrEmpty(notification.Explanation) ? Visibility.Collapsed : Visibility.Visible;
+        AdviceBorder.Visibility = string.IsNullOrEmpty(notification.Advice) ? Visibility.Collapsed : Visibility.Visible;
 
         try
         {

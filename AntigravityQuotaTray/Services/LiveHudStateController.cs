@@ -11,7 +11,9 @@ public enum LiveHudKind
     CacheCold = 3,
     HeavyQueryReceipt = 4,
     ToolLoop = 5,
-    CacheBust = 6
+    CacheBust = 6,
+    BackgroundCostReceipt = 7,
+    PromptCompleted = 8
 }
 
 public sealed record LiveHudNotification(
@@ -48,7 +50,8 @@ public sealed class LiveHudStateController
     private QuotaWindows _codexWindows;
     private bool _enabled = true;
     private bool _showCacheTtlCountdown = true;
-    private bool _showToolLoopNotifications = true;
+    private HudOptions _options = new(new AppSettings());
+    private DateTimeOffset? _monitoringStartedUtc;
     private AppLanguage _language = AppLanguage.En;
     private bool _hasPrimed;
 
@@ -56,13 +59,14 @@ public sealed class LiveHudStateController
 
     public bool UpdateSettings(AppSettings settings, DateTimeOffset? nowUtc = null)
     {
+        var options = new HudOptions(settings);
         var changed = _enabled != settings.EnableLiveHudNotifications ||
             _showCacheTtlCountdown != settings.ShowCacheTtlHudCountdown ||
-            _showToolLoopNotifications != settings.ShowToolLoopHudNotifications ||
+            _options != options ||
             _language != settings.Language;
         _enabled = settings.EnableLiveHudNotifications;
         _showCacheTtlCountdown = settings.ShowCacheTtlHudCountdown;
-        _showToolLoopNotifications = settings.ShowToolLoopHudNotifications;
+        _options = options;
         _language = settings.Language;
 
         if (!_enabled)
@@ -98,6 +102,7 @@ public sealed class LiveHudStateController
 
     public bool UpdateSnapshot(SessionMonitorSnapshot snapshot, ProviderAvailability? providers = null)
     {
+        _monitoringStartedUtc ??= snapshot.TimestampUtc;
         _latestSnapshot = snapshot;
         if (providers.HasValue)
         {
@@ -166,7 +171,8 @@ public sealed class LiveHudStateController
         {
             var matching = sessions.FirstOrDefault(s => s.Provider == active.Provider && s.Id == active.SessionId);
             var permanentlyDismiss = false;
-            if (matching is null || IsInvalidatedBySessionState(active, matching, out permanentlyDismiss))
+            if (!_options.Allows(active.Kind) || matching is null ||
+                IsInvalidatedBySessionState(active, matching, out permanentlyDismiss))
             {
                 if (permanentlyDismiss)
                 {
@@ -195,8 +201,17 @@ public sealed class LiveHudStateController
         _hasPrimed = true;
 
         var best = candidates
-            .Where(c => !_dismissedKeys.Contains(c.EventKey))
-            .OrderByDescending(c => (int)c.Kind)
+            .Where(c => _options.Allows(c.Kind) && !_dismissedKeys.Contains(c.EventKey))
+            .OrderByDescending(c => c.Kind switch
+            {
+                LiveHudKind.CacheBust => 6,
+                LiveHudKind.ToolLoop => 5,
+                LiveHudKind.HeavyQueryReceipt or LiveHudKind.BackgroundCostReceipt => 4,
+                LiveHudKind.PromptCompleted => 3,
+                LiveHudKind.CacheCold => 2,
+                LiveHudKind.CacheCooling => 1,
+                _ => 0
+            })
             .ThenByDescending(c => c.CreatedAtUtc)
             .FirstOrDefault();
 
@@ -219,6 +234,8 @@ public sealed class LiveHudStateController
         switch (active.Kind)
         {
             case LiveHudKind.HeavyQueryReceipt:
+            case LiveHudKind.BackgroundCostReceipt:
+            case LiveHudKind.PromptCompleted:
                 if (startedNewActivity || session.IsRunning)
                 {
                     permanentlyDismiss = true;
@@ -231,23 +248,23 @@ public sealed class LiveHudStateController
                     permanentlyDismiss = startedNewActivity || session.IsRunning;
                     return true;
                 }
-                return !_showCacheTtlCountdown;
+                return false;
             case LiveHudKind.CacheCooling:
-                if (startedNewActivity || session.IsRunning || session.CacheWarmth != CacheWarmthState.Cooling || !_showCacheTtlCountdown)
+                if (startedNewActivity || session.IsRunning || session.CacheWarmth != CacheWarmthState.Cooling)
                 {
                     permanentlyDismiss = startedNewActivity || session.IsRunning;
                     return true;
                 }
                 return false;
             case LiveHudKind.CacheHot:
-                if (startedNewActivity || session.IsRunning || session.CacheWarmth != CacheWarmthState.Hot || !_showCacheTtlCountdown)
+                if (startedNewActivity || session.IsRunning || session.CacheWarmth != CacheWarmthState.Hot)
                 {
                     permanentlyDismiss = startedNewActivity || session.IsRunning;
                     return true;
                 }
                 return false;
             case LiveHudKind.ToolLoop:
-                return !_showToolLoopNotifications || !session.IsRunning;
+                return !session.IsRunning;
             case LiveHudKind.CacheBust:
                 if (startedNewActivity && session.Turns.LastOrDefault()?.CacheBust != true)
                 {
@@ -314,7 +331,7 @@ public sealed class LiveHudStateController
         }
 
         // 2. Long tool loop in progress
-        if (interactive && _showToolLoopNotifications && session.IsRunning &&
+        if (interactive && session.IsRunning &&
             lastReceipt is { Prompt.CompletedUtc: null, StepCount: >= ToolLoopStepThreshold } &&
             session.Turns.Any(turn => turn.PromptIndex == lastReceipt.Prompt.Index && turn.ToolCalls is { Count: > 0 }))
         {
@@ -356,7 +373,7 @@ public sealed class LiveHudStateController
                 var receiptTtl = interactive && _showCacheTtlCountdown ? session.CacheTtl : null;
                 target.Add(new LiveHudNotification(
                     EventKey: $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
-                    Kind: LiveHudKind.HeavyQueryReceipt,
+                    Kind: interactive ? LiveHudKind.HeavyQueryReceipt : LiveHudKind.BackgroundCostReceipt,
                     Provider: session.Provider,
                     SessionId: session.Id,
                     SessionTitle: session.Title,
@@ -379,8 +396,30 @@ public sealed class LiveHudStateController
             }
         }
 
-        // 4-6. Fire & Ice Cache TTL notifications (only when enabled & session is idle with meaningful context)
-        if (!interactive || !_showCacheTtlCountdown || session.IsRunning || session.ContextTokens < HeavyContextThreshold ||
+        if (_options.PromptCompleted && interactive && !session.IsRunning &&
+            lastReceipt?.Prompt.CompletedUtc is { } finishedUtc &&
+            finishedUtc > _monitoringStartedUtc && nowUtc >= finishedUtc &&
+            nowUtc - finishedUtc < TimeSpan.FromSeconds(12))
+        {
+            target.Add(new LiveHudNotification(
+                EventKey: $"receipt:{session.Provider}:{session.Id}:{lastReceipt.Prompt.Index}",
+                Kind: LiveHudKind.PromptCompleted,
+                Provider: session.Provider,
+                SessionId: session.Id,
+                SessionTitle: session.Title,
+                AssetFileName: "hud-query-receipt.png",
+                AccentHex: "#34D399",
+                HeadlineMetric: "",
+                Title: strings.PromptCompletedHudLabel,
+                Explanation: "",
+                Advice: "",
+                CacheTtl: null,
+                CacheTtlFraction: null,
+                IsCacheCountdown: false,
+                CreatedAtUtc: finishedUtc));
+        }
+
+        if (!interactive || session.IsRunning || session.ContextTokens < HeavyContextThreshold ||
             session.Log.CacheInvalidated || session.Log.LastCacheActivityUtc is not { } lastCacheActivity)
         {
             return;
@@ -427,7 +466,7 @@ public sealed class LiveHudStateController
                 AssetFileName: "hud-cache-transition.png",
                 AccentHex: "#38BDF8",
                 HeadlineMetric: saveMetric,
-                Title: pl ? "Ostatnia minuta ciepłego cache" : "Final minute of warm cache",
+                Title: strings.ExpiringCacheHudLabel,
                 Explanation: pl
                     ? $"Cache dla {FormatTokens(session.ContextTokens)} wygaśnie za {FormatTtl(coolingTtl)}."
                     : $"Cache for {FormatTokens(session.ContextTokens)} expires in {FormatTtl(coolingTtl)}.",
@@ -511,4 +550,29 @@ public sealed class LiveHudStateController
         bool WasRunning,
         int ReceiptCount,
         int TurnCount);
+
+    private sealed record HudOptions(
+        bool PromptCompleted, bool HeavyPrompt, bool BackgroundCost, bool ToolLoop,
+        bool CacheBust, bool CacheHot, bool CacheCooling, bool CacheCold)
+    {
+        public HudOptions(AppSettings settings) : this(
+            settings.ShowPromptCompletedHud, settings.ShowHeavyPromptHud, settings.ShowBackgroundCostHud,
+            settings.ShowToolLoopHudNotifications, settings.ShowCacheBustHud, settings.ShowWarmCacheHud,
+            settings.ShowExpiringCacheHud, settings.ShowExpiredCacheHud)
+        {
+        }
+
+        public bool Allows(LiveHudKind kind) => kind switch
+        {
+            LiveHudKind.PromptCompleted => PromptCompleted,
+            LiveHudKind.HeavyQueryReceipt => HeavyPrompt,
+            LiveHudKind.BackgroundCostReceipt => BackgroundCost,
+            LiveHudKind.ToolLoop => ToolLoop,
+            LiveHudKind.CacheBust => CacheBust,
+            LiveHudKind.CacheHot => CacheHot,
+            LiveHudKind.CacheCooling => CacheCooling,
+            LiveHudKind.CacheCold => CacheCold,
+            _ => false
+        };
+    }
 }

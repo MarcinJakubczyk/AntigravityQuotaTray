@@ -334,6 +334,41 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
+    public void HudOptionsFollowTheMasterSwitchAndSaveIndividually()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var settings = new AppSettings { EnableLiveHudNotifications = false };
+                popup.ApplySettings(settings);
+                Click(popup.SettingsButton);
+                var options = Assert.IsType<StackPanel>(popup.PromptCompletedHudCheck.Parent);
+                Assert.Equal(Visibility.Collapsed, options.Visibility);
+                Assert.Contains("Codex", Assert.IsType<TextBlock>(popup.EnableLiveHudCheck.ToolTip).Text);
+
+                popup.EnableLiveHudCheck.IsChecked = true;
+                Assert.Equal(Visibility.Visible, options.Visibility);
+                Assert.Equal(9, options.Children.OfType<CheckBox>().Count());
+                popup.HeavyPromptHudCheck.IsChecked = false;
+                Click(popup.HeavyPromptHudCheck);
+                Assert.False(settings.ShowHeavyPromptHud);
+                Assert.True(settings.ShowBackgroundCostHud);
+
+                popup.EnableLiveHudCheck.IsChecked = false;
+                popup.EnableLiveHudCheck.IsChecked = true;
+                Assert.False(popup.HeavyPromptHudCheck.IsChecked);
+                Assert.True(popup.ExpiringCacheHudCheck.IsChecked);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
+    [Fact]
     public void SessionPopupDeduplicatesRepeatedSessionKeysAcrossUpdates()
     {
         SessionTrayTests.RunSta(() =>

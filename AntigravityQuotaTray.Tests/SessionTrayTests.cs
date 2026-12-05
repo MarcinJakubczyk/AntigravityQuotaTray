@@ -674,19 +674,21 @@ public sealed class SessionTrayTests
                 Assert.True(tray.IsVisible);
 
                 var hud = Assert.IsType<CheckBox>(popup.FindName("EnableLiveHudCheck"));
-                var loop = Assert.IsType<CheckBox>(popup.FindName("ShowToolLoopHudCheck"));
-                var countdown = Assert.IsType<CheckBox>(popup.FindName("ShowCacheTtlHudCheck"));
+                var loop = popup.ToolLoopHudCheck;
+                var countdown = popup.CacheTtlHudCheck;
                 hud.IsChecked = true;
-                Assert.True(loop.IsEnabled);
-                Assert.True(countdown.IsEnabled);
+                Assert.True(loop.IsVisible);
+                Assert.True(countdown.IsVisible);
                 loop.IsChecked = false;
+                loop.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                 countdown.IsChecked = false;
+                countdown.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                 hud.IsChecked = false;
                 Assert.False(settings.EnableLiveHudNotifications);
                 Assert.False(settings.ShowToolLoopHudNotifications);
                 Assert.False(settings.ShowCacheTtlHudCountdown);
-                Assert.False(loop.IsEnabled);
-                Assert.False(countdown.IsEnabled);
+                Assert.False(loop.IsVisible);
+                Assert.False(countdown.IsVisible);
             }
             finally
             {

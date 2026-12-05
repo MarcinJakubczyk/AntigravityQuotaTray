@@ -280,6 +280,18 @@ public sealed class AppSettings
     public bool EnableLiveHudNotifications { get; set; } = true;
     public bool ShowCacheTtlHudCountdown { get; set; } = true;
     public bool ShowToolLoopHudNotifications { get; set; } = true;
+    public bool ShowPromptCompletedHud { get; set; }
+    public bool ShowHeavyPromptHud { get; set; } = true;
+    public bool ShowBackgroundCostHud { get; set; } = true;
+    public bool ShowCacheBustHud { get; set; } = true;
+
+    // Older settings used the countdown switch for all three cache notices.
+    private bool? _showWarmCacheHud;
+    private bool? _showExpiringCacheHud;
+    private bool? _showExpiredCacheHud;
+    public bool ShowWarmCacheHud { get => _showWarmCacheHud ?? ShowCacheTtlHudCountdown; set => _showWarmCacheHud = value; }
+    public bool ShowExpiringCacheHud { get => _showExpiringCacheHud ?? ShowCacheTtlHudCountdown; set => _showExpiringCacheHud = value; }
+    public bool ShowExpiredCacheHud { get => _showExpiredCacheHud ?? ShowCacheTtlHudCountdown; set => _showExpiredCacheHud = value; }
     public bool OpenOnHover { get; set; } = true;
     public bool AutostartEnabled { get; set; } = true;
     public int ChartRangeHours { get; set; } = 24;
