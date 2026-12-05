@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -60,6 +61,7 @@ public partial class SessionPopupWindow : Window
             if (!IsVisible)
             {
                 _selection.Reset();
+                HeaderActionsToggle.IsChecked = false;
                 SetFiltersVisible(false);
                 SetSettingsVisible(false);
                 Render();
@@ -84,6 +86,10 @@ public partial class SessionPopupWindow : Window
             ExpiringCacheHudCheck.IsChecked = settings.ShowExpiringCacheHud;
             ExpiredCacheHudCheck.IsChecked = settings.ShowExpiredCacheHud;
             HeavyPromptHudCheck.IsChecked = settings.ShowHeavyPromptHud;
+            if (!HeavyPromptThresholdInput.IsKeyboardFocused)
+            {
+                FormatHeavyPromptThreshold();
+            }
             BackgroundCostHudCheck.IsChecked = settings.ShowBackgroundCostHud;
             ToolLoopHudCheck.IsChecked = settings.ShowToolLoopHudNotifications;
             CacheBustHudCheck.IsChecked = settings.ShowCacheBustHud;
@@ -133,6 +139,7 @@ public partial class SessionPopupWindow : Window
     private void ApplyLanguage()
     {
         Title = TitleText.Text = _strings.SessionTitle;
+        SetLabel(HeaderActionsToggle, _strings.SessionHeaderActions);
         SetLabel(PinButton, _strings.PinTooltip);
         SetLabel(RefreshButton, _strings.RefreshTooltip);
         SetLabel(SettingsButton, _strings.SessionSettings);
@@ -157,6 +164,11 @@ public partial class SessionPopupWindow : Window
         ExpiringCacheHudCheck.Content = _strings.ExpiringCacheHudLabel;
         ExpiredCacheHudCheck.Content = _strings.ExpiredCacheHudLabel;
         HeavyPromptHudCheck.Content = _strings.HeavyPromptHudLabel;
+        HeavyPromptThresholdLabel.Text = _strings.HeavyPromptHudThresholdLabel;
+        HeavyPromptThresholdInput.ToolTip = _strings.HeavyPromptHudThresholdTooltip;
+        AutomationProperties.SetLabeledBy(HeavyPromptThresholdInput, HeavyPromptThresholdLabel);
+        AutomationProperties.SetHelpText(HeavyPromptThresholdInput, _strings.HeavyPromptHudThresholdTooltip);
+        FormatHeavyPromptThreshold();
         BackgroundCostHudCheck.Content = _strings.BackgroundCostHudLabel;
         ToolLoopHudCheck.Content = _strings.ToolLoopHudLabel;
         CacheBustHudCheck.Content = _strings.CacheBustHudLabel;
@@ -172,7 +184,7 @@ public partial class SessionPopupWindow : Window
         RebuildFilters();
     }
 
-    private static void SetLabel(Button button, string label)
+    private static void SetLabel(ButtonBase button, string label)
     {
         button.ToolTip = label;
         AutomationProperties.SetName(button, label);
@@ -645,6 +657,45 @@ public partial class SessionPopupWindow : Window
         SettingsChanged?.Invoke(_settings);
     }
 
+    private void OnHeavyPromptThresholdLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!_updatingSettings) SaveHeavyPromptThreshold();
+    }
+
+    private void OnHeavyPromptThresholdKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            SaveHeavyPromptThreshold();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            FormatHeavyPromptThreshold();
+            e.Handled = true;
+        }
+    }
+
+    private void SaveHeavyPromptThreshold()
+    {
+        var text = HeavyPromptThresholdInput.Text.Trim();
+        const NumberStyles style = NumberStyles.AllowDecimalPoint;
+        var culture = CultureInfo.GetCultureInfo(_strings.NumberLocale);
+        if ((double.TryParse(text, style, culture, out var value) ||
+             double.TryParse(text, style, CultureInfo.InvariantCulture, out value)) &&
+            value is >= AppSettings.MinHeavyPromptHudPercent and <= AppSettings.MaxHeavyPromptHudPercent &&
+            value != _settings.HeavyPromptHudPercent)
+        {
+            _settings.HeavyPromptHudPercent = value;
+            SettingsChanged?.Invoke(_settings);
+        }
+
+        FormatHeavyPromptThreshold();
+    }
+
+    private void FormatHeavyPromptThreshold() =>
+        HeavyPromptThresholdInput.Text = _settings.HeavyPromptHudPercent.ToString("0.#######", CultureInfo.GetCultureInfo(_strings.NumberLocale));
+
     private void SetFiltersVisible(bool visible)
     {
         Filters.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -671,8 +722,16 @@ public partial class SessionPopupWindow : Window
         base.OnKeyDown(e);
         if (e.Key == Key.Escape && !e.Handled)
         {
-            Hide();
-            SetPinned(false);
+            if (HeaderActionsToggle.IsChecked == true)
+            {
+                HeaderActionsToggle.IsChecked = false;
+                HeaderActionsToggle.Focus();
+            }
+            else
+            {
+                Hide();
+                SetPinned(false);
+            }
             e.Handled = true;
         }
     }

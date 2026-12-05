@@ -118,6 +118,7 @@ public sealed class LiveHudTests
     public void BackgroundWorkOnlyShowsAReceiptAfterSignificantQuotaUseAndCompletion()
     {
         var controller = new LiveHudStateController();
+        controller.UpdateSettings(new AppSettings { HeavyPromptHudPercent = 10 });
         var session = BuildToolLoopSession() with { ContextTokens = 110_000, CacheTtl = TimeSpan.FromMinutes(4) };
         var bust = session.Turns[0] with { ModelChanged = true };
         session = session with
@@ -214,6 +215,31 @@ public sealed class LiveHudTests
         var notification = Assert.IsType<LiveHudNotification>(controller.ActiveNotification);
         Assert.Equal(LiveHudKind.HeavyQueryReceipt, notification.Kind);
         Assert.Equal("3.2% of weekly quota", notification.HeadlineMetric);
+    }
+
+    [Theory]
+    [InlineData(AiProvider.Antigravity)]
+    [InlineData(AiProvider.Codex)]
+    public void HeavyPromptReceiptUsesTheConfiguredThresholdForTheDisplayedWindow(AiProvider provider)
+    {
+        var session = BuildToolLoopSession();
+        var receipt = session.Receipts[0] with
+        {
+            Prompt = session.Receipts[0].Prompt with { CompletedUtc = BaseTime },
+            Cost = provider == AiProvider.Codex ? new QuotaCost(15, 3.2) : new QuotaCost(3.2, 15),
+            Tags = [PromptCostTag.HeavyPrompt, PromptCostTag.HeavyContext]
+        };
+        session = session with { Log = session.Log with { Provider = provider }, RunState = SessionRunState.Idle, Receipts = [receipt] };
+        var settings = new AppSettings { HeavyPromptHudPercent = 3.2 };
+        var controller = new LiveHudStateController();
+        controller.UpdateSettings(settings);
+
+        Assert.True(controller.UpdateSnapshot(BuildSnapshot(BaseTime, session)));
+        Assert.Equal(LiveHudKind.HeavyQueryReceipt, controller.ActiveNotification?.Kind);
+
+        settings.HeavyPromptHudPercent = 3.21;
+        Assert.True(controller.UpdateSettings(settings));
+        Assert.Null(controller.ActiveNotification);
     }
 
     [Fact]
@@ -560,6 +586,7 @@ public sealed class LiveHudTests
                 ShowCacheTtlHudCountdown = false,
                 ShowToolLoopHudNotifications = false,
                 ShowPromptCompletedHud = true,
+                HeavyPromptHudPercent = 3.25,
                 ShowExpiringCacheHud = true,
                 ShowCacheBustHud = false
             };
@@ -569,6 +596,7 @@ public sealed class LiveHudTests
             Assert.False(reloaded.ShowCacheTtlHudCountdown);
             Assert.False(reloaded.ShowToolLoopHudNotifications);
             Assert.True(reloaded.ShowPromptCompletedHud);
+            Assert.Equal(3.25, reloaded.HeavyPromptHudPercent);
             Assert.True(reloaded.ShowExpiringCacheHud);
             Assert.False(reloaded.ShowWarmCacheHud);
             Assert.False(reloaded.ShowExpiredCacheHud);
@@ -584,6 +612,7 @@ public sealed class LiveHudTests
             Assert.False(legacy.ShowWarmCacheHud);
             Assert.False(legacy.ShowExpiringCacheHud);
             Assert.False(legacy.ShowExpiredCacheHud);
+            Assert.Equal(2, legacy.HeavyPromptHudPercent);
         }
         finally
         {

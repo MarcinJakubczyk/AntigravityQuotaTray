@@ -221,6 +221,7 @@ public partial class App : Application
         {
             _hudWindow.NotificationClicked += OnHudNotificationClicked;
             _hudWindow.DismissedByUser += OnHudDismissedByUser;
+            _hudWindow.KindDisabledByUser += OnHudKindDisabledByUser;
         }
     }
 
@@ -318,6 +319,26 @@ public partial class App : Application
         SyncHudWindow();
     }
 
+    private void OnHudKindDisabledByUser(LiveHudKind kind)
+    {
+        switch (kind)
+        {
+            case LiveHudKind.CacheHot: _settings.ShowWarmCacheHud = false; break;
+            case LiveHudKind.CacheCooling: _settings.ShowExpiringCacheHud = false; break;
+            case LiveHudKind.CacheCold: _settings.ShowExpiredCacheHud = false; break;
+            case LiveHudKind.HeavyQueryReceipt: _settings.ShowHeavyPromptHud = false; break;
+            case LiveHudKind.ToolLoop: _settings.ShowToolLoopHudNotifications = false; break;
+            case LiveHudKind.CacheBust: _settings.ShowCacheBustHud = false; break;
+            case LiveHudKind.BackgroundCostReceipt: _settings.ShowBackgroundCostHud = false; break;
+            case LiveHudKind.PromptCompleted: _settings.ShowPromptCompletedHud = false; break;
+            default: return;
+        }
+
+        _hudController?.DismissByUser();
+        OnSettingsChanged(_settings);
+        SyncHudWindow();
+    }
+
     private void OnHudTimerTick()
     {
         if (_shuttingDown || _hudController is null)
@@ -347,6 +368,7 @@ public partial class App : Application
             return;
         }
 
+        _hudWindow.ApplyLanguage(AppStrings.For(_settings.Language));
         _hudWindow.ShowNotification(active, _sessionPopup, _popup);
         if (active.IsCacheCountdown && active.CacheTtl is { TotalSeconds: > 0 })
         {

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -29,12 +30,21 @@ public partial class LiveHudToastWindow : Window
 
     public event Action<AiProvider, string>? NotificationClicked;
     public event Action? DismissedByUser;
+    internal event Action<LiveHudKind>? KindDisabledByUser;
 
     public LiveHudToastWindow()
     {
         InitializeComponent();
+        ApplyLanguage(AppStrings.English);
         Width = DefaultWidth;
         RingTrackPath.Data = BuildArcGeometry(1.0);
+    }
+
+    internal void ApplyLanguage(StringBundle strings)
+    {
+        CloseButton.ToolTip = strings.HudClose;
+        AutomationProperties.SetName(CloseButton, strings.HudClose);
+        DisableKindButton.Content = strings.HudDisableKind;
     }
 
     public static BitmapImage LoadHudAsset(string assetFileName)
@@ -242,13 +252,14 @@ public partial class LiveHudToastWindow : Window
         Artwork.Width = Artwork.Height = compact ? 52 : narrow ? 64 : 82;
         Artwork.Margin = new Thickness(0, 0, compact || narrow ? 8 : 12, 0);
         CardContent.Margin = compact ? new Thickness(9, 6, 9, 6) : new Thickness(12, 11, 12, 11);
-        SessionHeader.Margin = new Thickness(0, 0, 0, compact ? 2 : 5);
+        SessionHeader.Margin = new Thickness(0, 0, 0, compact ? 4 : 8);
         SessionTitleText.FontSize = compact ? 12 : 14;
         HeadlineMetricText.FontSize = compact ? 15 : 18;
+        HeadlineMetricText.Margin = new Thickness(0, 0, 0, compact ? 5 : 8);
         ExplanationText.FontSize = compact ? 10.5 : 11.5;
-        ExplanationText.Margin = new Thickness(0, 0, 0, compact ? 3 : 6);
+        ExplanationText.Margin = new Thickness(0, 0, 0, compact ? 6 : 10);
         AdviceText.FontSize = compact ? 10.5 : 11;
-        AdviceBorder.Padding = compact ? new Thickness(6, 3, 6, 3) : new Thickness(8, 5, 8, 5);
+        AdviceBorder.Padding = compact ? new Thickness(6, 4, 6, 4) : new Thickness(8, 6, 8, 6);
     }
 
     internal static Drawing.Point? FindPosition(Drawing.Rectangle workArea, Drawing.Size size,
@@ -304,7 +315,7 @@ public partial class LiveHudToastWindow : Window
 
     private void OnCardClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject source && IsDescendantOf(source, CloseButton))
+        if (e.OriginalSource is DependencyObject source && IsDescendantOf(source, HeaderActions))
         {
             return;
         }
@@ -319,6 +330,15 @@ public partial class LiveHudToastWindow : Window
     {
         e.Handled = true;
         DismissedByUser?.Invoke();
+    }
+
+    private void OnDisableKindClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (_current is { } current)
+        {
+            KindDisabledByUser?.Invoke(current.Kind);
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)

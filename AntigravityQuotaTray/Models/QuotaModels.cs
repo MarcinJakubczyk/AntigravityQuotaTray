@@ -268,6 +268,10 @@ public sealed class AppSettings
 {
     public const int DefaultPollIntervalMinutes = 1;
     internal const int MaxPollIntervalMinutes = 60;
+    internal const double DefaultHeavyPromptHudPercent = 2;
+    internal const double MinHeavyPromptHudPercent = 0.01;
+    internal const double MaxHeavyPromptHudPercent = 100;
+    private double _heavyPromptHudPercent = DefaultHeavyPromptHudPercent;
 
     public int PollIntervalMinutes { get; set; } = DefaultPollIntervalMinutes;
     public ProviderDetectionMode AntigravityProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
@@ -282,6 +286,12 @@ public sealed class AppSettings
     public bool ShowToolLoopHudNotifications { get; set; } = true;
     public bool ShowPromptCompletedHud { get; set; }
     public bool ShowHeavyPromptHud { get; set; } = true;
+    public double HeavyPromptHudPercent
+    {
+        get => _heavyPromptHudPercent;
+        set => _heavyPromptHudPercent = value is >= MinHeavyPromptHudPercent and <= MaxHeavyPromptHudPercent
+            ? value : DefaultHeavyPromptHudPercent;
+    }
     public bool ShowBackgroundCostHud { get; set; } = true;
     public bool ShowCacheBustHud { get; set; } = true;
 

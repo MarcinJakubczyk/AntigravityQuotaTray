@@ -19,7 +19,34 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <DockPanel Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,0,10">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ToggleButton x:Name="HeaderActionsToggle" DockPanel.Dock="Right" Width="28" Height="28"
+                              VerticalAlignment="Top" Foreground="#A1A1AA" Cursor="Hand">
+                    <ToggleButton.Template>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="ActionArea" Background="Transparent" BorderBrush="Transparent"
+                                    BorderThickness="1" CornerRadius="5">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Ellipse Width="3" Height="3" Margin="0,0,0,2" Fill="{TemplateBinding Foreground}" />
+                                    <Ellipse Width="3" Height="3" Margin="0,0,0,2" Fill="{TemplateBinding Foreground}" />
+                                    <Ellipse Width="3" Height="3" Fill="{TemplateBinding Foreground}" />
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="#F4F4F5" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Foreground" Value="#E4E4E7" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="ActionArea" Property="BorderBrush" Value="#A1A1AA" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </ToggleButton.Template>
+                </ToggleButton>
+                <StackPanel x:Name="HeaderActions" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,3,0"
+                            Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
                     <Button x:Name="SettingsButton" Content="⚙" Margin="0,0,5,0"
                             Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick" />
                     <Button x:Name="FiltersButton" Content="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0"
@@ -33,7 +60,7 @@
                 <DockPanel x:Name="DragHeader" Background="Transparent" MouseLeftButtonDown="OnHeaderMouseDown">
                     <Ellipse x:Name="StatusDot" Width="8" Height="8" Margin="0,6,8,0" VerticalAlignment="Top" />
                     <StackPanel>
-                        <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="StatusText" FontSize="11" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </DockPanel>
@@ -99,6 +126,18 @@
                             <CheckBox x:Name="ExpiringCacheHudCheck" />
                             <CheckBox x:Name="ExpiredCacheHudCheck" />
                             <CheckBox x:Name="HeavyPromptHudCheck" />
+                            <DockPanel x:Name="HeavyPromptThresholdRow" Margin="16,0,0,8"
+                                       Visibility="{Binding IsChecked, ElementName=HeavyPromptHudCheck, Converter={StaticResource BooleanToVisibility}}">
+                                <TextBlock DockPanel.Dock="Right" Text="%" Foreground="#D4D4D8"
+                                           VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <TextBox x:Name="HeavyPromptThresholdInput" DockPanel.Dock="Right" Width="48"
+                                         Margin="6,0,0,0" Padding="4,2" MaxLength="8"
+                                         Background="#27272A" Foreground="#F4F4F5" CaretBrush="#F4F4F5"
+                                         BorderBrush="#52525B" TextAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                         LostKeyboardFocus="OnHeavyPromptThresholdLostFocus" PreviewKeyDown="OnHeavyPromptThresholdKeyDown" />
+                                <TextBlock x:Name="HeavyPromptThresholdLabel" FontSize="11" Foreground="#D4D4D8"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
                             <CheckBox x:Name="BackgroundCostHudCheck" />
                             <CheckBox x:Name="ToolLoopHudCheck" />
                             <CheckBox x:Name="CacheBustHudCheck" />

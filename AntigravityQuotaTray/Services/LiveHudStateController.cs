@@ -40,7 +40,7 @@ public sealed class LiveHudStateController
     internal static readonly TimeSpan FreshEventWindow = TimeSpan.FromMinutes(8);
     internal const long HeavyContextThreshold = 50_000;
     internal const long CompactionThreshold = 80_000;
-    internal const double HeavyPromptQuotaThreshold = 2.0;
+    private const double BackgroundCostQuotaThreshold = 2.0;
     internal const int ToolLoopStepThreshold = 15;
 
     private readonly HashSet<string> _dismissedKeys = new(StringComparer.Ordinal);
@@ -357,12 +357,11 @@ public sealed class LiveHudStateController
                 CreatedAtUtc: session.LastActivityUtc));
         }
 
-        // 3. Heavy query receipt (completed prompt)
+        // 3. Cost receipt (completed prompt)
+        var receiptThreshold = interactive ? _options.HeavyPromptPercent : BackgroundCostQuotaThreshold;
         if (lastReceipt is { Prompt.CompletedUtc: { } completedUtc } &&
             !session.IsRunning && nowUtc - completedUtc <= FreshEventWindow &&
-            (WindowPercent(lastReceipt.Cost, weekly) >= HeavyPromptQuotaThreshold ||
-             (interactive && ((!weekly && lastReceipt.Tags.Contains(PromptCostTag.HeavyPrompt)) ||
-                              lastReceipt.Tags.Contains(PromptCostTag.HeavyContext)))))
+            WindowPercent(lastReceipt.Cost, weekly) >= receiptThreshold)
         {
             var isNewOrExisting = !interactive || !_hasPrimed || baseline is null || baseline.WasRunning ||
                 session.Receipts.Count > baseline.ReceiptCount ||
@@ -552,11 +551,11 @@ public sealed class LiveHudStateController
         int TurnCount);
 
     private sealed record HudOptions(
-        bool PromptCompleted, bool HeavyPrompt, bool BackgroundCost, bool ToolLoop,
+        bool PromptCompleted, bool HeavyPrompt, double HeavyPromptPercent, bool BackgroundCost, bool ToolLoop,
         bool CacheBust, bool CacheHot, bool CacheCooling, bool CacheCold)
     {
         public HudOptions(AppSettings settings) : this(
-            settings.ShowPromptCompletedHud, settings.ShowHeavyPromptHud, settings.ShowBackgroundCostHud,
+            settings.ShowPromptCompletedHud, settings.ShowHeavyPromptHud, settings.HeavyPromptHudPercent, settings.ShowBackgroundCostHud,
             settings.ShowToolLoopHudNotifications, settings.ShowCacheBustHud, settings.ShowWarmCacheHud,
             settings.ShowExpiringCacheHud, settings.ShowExpiredCacheHud)
         {
