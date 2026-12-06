@@ -77,7 +77,6 @@ public sealed record StringBundle(
     string SessionStyleCacheBar,
     string SessionStyleSparkBars,
     string SessionTitle,
-    string SessionNoData,
     string SessionRunning,
     string SessionRunningTools,
     string SessionWaiting,
@@ -225,7 +224,6 @@ public static class AppStrings
         SessionStyleCacheBar: "Context number and cache bar",
         SessionStyleSparkBars: "Recent turn cost bars",
         SessionTitle: "Session Monitor",
-        SessionNoData: "No session data",
         SessionRunning: "In progress",
         SessionRunningTools: "Running tools",
         SessionWaiting: "Waiting",
@@ -345,7 +343,6 @@ public static class AppStrings
         SessionStyleCacheBar: "Rozmiar kontekstu i pasek cache",
         SessionStyleSparkBars: "Słupki kosztu ostatnich tur",
         SessionTitle: "Monitor sesji",
-        SessionNoData: "Brak danych sesji",
         SessionRunning: "W toku",
         SessionRunningTools: "Praca narzędzi",
         SessionWaiting: "Czeka",
@@ -402,9 +399,6 @@ internal sealed record SessionAnalyticsStrings
     public required string WasteShare { get; init; }
     public required string SwitchView { get; init; }
     public required string NoUsage { get; init; }
-    public required string NoRecent { get; init; }
-    public required string ShowRecent { get; init; }
-    public required string HideRecent { get; init; }
     public required string Fresh { get; init; }
     public required string Cache { get; init; }
     public required string Output { get; init; }
@@ -447,9 +441,6 @@ internal sealed record SessionAnalyticsStrings
         WasteShare = "potential waste",
         SwitchView = "Click to change view",
         NoUsage = "No token usage in this period.",
-        NoRecent = "No sessions in this period.",
-        ShowRecent = "Show recent sessions outside this period",
-        HideRecent = "Hide sessions outside this period",
         Fresh = "Fresh input",
         Cache = "Cache read",
         Output = "Output",
@@ -493,9 +484,6 @@ internal sealed record SessionAnalyticsStrings
         WasteShare = "potencjalne straty",
         SwitchView = "Kliknij, aby zmienić widok",
         NoUsage = "Brak zużycia tokenów w tym okresie.",
-        NoRecent = "Brak sesji w tym okresie.",
-        ShowRecent = "Pokaż ostatnie sesje spoza tego okresu",
-        HideRecent = "Ukryj sesje spoza tego okresu",
         Fresh = "Świeże wejście",
         Cache = "Odczyt z cache",
         Output = "Wyjście",

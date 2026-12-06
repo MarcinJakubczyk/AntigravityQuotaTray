@@ -44,7 +44,6 @@ public partial class SessionPopupWindow : Window
     private ProviderAvailability _providers;
     private AiProvider? _provider;
     private SessionWindow _period;
-    private bool _showRecentSessions;
     private WasteWindow _wastePeriod;
     private WasteBreakdown? _waste;
     private DateTimeOffset _nextWasteChange;
@@ -94,7 +93,6 @@ public partial class SessionPopupWindow : Window
             {
                 _listTransitions.Clear();
                 _selection.Reset();
-                _showRecentSessions = false;
                 SetFiltersVisible(false);
                 SetSettingsVisible(false);
                 Render();
@@ -150,7 +148,6 @@ public partial class SessionPopupWindow : Window
         if (_providers != providers)
         {
             _providers = providers;
-            _showRecentSessions = false;
             _waste = null;
             if (!HasBothProviders && _provider is not null)
             {
@@ -251,7 +248,6 @@ public partial class SessionPopupWindow : Window
             _provider = provider;
             _waste = null;
             _selection.Reset();
-            _showRecentSessions = false;
             RebuildFilters();
             Render();
         });
@@ -263,7 +259,6 @@ public partial class SessionPopupWindow : Window
         {
             _period = period;
             _selection.Reset();
-            _showRecentSessions = false;
             RebuildFilters();
             Render();
         });
@@ -304,7 +299,8 @@ public partial class SessionPopupWindow : Window
             session.LastActivityUtc <= _snapshot.TimestampUtc).ToArray();
         var current = SessionTrayState.SelectSession(available.Where(session => _provider is null || session.Provider == _provider).ToArray());
         StatusDot.Fill = current is null ? Muted : current.IsRunning ? Cache : WarmthColor(current.CacheWarmth);
-        StatusText.Text = current is null ? _strings.SessionNoData :
+        StatusText.Visibility = current is null ? Visibility.Collapsed : Visibility.Visible;
+        StatusText.Text = current is null ? "" :
             $"{SessionTrayState.Status(current, _strings)} · {SessionPopupText.Model(current.Provider, current.Log.CurrentModel, _strings)}";
         StatusText.ToolTip = StatusText.Text;
         ProviderFilters.Visibility = HasBothProviders ? Visibility.Visible : Visibility.Collapsed;
@@ -329,20 +325,9 @@ public partial class SessionPopupWindow : Window
 
     private void RenderSessionList()
     {
-        var (inPeriod, recent) = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
-        _showRecentSessions &= recent.Count > 0;
-        EmptyText.Text = _strings.Analytics.NoRecent;
-        EmptyText.Visibility = inPeriod.Count == 0 && !_showRecentSessions ? Visibility.Visible : Visibility.Collapsed;
-        RecentSessionsAction.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RecentSessionsLabel.Text = _showRecentSessions ? _strings.Analytics.HideRecent : _strings.Analytics.ShowRecent;
-        RenderAccordion(_showRecentSessions ? recent : inPeriod);
-    }
-
-    private void OnRecentSessionsClick(object sender, RoutedEventArgs e)
-    {
-        _showRecentSessions = !_showRecentSessions;
-        _selection.Reset();
-        RenderSessionList();
+        var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
+        EmptyIllustration.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RenderAccordion(sessions);
     }
 
     private void RenderPool(IReadOnlyList<ConversationSession> available, ConversationSession? current)
@@ -842,7 +827,6 @@ public partial class SessionPopupWindow : Window
 
     internal void FocusSession(AiProvider provider, string sessionId)
     {
-        _showRecentSessions = false;
         if (_provider is not null && _provider != provider)
         {
             _provider = null;
@@ -851,7 +835,7 @@ public partial class SessionPopupWindow : Window
 
         var targetKey = new SessionKey(provider, sessionId);
         var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period)
-            .InPeriod.Any(entry => SessionKey.From(entry.Session) == targetKey);
+            .Any(entry => SessionKey.From(entry.Session) == targetKey);
         if (!visibleInPeriod && _period != SessionWindow.Last24Hours)
         {
             _period = SessionWindow.Last24Hours;

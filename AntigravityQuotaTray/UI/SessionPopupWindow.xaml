@@ -42,7 +42,12 @@
                 </DockPanel>
             </DockPanel>
             <ScrollViewer x:Name="BodyScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="0,0,3,0">
+                <Grid Margin="0,0,3,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
                     <StackPanel x:Name="Diagnostics" Visibility="Collapsed">
                     <Border x:Name="PoolCard" Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
                         <StackPanel>
@@ -61,19 +66,19 @@
                     </Border>
                         <TextBlock x:Name="UsageText" FontSize="11" TextWrapping="Wrap" Foreground="#A1A1AA" Margin="0,0,0,6" />
                     </StackPanel>
-                    <StackPanel x:Name="Filters" Visibility="Collapsed" Margin="0,0,0,5">
+                    <StackPanel x:Name="Filters" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,5">
                         <WrapPanel x:Name="ProviderFilters" Margin="0,2,0,5" />
                         <WrapPanel x:Name="PeriodFilters" Margin="0,2,0,4" />
                     </StackPanel>
-                    <TextBlock x:Name="EmptyText" FontSize="11" TextWrapping="Wrap" Foreground="#A1A1AA" Opacity="0.5" Margin="0,0,0,6" />
-                    <TextBlock x:Name="RecentSessionsAction" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
-                               Visibility="Collapsed">
-                        <Hyperlink x:Name="RecentSessionsLink" Foreground="#A1A1AA" Click="OnRecentSessionsClick">
-                            <Run x:Name="RecentSessionsLabel" />
-                        </Hyperlink>
-                    </TextBlock>
-                    <StackPanel x:Name="Accordion" />
-                </StackPanel>
+                    <Rectangle x:Name="EmptyIllustration" Grid.Row="2" MaxWidth="270" Height="170"
+                               Margin="12,10,12,16" VerticalAlignment="Center"
+                               Fill="#808087" IsHitTestVisible="False" Visibility="Collapsed">
+                        <Rectangle.OpacityMask>
+                            <ImageBrush ImageSource="/AntigravityQuotaTray;component/Assets/SessionBeach.png" Stretch="Uniform" />
+                        </Rectangle.OpacityMask>
+                    </Rectangle>
+                    <StackPanel x:Name="Accordion" Grid.Row="2" />
+                </Grid>
             </ScrollViewer>
             <Canvas x:Name="SessionTransitionOverlay" Grid.Row="1" ClipToBounds="True"
                     IsHitTestVisible="False" />

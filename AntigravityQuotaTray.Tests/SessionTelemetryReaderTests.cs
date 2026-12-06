@@ -382,7 +382,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.Equal("archivable", Assert.Single(Rows(await ReadUpdate("Restored"), SessionWindow.Last30Minutes)).Session.Id);
 
         static IReadOnlyList<SessionTreeEntry> Rows(SessionMonitorSnapshot snapshot, SessionWindow window) =>
-            SessionPopupState.Sessions(snapshot, new(true, false), null, window).InPeriod;
+            SessionPopupState.Sessions(snapshot, new(true, false), null, window);
 
         async Task<SessionMonitorSnapshot> ReadUpdate(string title)
         {
@@ -472,7 +472,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.False(Rows(monitor.Refresh())[1].Session.IsRunning);
 
         static IReadOnlyList<SessionTreeEntry> Rows(SessionMonitorSnapshot snapshot) =>
-            SessionPopupState.Sessions(snapshot, new(false, true), null, SessionWindow.Last30Minutes).InPeriod;
+            SessionPopupState.Sessions(snapshot, new(false, true), null, SessionWindow.Last30Minutes);
 
         static string UserItem(DateTimeOffset time, string text) => Codex(time, "response_item",
             new { type = "message", role = "user", content = new[] { new { text } } });

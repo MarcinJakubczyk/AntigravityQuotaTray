@@ -27,6 +27,7 @@
   <ItemGroup>
     <Resource Include="Assets\Hud\*.png" />
     <Resource Include="Assets\Models\*.png" />
+    <Resource Include="Assets\SessionBeach.png" />
   </ItemGroup>
 
 </Project>

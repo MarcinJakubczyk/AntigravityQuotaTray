@@ -114,7 +114,7 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void WindowFiltersKeepProviderQuotasSeparateAndExcludeFallbackUsage()
+    public void WindowFiltersKeepProviderQuotasAndPeriodUsageSeparate()
     {
         var old = Session(AiProvider.Antigravity, "old", Now.AddHours(-1));
         var future = Session(AiProvider.Codex, "future", Now.AddMinutes(1));
@@ -125,12 +125,10 @@ public sealed class SessionPopupTests
         var snapshot = new SessionMonitorSnapshot(Now, [old, future, recent, worker],
             new Dictionary<AiProvider, QuotaCapacityEstimate> { [AiProvider.Codex] = calibration });
 
-        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours).InPeriod.Select(entry => entry.Session));
-        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes).InPeriod.Select(entry => entry.Session));
-        var (inPeriod, outsidePeriod) = SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes);
-        Assert.Empty(inPeriod);
-        Assert.Equal([old], outsidePeriod.Select(entry => entry.Session));
-        Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), AiProvider.Codex, SessionWindow.Last24Hours).InPeriod);
+        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours).Select(entry => entry.Session));
+        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes).Select(entry => entry.Session));
+        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes));
+        Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), AiProvider.Codex, SessionWindow.Last24Hours));
 
         var usage = SessionPopupState.Usage(snapshot, Both, null, SessionWindow.Last30Minutes);
         Assert.Equal(default, usage[0].Tokens);
@@ -200,7 +198,7 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void OlderSessionsAppearOnlyOnRequestAndClearWhenInPeriodActivityArrives()
+    public void EmptyIllustrationTracksTheFilteredSessionList()
     {
         SessionTrayTests.RunSta(() =>
         {
@@ -213,29 +211,24 @@ public sealed class SessionPopupTests
                 var snapshot = new SessionMonitorSnapshot(Now, [old, archived], new Dictionary<AiProvider, QuotaCapacityEstimate>());
                 popup.UpdateView(snapshot, Both, AppStrings.Polish);
                 Assert.Empty(popup.Accordion.Children);
-                Assert.Equal(Visibility.Visible, popup.EmptyText.Visibility);
-                Assert.Equal(Visibility.Visible, popup.RecentSessionsAction.Visibility);
+                Assert.Equal(Visibility.Visible, popup.EmptyIllustration.Visibility);
 
-                ShowOrHideRecent();
-                var row = Assert.IsType<StackPanel>(Assert.Single(popup.Accordion.Children));
-                Click(Assert.IsType<ToggleButton>(row.Children[0]));
-                Assert.Equal(Visibility.Visible, DetailsBody(popup, 0).Visibility);
-                ShowOrHideRecent();
+                Click((Button)popup.PeriodFilters.Children[4]); // 2h
+                Assert.Single(popup.Accordion.Children);
+                Assert.Equal(Visibility.Collapsed, popup.EmptyIllustration.Visibility);
+                Click((Button)popup.PeriodFilters.Children[3]); // 30m
                 Assert.Empty(popup.Accordion.Children);
-                ShowOrHideRecent();
+                Assert.Equal(Visibility.Visible, popup.EmptyIllustration.Visibility);
 
                 popup.UpdateView(snapshot with { Sessions = [old, recent] }, Both, AppStrings.Polish);
-                Assert.Equal(Visibility.Collapsed, popup.RecentSessionsAction.Visibility);
                 Assert.Single(popup.Accordion.Children);
-                popup.UpdateView(snapshot, Both, AppStrings.Polish);
-                Assert.Empty(popup.Accordion.Children);
+                Assert.Equal(Visibility.Collapsed, popup.EmptyIllustration.Visibility);
+
                 popup.UpdateView(snapshot with { Sessions = [archived] }, Both, AppStrings.Polish);
-                Assert.Equal(Visibility.Collapsed, popup.RecentSessionsAction.Visibility);
+                Assert.Empty(popup.Accordion.Children);
+                Assert.Equal(Visibility.Visible, popup.EmptyIllustration.Visibility);
             }
             finally { popup.CloseForShutdown(); }
-
-            void ShowOrHideRecent() =>
-                popup.RecentSessionsLink.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
         });
     }
 
@@ -318,14 +311,14 @@ public sealed class SessionPopupTests
         var other = Session(AiProvider.Codex, "other", Now.AddMinutes(-13));
         var snapshot = new SessionMonitorSnapshot(Now, [fork, source, other], new Dictionary<AiProvider, QuotaCapacityEstimate>());
 
-        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes).InPeriod);
-        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes).InPeriod;
+        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes));
+        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes);
         Assert.Equal([new(source, null), new(fork, SessionKey.From(source))], entries);
         Assert.Equal([other, source, fork], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
-            .InPeriod.Select(entry => entry.Session));
+            .Select(entry => entry.Session));
         var withoutParent = snapshot with { Sessions = [fork] };
         Assert.Equal(new SessionTreeEntry(fork, null),
-            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes).InPeriod));
+            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes)));
     }
 
     [Fact]
