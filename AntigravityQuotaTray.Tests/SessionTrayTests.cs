@@ -945,6 +945,7 @@ public sealed class SessionTrayTests
                 window.ShowActivated = false;
                 window.Show();
                 SendWheel(window, 120, control: false);
+                SendWheel(window, -120, control: false);
                 Assert.True(content.LayoutTransform.Value.IsIdentity);
                 SendWheel(window, 60, control: true);
                 Assert.True(content.LayoutTransform.Value.IsIdentity);
@@ -980,9 +981,11 @@ public sealed class SessionTrayTests
         });
     }
 
-    private static void SendWheel(Window window, short delta, bool control) =>
-        SendMessage(new WindowInteropHelper(window).Handle, 0x020A,
-            new IntPtr((delta << 16) | (control ? 0x0008 : 0)), IntPtr.Zero);
+    private static void SendWheel(Window window, short delta, bool control)
+    {
+        var wheelData = (unchecked((uint)delta) << 16) | (control ? 0x0008u : 0u);
+        SendMessage(new WindowInteropHelper(window).Handle, 0x020A, unchecked((nint)(nuint)wheelData), IntPtr.Zero);
+    }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);

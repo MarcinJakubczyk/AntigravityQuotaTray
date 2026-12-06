@@ -634,16 +634,16 @@ internal sealed class TrayPopupController : IDisposable
     {
         const int shift = 0x0004;
         const int control = 0x0008;
-        var flags = wParam.ToInt32();
+        var wheelData = wParam.ToInt64();
         ref var remainder = ref (PopupPresentation.IsActive(_window) ? ref _presentationWheelRemainder : ref _compactWheelRemainder);
         // The wheel message includes the modifier state even for a hover preview without keyboard focus.
-        if ((flags & (control | shift)) != control)
+        if ((wheelData & (control | shift)) != control)
         {
             remainder = 0;
             return false;
         }
 
-        var delta = (short)(flags >> 16);
+        var delta = unchecked((short)(wheelData >> 16));
         var steps = Math.DivRem(remainder + delta, WheelDeltaPerNotch, out remainder);
         _hoveredTrayIcon = null;
         if (steps != 0)
