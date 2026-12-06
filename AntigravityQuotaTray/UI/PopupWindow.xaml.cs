@@ -176,6 +176,17 @@ public partial class PopupWindow : Window
         }
     }
 
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Key.Escape && !e.Handled)
+        {
+            Hide();
+            SetPinned(false);
+            e.Handled = true;
+        }
+    }
+
     public void SetLoading(bool isLoading)
     {
         if (_isLoading == isLoading)
@@ -309,12 +320,6 @@ public partial class PopupWindow : Window
 
         AntigravityHeader.IsChecked = !both || _settings.AntigravityQuotaSectionExpanded;
         CodexHeader.IsChecked = !both || _settings.CodexQuotaSectionExpanded;
-
-        var source = EffectiveTraySource;
-        GeminiTrayBadge.Visibility = source == PrimaryQuotaSource.AntigravityGemini ? Visibility.Visible : Visibility.Collapsed;
-        CodexTrayBadge.Visibility = source == PrimaryQuotaSource.OpenAiCodex || _providers.HasSeparateCodexTrayIcon(_settings)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
     }
 
     private void OnProviderSectionClick(object sender, RoutedEventArgs e)
@@ -527,7 +532,6 @@ public partial class PopupWindow : Window
         PinButton.ToolTip = s.PinTooltip;
         SettingsButton.ToolTip = s.SettingsTooltip;
 
-        TrayBadgeText.Text = CodexTrayBadgeText.Text = s.TrayBadgeText;
         Codex5hLabel.Text = s.Limit5hLabel;
         CodexWeeklyLabel.Text = s.LimitWeeklyLabel;
         CodexHistoryTitleText.Text = s.HistoryTitle;

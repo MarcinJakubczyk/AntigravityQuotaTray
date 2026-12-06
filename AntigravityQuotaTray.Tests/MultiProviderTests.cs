@@ -375,8 +375,6 @@ public sealed class MultiProviderTests : IDisposable
                     var agyHeader = (ToggleButton)window.FindName("AntigravityHeader");
                     var codexHeader = (ToggleButton)window.FindName("CodexHeader");
                     var codexContent = (StackPanel)window.FindName("CodexContent");
-                    var codexBadge = (FrameworkElement)window.FindName("CodexTrayBadge");
-                    var geminiBadge = (FrameworkElement)window.FindName("GeminiTrayBadge");
                     var snapshot = BlankSnapshot(Now) with { Codex5h = Bucket(44, "5h") };
                     using var tray = new TrayManager(window, settings);
 
@@ -384,7 +382,6 @@ public sealed class MultiProviderTests : IDisposable
                     Assert.Equal(Visibility.Collapsed, agySection.Visibility);
                     Assert.Equal(Visibility.Visible, codexSection.Visibility);
                     Assert.Equal(Visibility.Collapsed, codexHeader.Visibility);
-                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
                     var fiveHourRow = (FrameworkElement)window.FindName("CodexFiveHourRow");
                     var weeklyRow = (FrameworkElement)window.FindName("CodexWeeklyRow");
                     Assert.Equal(Visibility.Visible, fiveHourRow.Visibility);
@@ -409,15 +406,11 @@ public sealed class MultiProviderTests : IDisposable
                     window.UpdateView(snapshot, [], settings, providers: both);
                     tray.UpdateDisplay(snapshot, settings, both);
                     Assert.True(tray.IsCodexTrayIconVisible);
-                    Assert.Equal(Visibility.Visible, geminiBadge.Visibility);
-                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
 
                     settings.ShowCodexTrayIcon = false;
                     window.UpdateView(snapshot, [], settings, providers: both);
                     tray.UpdateDisplay(snapshot, settings, both);
                     Assert.False(tray.IsCodexTrayIconVisible);
-                    Assert.Equal(Visibility.Collapsed, geminiBadge.Visibility);
-                    Assert.Equal(Visibility.Visible, codexBadge.Visibility);
                     Assert.Equal(Visibility.Visible, agyHeader.Visibility);
                     Assert.Equal(Visibility.Visible, codexHeader.Visibility);
                     var store = new SettingsStore(_directory);

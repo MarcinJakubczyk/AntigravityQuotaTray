@@ -146,12 +146,7 @@
                             <!-- Gemini Card -->
                             <Border x:Name="GeminiLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,7">
-                                        <TextBlock Text="Gemini Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
-                                        <Border x:Name="GeminiTrayBadge" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1">
-                                            <TextBlock x:Name="TrayBadgeText" Text="Tray icon" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
-                                        </Border>
-                                    </Grid>
+                                    <TextBlock Text="Gemini Models" Margin="0,0,0,7" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
 
                                     <!-- Gemini 5h -->
                                     <Grid Margin="0,0,0,4">
@@ -244,12 +239,7 @@
                             <!-- Codex Card -->
                             <Border x:Name="CodexLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,7">
-                                        <TextBlock Text="OpenAI Codex" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
-                                        <Border x:Name="CodexTrayBadge" Visibility="Collapsed" HorizontalAlignment="Right" Background="#172554" CornerRadius="4" Padding="6,1">
-                                            <TextBlock x:Name="CodexTrayBadgeText" Text="Tray icon" Foreground="#60A5FA" FontSize="10" FontWeight="SemiBold" />
-                                        </Border>
-                                    </Grid>
+                                    <TextBlock Text="OpenAI Codex" Margin="0,0,0,7" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
 
                                     <StackPanel x:Name="CodexFiveHourRow" Visibility="Collapsed">
                                         <Grid Margin="0,0,0,4">

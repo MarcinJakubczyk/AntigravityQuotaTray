@@ -9,6 +9,7 @@ using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
 using AntigravityQuotaTray.UI;
 using Xunit;
+using Key = System.Windows.Input.Key;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
 using Window = System.Windows.Window;
 
@@ -824,13 +825,23 @@ public sealed class SessionTrayTests
                 right.ToggleVisibility();
                 Assert.Equal(display, right.CapturePinnedPopup()?.FullScreenDisplay);
 
-                PressFullScreenKey(quota);
+                PressKey(quota, Key.F11);
                 Assert.False(PopupPresentation.IsActive(quota));
                 Assert.Null(left.CapturePinnedPopup()?.FullScreenDisplay);
-                PressFullScreenKey(quota);
+                PressKey(quota, Key.F11);
                 Assert.True(PopupPresentation.IsActive(quota));
-                PressFullScreenKey(session);
+                PressKey(session, Key.F11);
                 Assert.False(PopupPresentation.IsActive(session));
+
+                PressKey(quota, Key.Escape);
+                Assert.False(PopupPresentation.IsActive(quota));
+                Assert.True(quota.IsVisible);
+                Assert.True(quota.IsPinned);
+
+                PressKey(quota, Key.Escape);
+                Assert.False(quota.IsVisible);
+                Assert.False(quota.IsPinned);
+                Assert.True(session.IsVisible);
             }
             finally
             {
@@ -859,14 +870,19 @@ public sealed class SessionTrayTests
         });
     }
 
-    private static void PressFullScreenKey(Window window)
+    private static void PressKey(Window window, Key key)
     {
         var input = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
-            System.Windows.PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.F11)
+            System.Windows.PresentationSource.FromVisual(window)!, Environment.TickCount, key)
         {
             RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent
         };
         window.RaiseEvent(input);
+        if (!input.Handled)
+        {
+            input.RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent;
+            window.RaiseEvent(input);
+        }
         Assert.True(input.Handled);
     }
 
