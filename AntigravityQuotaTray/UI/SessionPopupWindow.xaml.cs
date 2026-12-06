@@ -34,7 +34,6 @@ public partial class SessionPopupWindow : Window
     private DateTimeOffset _nextWasteChange;
     private bool _closing;
     private bool _presentationActive;
-    internal event Action? FullScreenRequested;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -641,13 +640,6 @@ public partial class SessionPopupWindow : Window
     {
         if (e.ButtonState != MouseButtonState.Pressed)
         {
-            return;
-        }
-
-        if (e.ClickCount == 2)
-        {
-            FullScreenRequested?.Invoke();
-            e.Handled = true;
             return;
         }
 

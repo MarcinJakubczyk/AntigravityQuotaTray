@@ -31,7 +31,6 @@ public partial class PopupWindow : Window
     private bool _isLoading;
     private bool _hasCreditsChart;
     private bool _showPresentationCharts;
-    internal event Action? FullScreenRequested;
     private bool _suppressSettingEvents;
 
     public bool IsPinned { get; private set; }
@@ -125,13 +124,6 @@ public partial class PopupWindow : Window
     {
         if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
         {
-            return;
-        }
-
-        if (e.ClickCount == 2)
-        {
-            FullScreenRequested?.Invoke();
-            e.Handled = true;
             return;
         }
 

@@ -42,14 +42,16 @@ internal sealed class PopupResize
         };
     }
 
-    private ResizeEdge HitTest(Point point) =>
-        PopupPresentation.IsActive(_window) ? ResizeEdge.None :
-        (point.X < EdgeGrip ? ResizeEdge.Left : point.X >= _window.ActualWidth - EdgeGrip ? ResizeEdge.Right : ResizeEdge.None) |
-        (point.Y < EdgeGrip ? ResizeEdge.Top : point.Y >= _window.ActualHeight - EdgeGrip ? ResizeEdge.Bottom : ResizeEdge.None);
+    internal static bool IsResizeTarget(Window window, Point point) => HitTest(window, point) != ResizeEdge.None;
+
+    private static ResizeEdge HitTest(Window window, Point point) =>
+        PopupPresentation.IsActive(window) ? ResizeEdge.None :
+        (point.X < EdgeGrip ? ResizeEdge.Left : point.X >= window.ActualWidth - EdgeGrip ? ResizeEdge.Right : ResizeEdge.None) |
+        (point.Y < EdgeGrip ? ResizeEdge.Top : point.Y >= window.ActualHeight - EdgeGrip ? ResizeEdge.Bottom : ResizeEdge.None);
 
     private void OnQueryCursor(object sender, QueryCursorEventArgs e)
     {
-        var edge = _edges == ResizeEdge.None ? HitTest(Mouse.GetPosition(_window)) : _edges;
+        var edge = _edges == ResizeEdge.None ? HitTest(_window, Mouse.GetPosition(_window)) : _edges;
         if (edge == ResizeEdge.None)
         {
             return;
@@ -67,7 +69,7 @@ internal sealed class PopupResize
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
-        var edges = HitTest(e.GetPosition(_window));
+        var edges = HitTest(_window, e.GetPosition(_window));
         _handle = new WindowInteropHelper(_window).Handle;
         if (edges == ResizeEdge.None || !NativeMethods.GetCursorPos(out _pointer) ||
             !NativeMethods.GetWindowRect(_handle, out _start) || !_window.CaptureMouse())

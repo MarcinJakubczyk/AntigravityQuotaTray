@@ -824,9 +824,13 @@ public sealed class SessionTrayTests
                 right.ToggleVisibility();
                 Assert.Equal(display, right.CapturePinnedPopup()?.FullScreenDisplay);
 
-                left.TogglePresentation();
+                PressFullScreenKey(quota);
                 Assert.False(PopupPresentation.IsActive(quota));
                 Assert.Null(left.CapturePinnedPopup()?.FullScreenDisplay);
+                PressFullScreenKey(quota);
+                Assert.True(PopupPresentation.IsActive(quota));
+                PressFullScreenKey(session);
+                Assert.False(PopupPresentation.IsActive(session));
             }
             finally
             {
@@ -835,6 +839,35 @@ public sealed class SessionTrayTests
                 quota.Close();
             }
         });
+    }
+
+    [Fact]
+    public void FullScreenDoubleClickAcceptsBackgroundAndSkipsInteractiveContent()
+    {
+        RunSta(() =>
+        {
+            var blank = new Grid();
+            var scroll = new ScrollViewer { Content = blank };
+            Assert.True(TrayPopupController.IsPresentationBackground(blank));
+            Assert.True(TrayPopupController.IsPresentationBackground(scroll));
+
+            var text = new TextBlock { Text = "Open details" };
+            blank.Children.Add(new ToggleButton { Content = text });
+            Assert.False(TrayPopupController.IsPresentationBackground(text));
+            Assert.False(TrayPopupController.IsPresentationBackground(new ScrollBar()));
+            Assert.False(TrayPopupController.IsPresentationBackground(new HistoryChartControl()));
+        });
+    }
+
+    private static void PressFullScreenKey(Window window)
+    {
+        var input = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            System.Windows.PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.F11)
+        {
+            RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent
+        };
+        window.RaiseEvent(input);
+        Assert.True(input.Handled);
     }
 
     private static void AssertWithinDevicePixel(Window window, double expected, double actual)

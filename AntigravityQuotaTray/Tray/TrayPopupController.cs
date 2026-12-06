@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using AntigravityQuotaTray.UI;
 using System.Windows.Forms;
@@ -54,17 +57,15 @@ internal sealed class TrayPopupController : IDisposable
         _presentation = new(window);
         window.SourceInitialized += OnSourceInitialized;
         window.PreviewKeyDown += OnPreviewKeyDown;
-        window.PreviewMouseDown += OnPresentationInput;
+        window.PreviewMouseDown += OnPreviewMouseDown;
         window.PreviewMouseMove += OnPresentationInput;
         window.PreviewMouseWheel += OnPresentationInput;
         switch (window)
         {
             case PopupWindow quota:
-                quota.FullScreenRequested += TogglePresentation;
                 quota.DragCancelled += CancelPresentationDrop;
                 break;
             case SessionPopupWindow session:
-                session.FullScreenRequested += TogglePresentation;
                 session.DragCancelled += CancelPresentationDrop;
                 break;
         }
@@ -548,6 +549,44 @@ internal sealed class TrayPopupController : IDisposable
         return IntPtr.Zero;
     }
 
+    private void OnPreviewMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        OnPresentationInput(sender, e);
+        if (e.ChangedButton != System.Windows.Input.MouseButton.Left || e.ClickCount != 2 ||
+            PopupResize.IsResizeTarget(_window, e.GetPosition(_window)) ||
+            !IsPresentationBackground(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        TogglePresentation();
+    }
+
+    internal static bool IsPresentationBackground(DependencyObject? source)
+    {
+        for (var element = source; element is not null; element = PresentationParent(element))
+        {
+            if (element is System.Windows.Controls.Primitives.ButtonBase or Selector or RangeBase or Thumb or
+                System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or System.Windows.Controls.MenuItem or
+                Hyperlink or HistoryChartControl)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static DependencyObject? PresentationParent(DependencyObject element) =>
+        element switch
+        {
+            FrameworkContentElement content => content.Parent ?? ContentOperations.GetParent(content),
+            System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D =>
+                System.Windows.Media.VisualTreeHelper.GetParent(element) ?? LogicalTreeHelper.GetParent(element),
+            _ => LogicalTreeHelper.GetParent(element)
+        };
+
     private void OnPresentationInput(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (PopupPresentation.IsActive(_window))
@@ -556,6 +595,14 @@ internal sealed class TrayPopupController : IDisposable
 
     private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == System.Windows.Input.Key.F11)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+                TogglePresentation();
+            return;
+        }
+
         if (!PopupPresentation.IsActive(_window))
             return;
 
@@ -575,17 +622,15 @@ internal sealed class TrayPopupController : IDisposable
         _window.SourceInitialized -= OnSourceInitialized;
         _source?.RemoveHook(WindowMessage);
         _window.PreviewKeyDown -= OnPreviewKeyDown;
-        _window.PreviewMouseDown -= OnPresentationInput;
+        _window.PreviewMouseDown -= OnPreviewMouseDown;
         _window.PreviewMouseMove -= OnPresentationInput;
         _window.PreviewMouseWheel -= OnPresentationInput;
         switch (_window)
         {
             case PopupWindow quota:
-                quota.FullScreenRequested -= TogglePresentation;
                 quota.DragCancelled -= CancelPresentationDrop;
                 break;
             case SessionPopupWindow session:
-                session.FullScreenRequested -= TogglePresentation;
                 session.DragCancelled -= CancelPresentationDrop;
                 break;
         }
