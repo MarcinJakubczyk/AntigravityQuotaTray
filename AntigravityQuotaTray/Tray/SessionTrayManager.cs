@@ -159,7 +159,7 @@ internal sealed class SessionTrayManager : IDisposable
 
     private void UpdateDisplay()
     {
-        if (_popup.IsVisible)
+        if (_popup.IsVisible || _popup.StatisticsOpen)
         {
             UpdatePopup();
         }
@@ -225,7 +225,7 @@ internal sealed class SessionTrayManager : IDisposable
 
     private void OnPopupVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
     {
-        _popupClock.IsEnabled = _popup.IsVisible;
+        _popupClock.IsEnabled = _popup.IsVisible || _popup.StatisticsOpen;
     }
 
     private void OnPopupClock(object? sender, EventArgs e)

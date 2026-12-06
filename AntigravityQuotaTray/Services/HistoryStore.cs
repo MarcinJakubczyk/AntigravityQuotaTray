@@ -50,6 +50,8 @@ public sealed class HistoryStore
             snapshot.CodexWeekly?.RemainingPercent,
             string.IsNullOrWhiteSpace(codexActiveModelsSummary) ? null : codexActiveModelsSummary)
         {
+            Codex5hResetUtc = Reset(snapshot.Codex5h),
+            CodexWeeklyResetUtc = Reset(snapshot.CodexWeekly),
             Gemini5hResetUtc = Reset(snapshot.Gemini5h),
             GeminiWeeklyResetUtc = Reset(snapshot.GeminiWeekly),
             Claude5hResetUtc = Reset(snapshot.Claude5h),

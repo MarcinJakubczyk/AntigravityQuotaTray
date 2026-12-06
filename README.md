@@ -18,6 +18,20 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   <img src="docs/tray-number.png" alt="Quota tray icon (5h number + weekly bar)" />
 </p>
 
+## Usage statistics
+
+Open the session monitor, expand **⋮** and select the bar chart. **Esc** or the back arrow returns to the monitor. The full-screen ranking and area map share the same top five chats and expandable remainder. Select a day to filter the week, select it again to clear the filter, or use the arrows to browse recorded reset windows. Select a chat for its activity and linked conversations.
+
+![Weekly ranking with example data](docs/usage-ranking.png)
+![Cost map and delegation with example data](docs/usage-map.png)
+
+- **Usage** is the portion of the selected pool consumed at the last reading. A day uses the previous reading as its baseline. Hover for the timestamp. ◌ indicates incomplete coverage, including gaps over 30 minutes. Reset times come from provider snapshots and local history. Five-hour periods appear when available.
+- **≈** denotes estimated shares of the entire pool. **Δ** is the provider reading minus the chat estimate. **Top 3** is the share of attributed usage. Estimates can diverge substantially from readings. The daily bars use the weekly denominator. Prepaid credits are excluded.
+- Prompt costs are apportioned across timestamped events using weighted tokens. Antigravity uses a pool-specific rate when at least three matched drops totaling 5% are available in that period. Events without an Antigravity model are omitted. Work time merges overlapping prompt intervals and clips them to the selected range. Missing durations show a dash.
+- The timeline compares whole chats within the selected time range. Yellow markers indicate handoffs. Independent pools are never added together. Only available local logs and quota history can be reconstructed.
+- A delegation wrapper can atomically write one UTF-8 JSON file per invocation under `%LOCALAPPDATA%\AntigravityQuotaTray\links` with `Source` (Antigravity conversation ID), `Target` (Codex thread ID), `Invocation` (unique GUID) and `Time` (UTC ISO 8601). No prompt text is required. The optional local `invoke_codex.ps1` integration accepts `-SourceConversationId`. Legacy commands can match by explicit target ID or a unique initial prompt within two minutes. Prompt matches are marked probable.
+
+
 ## Features
 
 - **Multi-Provider Quota Monitoring (Antigravity & OpenAI Codex)**

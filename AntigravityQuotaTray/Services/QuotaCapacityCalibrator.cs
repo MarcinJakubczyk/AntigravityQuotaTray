@@ -120,7 +120,7 @@ public sealed class QuotaCapacityCalibrator
             weekly, observations, weekly: true);
     }
 
-    private static bool IsClaude(string? model) =>
+    internal static bool IsClaude(string? model) =>
         ModelNameFormatter.Parse(model).FamilyKey.StartsWith("claude-", StringComparison.Ordinal) ||
         model?.StartsWith("claude", StringComparison.OrdinalIgnoreCase) == true;
 

@@ -23,6 +23,9 @@
                               Style="{StaticResource HeaderActionsToggleStyle}" />
                 <StackPanel x:Name="HeaderActions" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,3,0"
                             Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
+                    <Button x:Name="StatsButton" Margin="0,0,5,0" Style="{StaticResource IconButtonStyle}" Click="ToggleStatistics">
+                        <Path Fill="#BAD0FF" Data="M0,8 h3 v6 h-3z M5,0 h3 v14 h-3z M10,4 h3 v10 h-3z"/>
+                    </Button>
                     <Button x:Name="SettingsButton" Content="⚙" Margin="0,0,5,0"
                             Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick" />
                     <Button x:Name="FiltersButton" Content="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0"

@@ -152,7 +152,7 @@ public sealed class SessionMonitorService : IDisposable
     private SessionMonitorSnapshot MakeSnapshot(DateTimeOffset now)
     {
         var sessions = _sessions.Select(session => SessionAnalysisRules.AtTime(session, now)).ToArray();
-        return new SessionMonitorSnapshot(now, Array.AsReadOnly(sessions), _capacities);
+        return new SessionMonitorSnapshot(now, Array.AsReadOnly(sessions), _capacities) { History = _points };
     }
 
     private void ScheduleClock(SessionMonitorSnapshot snapshot)

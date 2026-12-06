@@ -103,6 +103,7 @@ public partial class SessionPopupWindow : Window
             }
         };
         ApplyLanguage();
+        UpdateStatistics();
         ApplySettings(_settings);
         Render();
     }
@@ -173,6 +174,7 @@ public partial class SessionPopupWindow : Window
         }
 
         Render();
+        UpdateStatistics();
     }
 
     private bool HasBothProviders => _providers.Antigravity && _providers.Codex;
@@ -1041,6 +1043,7 @@ public partial class SessionPopupWindow : Window
     internal void CloseForShutdown()
     {
         _closing = true;
+        _dashboard?.Close();
         Close();
     }
 

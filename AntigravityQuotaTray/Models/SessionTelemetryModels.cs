@@ -160,4 +160,7 @@ public sealed record SessionAdvice(
 public sealed record SessionMonitorSnapshot(
     DateTimeOffset TimestampUtc,
     IReadOnlyList<ConversationSession> Sessions,
-    IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> Capacities);
+    IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> Capacities)
+{
+    internal IReadOnlyList<HistoryPoint> History { get; init; } = [];
+}

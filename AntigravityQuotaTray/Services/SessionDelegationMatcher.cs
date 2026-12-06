@@ -36,7 +36,7 @@ internal static partial class SessionDelegationMatcher
                     : MatchPrompt(targets, arguments, command.TimestampUtc);
                 if (target is not null)
                 {
-                    matches.Add(new Delegation(source, target, command.PromptIndex));
+                    matches.Add(new Delegation(source, target, command.PromptIndex) { Time = command.TimestampUtc, Probable = explicitId.Length == 0 });
                 }
             }
         }
@@ -54,17 +54,53 @@ internal static partial class SessionDelegationMatcher
         return candidates.Length == 1 ? candidates[0] : null;
     }
 
-    [GeneratedRegex("""(?:\A|[;&|\r\n])\s*(?:&\s*)?(?:"[^"\r\n]*[/\\]|'[^'\r\n]*[/\\]|[^\s"';&|]*[/\\])?(?<cli>codex|antigravity|agy)(?:\.(?:exe|cmd|ps1|bat))?["']?(?=\s|$)""",
+    [GeneratedRegex("""(?:\A|[;&|\r\n])\s*(?:&\s*)?(?:(?:powershell|pwsh)(?:\.exe)?\s+[^;|\r\n]*?-File\s+)?(?:"[^"\r\n]*[/\\]|'[^'\r\n]*[/\\]|[^\s"';&|]*[/\\])?(?:invoke_)?(?<cli>codex|antigravity|agy)(?:\.(?:exe|cmd|ps1|bat))?["']?(?=\s|$)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CliCommand();
 
-    [GeneratedRegex("""(?:^|\s)(?:--(?:session-id|conversation-id|resume|session|conversation)(?:=|\s+)|resume\s+)["']?(?<id>[\w-]+)""",
+    [GeneratedRegex("""(?:^|\s)(?:--(?:session-id|conversation-id|resume|session|conversation)(?:=|\s+)|-ResumeThreadId\s+|resume\s+)["']?(?<id>[\w-]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SessionArgument();
 
     [GeneratedRegex("""(?:^|\s)(?:"(?<prompt>[^"]+)"|'(?<prompt>[^']+)')""", RegexOptions.CultureInvariant)]
     private static partial Regex QuotedArgument();
 
-    internal sealed record Delegation(SessionTelemetryLog Source, SessionTelemetryLog Target, int? PromptIndex);
+    internal sealed record Delegation(SessionTelemetryLog Source, SessionTelemetryLog Target, int? PromptIndex)
+    {
+        internal DateTimeOffset Time { get; init; }
+        internal bool Probable { get; init; }
+    }
+
+    internal record LocalLink(string Source, string Target, DateTimeOffset Time, Guid Invocation);
+
+    internal static IEnumerable<LocalLink> ReadLinks()
+    {
+        var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AntigravityQuotaTray", "links");
+        string[] files;
+        try { files = System.IO.Directory.GetFiles(folder, "*.json"); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var file in files)
+        {
+            LocalLink? link;
+            try { link = System.Text.Json.JsonSerializer.Deserialize<LocalLink>(System.IO.File.ReadAllText(file)); }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { continue; }
+            if (link != null) yield return link;
+        }
+    }
+
+    internal static IReadOnlyList<Delegation> Combine(IReadOnlyList<SessionTelemetryLog> logs, IEnumerable<LocalLink> links)
+    {
+        var matches = Match(logs).ToList();
+        var confirmed = new List<Delegation>();
+        foreach (var link in links.DistinctBy(l => l.Invocation))
+        {
+            var source = logs.FirstOrDefault(l => l.Provider == AiProvider.Antigravity && l.Id == link.Source);
+            var target = logs.FirstOrDefault(l => l.Provider == AiProvider.Codex && l.Id == link.Target);
+            if (source == null || target == null || link.Invocation == Guid.Empty || link.Time == default) continue;
+            matches.RemoveAll(m => m.Source == source && m.Target == target && (m.Time - link.Time).Duration() <= MatchWindow);
+            confirmed.Add(new(source, target, source.Prompts.LastOrDefault(p => p.StartedUtc <= link.Time)?.Index) { Time = link.Time });
+        }
+        return [.. matches, .. confirmed];
+    }
 }
 
