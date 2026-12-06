@@ -19,6 +19,7 @@ namespace AntigravityQuotaTray.UI;
 
 public partial class SessionPopupWindow : Window
 {
+    private const double SessionHeaderInset = 9;
     private static readonly Geometry ActivityArc = FrozenGeometry("M 7,1.5 A 5.5,5.5 0 1 1 1.5,7");
     private static readonly Geometry SubagentIcon = FrozenGeometry(
         "M 3,5 H 11 V 11 H 3 Z M 7,5 V 2 M 6,2 H 8 M 1,7 V 9 M 13,7 V 9 M 5,7.5 V 8.5 M 9,7.5 V 8.5");
@@ -424,7 +425,7 @@ public partial class SessionPopupWindow : Window
     private void SizeSessionHeader(SessionRow row)
     {
         var verticalPadding = _presentationActive ? 7 : 5;
-        row.Header.Padding = new Thickness(9, verticalPadding, 9, verticalPadding);
+        row.Header.Padding = new Thickness(SessionHeaderInset, verticalPadding, SessionHeaderInset, verticalPadding);
         row.Name.FontSize = _presentationActive ? 15 : 11;
         row.Context.FontSize = _presentationActive ? 14 : 10;
         row.Cost.FontSize = _presentationActive ? 12 : 11;
@@ -473,16 +474,20 @@ public partial class SessionPopupWindow : Window
         {
             Source = key.Provider == AiProvider.Codex ? CodexIcon : AntigravityIcon,
             ToolTip = SessionPopupText.Provider(key.Provider),
-            Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center
         };
         var relationIcon = new Path
         {
             Stroke = Output, StrokeThickness = 1.25, StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 5, 0),
+            Stretch = Stretch.Uniform, Margin = new Thickness(5, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
-        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var name = new TextBlock
+        {
+            Margin = new Thickness(SessionHeaderInset, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         DockPanel.SetDock(pill, Dock.Right);
         DockPanel.SetDock(cost, Dock.Right);
         DockPanel.SetDock(status, Dock.Right);
