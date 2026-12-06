@@ -79,7 +79,7 @@ internal static class SessionPopupState
     public static QuotaCapacityEstimate Capacity(SessionMonitorSnapshot snapshot, AiProvider provider) =>
         snapshot.Capacities.GetValueOrDefault(provider) ?? QuotaCapacityCalibrator.StartingPool(provider);
 
-    public static IReadOnlyList<SessionTreeEntry> Sessions(SessionMonitorSnapshot snapshot,
+    public static (IReadOnlyList<SessionTreeEntry> InPeriod, IReadOnlyList<SessionTreeEntry> Recent) Sessions(SessionMonitorSnapshot snapshot,
         ProviderAvailability providers, AiProvider? provider, SessionWindow window)
     {
         var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, window);
@@ -115,8 +115,11 @@ internal static class SessionPopupState
             AddBranch(session, null);
         }
 
-        return result.Count == 0 && window == SessionWindow.Last30Minutes
-            ? roots.Take(3).Select(session => new SessionTreeEntry(session, null)).ToArray() : result;
+        var recent = result.Count == 0
+            ? roots.OrderByDescending(session => session.LastActivityUtc).Take(3)
+                .Select(session => new SessionTreeEntry(session, null)).ToArray()
+            : [];
+        return (result, recent);
 
         void AddBranch(ConversationSession session, SessionKey? parent)
         {

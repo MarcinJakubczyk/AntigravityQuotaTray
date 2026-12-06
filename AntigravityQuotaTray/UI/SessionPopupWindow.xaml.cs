@@ -43,6 +43,7 @@ public partial class SessionPopupWindow : Window
     private ProviderAvailability _providers;
     private AiProvider? _provider;
     private SessionWindow _period;
+    private bool _showRecentSessions;
     private WasteWindow _wastePeriod;
     private WasteBreakdown? _waste;
     private DateTimeOffset _nextWasteChange;
@@ -70,6 +71,7 @@ public partial class SessionPopupWindow : Window
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
+        PopupHeaderActions.Attach(this, HeaderActionsToggle, HeaderActions);
         _saveBackdrop.Tick += (_, _) =>
         {
             _saveBackdrop.Stop();
@@ -90,7 +92,7 @@ public partial class SessionPopupWindow : Window
             {
                 _listTransitions.Clear();
                 _selection.Reset();
-                HeaderActionsToggle.IsChecked = false;
+                _showRecentSessions = false;
                 SetFiltersVisible(false);
                 SetSettingsVisible(false);
                 Render();
@@ -146,6 +148,7 @@ public partial class SessionPopupWindow : Window
         if (_providers != providers)
         {
             _providers = providers;
+            _showRecentSessions = false;
             _waste = null;
             if (!HasBothProviders && _provider is not null)
             {
@@ -246,6 +249,7 @@ public partial class SessionPopupWindow : Window
             _provider = provider;
             _waste = null;
             _selection.Reset();
+            _showRecentSessions = false;
             RebuildFilters();
             Render();
         });
@@ -257,6 +261,7 @@ public partial class SessionPopupWindow : Window
         {
             _period = period;
             _selection.Reset();
+            _showRecentSessions = false;
             RebuildFilters();
             Render();
         });
@@ -308,7 +313,6 @@ public partial class SessionPopupWindow : Window
             RenderWaste();
         }
 
-        var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
         if (ShowDiagnostics)
         {
             var usage = SessionPopupState.Usage(_snapshot, _providers, _provider, _period);
@@ -318,10 +322,25 @@ public partial class SessionPopupWindow : Window
                 (entry.Provider == AiProvider.Codex ? "" : $" {SessionPopupText.Cost(entry.Cost, _strings, Windows(entry.Provider))}")));
             UsageText.Visibility = usage.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-        EmptyText.Text = sessions.Count == 0 ? _strings.Analytics.NoRecent :
-            sessions.All(entry => entry.Session.LastActivityUtc < SessionAnalysisRules.Cutoff(_snapshot.TimestampUtc, _period)) ? _strings.Analytics.RecentFallback : "";
-        EmptyText.Visibility = EmptyText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RenderAccordion(sessions);
+        RenderSessionList();
+    }
+
+    private void RenderSessionList()
+    {
+        var (inPeriod, recent) = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
+        _showRecentSessions &= recent.Count > 0;
+        EmptyText.Text = _strings.Analytics.NoRecent;
+        EmptyText.Visibility = inPeriod.Count == 0 && !_showRecentSessions ? Visibility.Visible : Visibility.Collapsed;
+        RecentSessionsAction.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecentSessionsLabel.Text = _showRecentSessions ? _strings.Analytics.HideRecent : _strings.Analytics.ShowRecent;
+        RenderAccordion(_showRecentSessions ? recent : inPeriod);
+    }
+
+    private void OnRecentSessionsClick(object sender, RoutedEventArgs e)
+    {
+        _showRecentSessions = !_showRecentSessions;
+        _selection.Reset();
+        RenderSessionList();
     }
 
     private void RenderPool(IReadOnlyList<ConversationSession> available, ConversationSession? current)
@@ -596,7 +615,7 @@ public partial class SessionPopupWindow : Window
         header.Click += (_, _) =>
         {
             _selection.Toggle(key);
-            RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
+            RenderSessionList();
         };
         return row;
     }
@@ -798,6 +817,7 @@ public partial class SessionPopupWindow : Window
 
     internal void FocusSession(AiProvider provider, string sessionId)
     {
+        _showRecentSessions = false;
         if (_provider is not null && _provider != provider)
         {
             _provider = null;
@@ -806,7 +826,7 @@ public partial class SessionPopupWindow : Window
 
         var targetKey = new SessionKey(provider, sessionId);
         var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period)
-            .Any(entry => SessionKey.From(entry.Session) == targetKey);
+            .InPeriod.Any(entry => SessionKey.From(entry.Session) == targetKey);
         if (!visibleInPeriod && _period != SessionWindow.Last24Hours)
         {
             _period = SessionWindow.Last24Hours;

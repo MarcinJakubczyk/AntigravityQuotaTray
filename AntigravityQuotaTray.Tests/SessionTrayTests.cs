@@ -858,6 +858,55 @@ public sealed class SessionTrayTests
         });
     }
 
+    [Fact]
+    public void FullScreenPopupsFollowNativeMovesBetweenDisplays()
+    {
+        var source = System.Windows.Forms.Screen.PrimaryScreen!;
+        var destination = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => !screen.Primary);
+        if (destination is null)
+            return;
+
+        RunSta(() =>
+        {
+            var sourceId = NativeMethods.DisplayId(source.DeviceName);
+            var destinationId = NativeMethods.DisplayId(destination.DeviceName);
+            var position = new PopupGeometry(source.Bounds.Left + 40, source.Bounds.Top + 40, FullScreenDisplay: sourceId);
+            var quota = new PopupWindow(new AppSettings());
+            var session = new SessionPopupWindow(AppLanguage.En);
+            var coordinator = new TrayPopupCoordinator();
+            using var left = new TrayPopupController(quota, () => quota.IsPinned, quota.SetPinned,
+                () => false, coordinator, false, position);
+            using var right = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
+                () => false, coordinator, false, position);
+            try
+            {
+                left.RestorePinnedPopup();
+                right.RestorePinnedPopup();
+                var handle = new WindowInteropHelper(session).Handle;
+                var bounds = destination.Bounds;
+                NativeMethods.SetWindowBounds(handle, new Rectangle(bounds.X + 24, bounds.Y + 24, 450, 450));
+                session.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                coordinator.UpdatePresentation();
+
+                Assert.Equal(source.Bounds, PopupPlacementHelper.GetBounds(quota));
+                Assert.Equal(bounds, PopupPlacementHelper.GetBounds(session));
+                Assert.Equal(position with { FullScreenDisplay = destinationId }, right.CapturePinnedPopup());
+
+                NativeMethods.SetWindowBounds(handle, new Rectangle(source.Bounds.X + 24, source.Bounds.Y + 24, 450, 450));
+                session.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                var half = source.Bounds.Width / 2;
+                Assert.Equal(new Rectangle(source.Bounds.X + half, source.Bounds.Y, source.Bounds.Width - half, source.Bounds.Height),
+                    PopupPlacementHelper.GetBounds(session));
+                Assert.Equal(sourceId, right.FullScreenDisplay);
+            }
+            finally
+            {
+                session.CloseForShutdown();
+                quota.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]

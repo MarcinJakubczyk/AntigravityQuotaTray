@@ -27,6 +27,8 @@ internal sealed class PopupPresentation(Window window)
 
     public static bool IsActive(Window window) => (bool)window.GetValue(ActiveProperty);
 
+    public bool IsAtBounds(Rectangle bounds) => _bounds == bounds;
+
     public void Show(Rectangle bounds)
     {
         if (_bounds == bounds && PopupPlacementHelper.GetBounds(window) == bounds)

@@ -403,7 +403,8 @@ internal sealed record SessionAnalyticsStrings
     public required string SwitchView { get; init; }
     public required string NoUsage { get; init; }
     public required string NoRecent { get; init; }
-    public required string RecentFallback { get; init; }
+    public required string ShowRecent { get; init; }
+    public required string HideRecent { get; init; }
     public required string Fresh { get; init; }
     public required string Cache { get; init; }
     public required string Output { get; init; }
@@ -447,7 +448,8 @@ internal sealed record SessionAnalyticsStrings
         SwitchView = "Click to change view",
         NoUsage = "No token usage in this period.",
         NoRecent = "No sessions in this period.",
-        RecentFallback = "Recent sessions outside this period",
+        ShowRecent = "Show recent sessions outside this period",
+        HideRecent = "Hide sessions outside this period",
         Fresh = "Fresh input",
         Cache = "Cache read",
         Output = "Output",
@@ -492,7 +494,8 @@ internal sealed record SessionAnalyticsStrings
         SwitchView = "Kliknij, aby zmienić widok",
         NoUsage = "Brak zużycia tokenów w tym okresie.",
         NoRecent = "Brak sesji w tym okresie.",
-        RecentFallback = "Ostatnie sesje spoza tego okresu",
+        ShowRecent = "Pokaż ostatnie sesje spoza tego okresu",
+        HideRecent = "Ukryj sesje spoza tego okresu",
         Fresh = "Świeże wejście",
         Cache = "Odczyt z cache",
         Output = "Wyjście",

@@ -125,16 +125,124 @@ public sealed class SessionPopupTests
         var snapshot = new SessionMonitorSnapshot(Now, [old, future, recent, worker],
             new Dictionary<AiProvider, QuotaCapacityEstimate> { [AiProvider.Codex] = calibration });
 
-        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours).Select(entry => entry.Session));
-        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes).Select(entry => entry.Session));
-        Assert.Equal([old], SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes).Select(entry => entry.Session));
-        Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), AiProvider.Codex, SessionWindow.Last24Hours));
+        Assert.Equal(new[] { recent, old }, SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last2Hours).InPeriod.Select(entry => entry.Session));
+        Assert.Equal([recent], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes).InPeriod.Select(entry => entry.Session));
+        var (inPeriod, outsidePeriod) = SessionPopupState.Sessions(snapshot, Both, AiProvider.Antigravity, SessionWindow.Last30Minutes);
+        Assert.Empty(inPeriod);
+        Assert.Equal([old], outsidePeriod.Select(entry => entry.Session));
+        Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), AiProvider.Codex, SessionWindow.Last24Hours).InPeriod);
 
         var usage = SessionPopupState.Usage(snapshot, Both, null, SessionWindow.Last30Minutes);
         Assert.Equal(default, usage[0].Tokens);
         Assert.Equal(default, usage[0].Cost);
         Assert.Equal(recent.Tokens + worker.Tokens, usage[1].Tokens);
         Assert.Equal(calibration.Estimate(recent.WeightedTokens + worker.WeightedTokens), usage[1].Cost);
+    }
+
+    [Fact]
+    public void OlderSessionsAppearOnlyOnRequestAndClearWhenInPeriodActivityArrives()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.Pl);
+            try
+            {
+                var old = Session(AiProvider.Codex, "old", Now.AddHours(-1));
+                var archived = old with { Log = old.Log with { Id = "archived", IsArchived = true } };
+                var recent = Session(AiProvider.Codex, "recent", Now);
+                var snapshot = new SessionMonitorSnapshot(Now, [old, archived], new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.Polish);
+                Assert.Empty(popup.Accordion.Children);
+                Assert.Equal(Visibility.Visible, popup.EmptyText.Visibility);
+                Assert.Equal(Visibility.Visible, popup.RecentSessionsAction.Visibility);
+
+                ShowOrHideRecent();
+                var row = Assert.IsType<StackPanel>(Assert.Single(popup.Accordion.Children));
+                Click(Assert.IsType<ToggleButton>(row.Children[0]));
+                Assert.Equal(Visibility.Visible, DetailsBody(popup, 0).Visibility);
+                ShowOrHideRecent();
+                Assert.Empty(popup.Accordion.Children);
+                ShowOrHideRecent();
+
+                popup.UpdateView(snapshot with { Sessions = [old, recent] }, Both, AppStrings.Polish);
+                Assert.Equal(Visibility.Collapsed, popup.RecentSessionsAction.Visibility);
+                Assert.Single(popup.Accordion.Children);
+                popup.UpdateView(snapshot, Both, AppStrings.Polish);
+                Assert.Empty(popup.Accordion.Children);
+                popup.UpdateView(snapshot with { Sessions = [archived] }, Both, AppStrings.Polish);
+                Assert.Equal(Visibility.Collapsed, popup.RecentSessionsAction.Visibility);
+            }
+            finally { popup.CloseForShutdown(); }
+
+            void ShowOrHideRecent() =>
+                popup.RecentSessionsLink.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+        });
+    }
+
+    [Fact]
+    public void HistoryMiniatureKeepsDropsSteepWithAntialiasedTransitions()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var chart = new HistoryMiniature();
+            chart.Update([new(Now, 90, null, null, null, null), new(Now.AddHours(1), 10, null, null, null, null)],
+                Now, Now.AddHours(2), point => point.G5);
+            chart.Measure(new Size(86, 19));
+            chart.Arrange(new Rect(0, 0, 86, 19));
+            var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(chart);
+            var pixels = new byte[86 * 19 * 4];
+            bitmap.CopyPixels(pixels, 86 * 4, 0);
+
+            Assert.Equal(0, Alpha(38, 9));
+            Assert.True(Alpha(41, 9) > 0);
+            Assert.Equal(0, Alpha(44, 9));
+            Assert.InRange(Alpha(20, 2), 1, 254);
+            Assert.True(Alpha(70, 16) > 0);
+            byte Alpha(int x, int y) => pixels[(y * 86 + x) * 4 + 3];
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeaderActionsCloseOnOutsideClickAndKeepClicksWithinTheMenu(bool monitor)
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var session = monitor ? new SessionPopupWindow(AppLanguage.En) : null;
+            Window popup = session is not null ? session : new PopupWindow(new AppSettings());
+            try
+            {
+                var toggle = Assert.IsType<ToggleButton>(popup.FindName("HeaderActionsToggle"));
+                var actions = Assert.IsType<StackPanel>(popup.FindName("HeaderActions"));
+                toggle.IsChecked = true;
+                var button = Assert.IsType<Button>(actions.Children[0]);
+                PressMouse(button);
+                Assert.True(toggle.IsChecked);
+                PressMouse(toggle);
+                Assert.True(toggle.IsChecked);
+                Assert.False(PressMouse(Assert.IsType<ScrollViewer>(popup.FindName("BodyScrollViewer"))));
+                Assert.False(toggle.IsChecked);
+            }
+            finally
+            {
+                if (session is not null)
+                    session.CloseForShutdown();
+                else
+                    popup.Close();
+            }
+
+            static bool PressMouse(UIElement target)
+            {
+                var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = Mouse.PreviewMouseDownEvent
+                };
+                target.RaiseEvent(press);
+                return press.Handled;
+            }
+        });
     }
 
     [Fact]
@@ -146,14 +254,14 @@ public sealed class SessionPopupTests
         var other = Session(AiProvider.Codex, "other", Now.AddMinutes(-13));
         var snapshot = new SessionMonitorSnapshot(Now, [fork, source, other], new Dictionary<AiProvider, QuotaCapacityEstimate>());
 
-        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes));
-        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes);
+        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes).InPeriod);
+        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes).InPeriod;
         Assert.Equal([new(source, null), new(fork, SessionKey.From(source))], entries);
         Assert.Equal([other, source, fork], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
-            .Select(entry => entry.Session));
+            .InPeriod.Select(entry => entry.Session));
         var withoutParent = snapshot with { Sessions = [fork] };
         Assert.Equal(new SessionTreeEntry(fork, null),
-            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes)));
+            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes).InPeriod));
     }
 
     [Fact]
@@ -278,6 +386,7 @@ public sealed class SessionPopupTests
                 var afterGrace = Now.AddMinutes(6.5);
                 var halfway = Now.AddMinutes(18.25);
                 popup.UpdateView(new(afterGrace, [idle], capacities), Both, AppStrings.English);
+                Click((Button)popup.PeriodFilters.Children[4]); // 2h keeps the row visible beyond the fade threshold.
                 var header = Assert.IsType<ToggleButton>(((StackPanel)popup.Accordion.Children[0]).Children[0]);
                 Assert.Equal(1, header.Opacity);
 

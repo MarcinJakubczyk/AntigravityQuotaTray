@@ -66,6 +66,12 @@
                         <WrapPanel x:Name="PeriodFilters" Margin="0,2,0,4" />
                     </StackPanel>
                     <TextBlock x:Name="EmptyText" FontSize="11" TextWrapping="Wrap" Foreground="#A1A1AA" Margin="0,0,0,6" />
+                    <TextBlock x:Name="RecentSessionsAction" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Visibility="Collapsed">
+                        <Hyperlink x:Name="RecentSessionsLink" Foreground="#A1A1AA" Click="OnRecentSessionsClick">
+                            <Run x:Name="RecentSessionsLabel" />
+                        </Hyperlink>
+                    </TextBlock>
                     <StackPanel x:Name="Accordion" />
                 </StackPanel>
             </ScrollViewer>

@@ -34,6 +34,7 @@ internal sealed class TrayPopupController : IDisposable
     private long _lastInsideHoverArea;
     private long _resizeGraceUntil;
     private DispatcherOperation? _reposition;
+    private DispatcherOperation? _syncPresentationDisplay;
     private bool _openOnHover;
     private bool _resizing;
     private readonly bool _rememberSize;
@@ -116,6 +117,7 @@ internal sealed class TrayPopupController : IDisposable
         _hoverWatchTimer.Tick += OnHoverWatchTick;
         _window.IsVisibleChanged += OnVisibilityChanged;
         _window.SizeChanged += OnSizeChanged;
+        _window.LocationChanged += OnLocationChanged;
         _coordinator.Register(this);
     }
 
@@ -181,6 +183,33 @@ internal sealed class TrayPopupController : IDisposable
                 _resizeGraceUntil = Environment.TickCount64 + ResizeGraceMs;
             }
         }, DispatcherPriority.Loaded);
+    }
+
+    private void OnLocationChanged(object? sender, EventArgs e)
+    {
+        if (_syncPresentationDisplay is not null || !PopupPresentation.IsActive(_window))
+            return;
+
+        // Let Windows finish relocating the HWND before applying the destination's full-screen layout.
+        _syncPresentationDisplay = _window.Dispatcher.InvokeAsync(() =>
+        {
+            _syncPresentationDisplay = null;
+            if (!_window.IsVisible || !PopupPresentation.IsActive(_window) || FullScreenDisplay is not { } previous ||
+                PopupPlacementHelper.GetBounds(_window) is not { } bounds || _presentation.IsAtBounds(bounds))
+                return;
+
+            // Read the Shell's destination before reflowing. Ignore the bounds applied by our own reflow.
+            var handle = new WindowInteropHelper(_window).Handle;
+            var display = NativeMethods.DisplayId(Screen.FromHandle(handle).DeviceName);
+            if (string.Equals(display, previous, StringComparison.OrdinalIgnoreCase) ||
+                !Screen.AllScreens.Any(screen => string.Equals(NativeMethods.DisplayId(screen.DeviceName),
+                    previous, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            SetPresentationDisplay(display);
+            _coordinator.NotePresentationActivity();
+            _coordinator.UpdatePresentation();
+        }, DispatcherPriority.Normal);
     }
 
     public void OnPopupDragged()
@@ -738,7 +767,9 @@ internal sealed class TrayPopupController : IDisposable
         _coordinator.Unregister(this);
         _window.IsVisibleChanged -= OnVisibilityChanged;
         _window.SizeChanged -= OnSizeChanged;
+        _window.LocationChanged -= OnLocationChanged;
         _reposition?.Abort();
+        _syncPresentationDisplay?.Abort();
         _hoverOpenTimer.Stop();
         _hoverWatchTimer.Stop();
     }

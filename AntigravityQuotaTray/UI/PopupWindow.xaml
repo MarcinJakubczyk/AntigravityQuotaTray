@@ -93,7 +93,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                    <StackPanel Orientation="Horizontal" Margin="4,0,3,0"
+                    <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Margin="4,0,3,0"
                                 Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
                         <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
                             <TextBlock Text="⚙" FontSize="13" />

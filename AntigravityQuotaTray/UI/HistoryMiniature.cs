@@ -6,12 +6,14 @@ namespace AntigravityQuotaTray.UI;
 
 public sealed class HistoryMiniature : FrameworkElement
 {
+    private const double MaxTransitionWidth = 3;
     private DrawingGroup _drawing = new();
 
     public HistoryMiniature()
     {
         Width = 86;
         Height = 19;
+        RenderOptions.SetEdgeMode(this, EdgeMode.Unspecified);
     }
 
     internal void Update(IReadOnlyList<HistoryPoint> points, DateTimeOffset start, DateTimeOffset end,
@@ -61,17 +63,29 @@ public sealed class HistoryMiniature : FrameworkElement
                         var next = new Point(x, y);
                         if (i == 0)
                             line.BeginFigure(next, false, false);
+                        else if (y == last.Y)
+                        {
+                            line.LineTo(next, true, true);
+                        }
                         else
                         {
-                            line.LineTo(new Point(x, last.Y), true, false);
-                            line.LineTo(next, true, false);
+                            // Keep the new reading at its original time and soften only the preceding edge.
+                            var startX = Math.Max(last.X, x - MaxTransitionWidth);
+                            var controlX = (startX + x) / 2;
+                            line.LineTo(new Point(startX, last.Y), true, true);
+                            line.BezierTo(new Point(controlX, last.Y), new Point(controlX, y), next, true, true);
                         }
                         last = next;
                     }
                     last.X = 82;
-                    line.LineTo(last, true, false);
+                    line.LineTo(last, true, true);
                 }
-                dc.DrawGeometry(null, new Pen(color, 1.4) { LineJoin = PenLineJoin.Round }, path);
+                dc.DrawGeometry(null, new Pen(color, 1.4)
+                {
+                    LineJoin = PenLineJoin.Round,
+                    StartLineCap = PenLineCap.Round,
+                    EndLineCap = PenLineCap.Round
+                }, path);
                 dc.DrawEllipse(color, null, last, 1.8, 1.8);
                 return true;
             }

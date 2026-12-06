@@ -382,7 +382,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.Equal("archivable", Assert.Single(Rows(await ReadUpdate("Restored"), SessionWindow.Last30Minutes)).Session.Id);
 
         static IReadOnlyList<SessionTreeEntry> Rows(SessionMonitorSnapshot snapshot, SessionWindow window) =>
-            SessionPopupState.Sessions(snapshot, new(true, false), null, window);
+            SessionPopupState.Sessions(snapshot, new(true, false), null, window).InPeriod;
 
         async Task<SessionMonitorSnapshot> ReadUpdate(string title)
         {

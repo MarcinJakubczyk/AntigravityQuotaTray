@@ -52,6 +52,7 @@ public partial class PopupWindow : Window
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
+        PopupHeaderActions.Attach(this, HeaderActionsToggle, HeaderActions);
         ConnectPreview(GeminiMini, GeminiPreview, AntigravityRangeCombo);
         ConnectPreview(CodexMini, CodexPreview, CodexRangeCombo);
         ConnectPreview(CreditsMini, CreditsPreview, CreditsRangeCombo);
