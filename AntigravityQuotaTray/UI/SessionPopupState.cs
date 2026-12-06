@@ -83,7 +83,7 @@ internal static class SessionPopupState
         ProviderAvailability providers, AiProvider? provider, SessionWindow window)
     {
         var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, window);
-        var eligible = snapshot.Sessions.Where(session => Includes(providers, session.Provider) &&
+        var eligible = snapshot.Sessions.Where(session => !session.Log.IsArchived && Includes(providers, session.Provider) &&
             (provider is null || session.Provider == provider) && session.LastActivityUtc <= snapshot.TimestampUtc)
             .OrderByDescending(session => session.IsRunning).ThenByDescending(session => session.LastActivityUtc)
             .DistinctBy(session => Key(session.Provider, session.Id)).ToArray();

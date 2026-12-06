@@ -63,8 +63,10 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         }
 
         var annotation = Path.Combine(WatchRoot, "annotations", id + ".pbtxt");
-        var title = ReadTitle(annotation);
-        return title is null ? session : session with { Title = title };
+        var (title, archived) = ReadAnnotation(annotation);
+        return title is null && !archived
+            ? session
+            : session with { Title = title ?? session.Title, IsArchived = archived };
     }
 
     private static DateTimeOffset StreamActivity(string path)
@@ -154,21 +156,36 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         SessionToolCommand.Read(value.Property("input")) ?? SessionToolCommand.Read(value.Property("args")) ??
         SessionToolCommand.Read(value.Property("parameters"));
 
-    private static string? ReadTitle(string path)
+    private static (string? Title, bool Archived) ReadAnnotation(string path)
     {
         if (!File.Exists(path))
         {
-            return null;
+            return default;
         }
 
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, SessionLogReader.Sharing);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            var tokens = TitleTokens().Matches(reader.ReadToEnd()).Where(match => !match.Groups["comment"].Success).ToArray();
-            for (var i = 0; i + 2 < tokens.Length; i++)
+            var tokens = AnnotationTokens().Matches(reader.ReadToEnd()).Where(match => !match.Groups["comment"].Success).ToArray();
+            string? title = null;
+            var archived = false;
+            var depth = 0;
+            for (var i = 0; i < tokens.Length; i++)
             {
-                if (tokens[i].Value != "title" || tokens[i + 1].Value != ":" || !tokens[i + 2].Groups["quoted"].Success)
+                var field = tokens[i].Value;
+                if (field is "{" or "<" or "[")
+                    depth++;
+                else if (field is "}" or ">" or "]")
+                    depth--;
+
+                if (i + 2 >= tokens.Length || tokens[i + 1].Value != ":")
+                    continue;
+
+                if (depth == 0 && field == "archived")
+                    archived = tokens[i + 2].Value == "true";
+
+                if (title is not null || field != "title" || !tokens[i + 2].Groups["quoted"].Success)
                 {
                     continue;
                 }
@@ -179,13 +196,13 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                     DecodeQuoted(tokens[j].Value, bytes);
                 }
 
-                return SessionLogBuilder.CleanTitle(Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length));
+                title = SessionLogBuilder.CleanTitle(Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length));
             }
 
-            return null;
+            return (title, archived);
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        catch (IOException) { return default; }
+        catch (UnauthorizedAccessException) { return default; }
     }
 
     private static void DecodeQuoted(string token, Stream output)
@@ -278,5 +295,5 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
 
     [GeneratedRegex("""(?<comment>\#[^\r\n]*|//[^\r\n]*)|(?<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|[A-Za-z_][A-Za-z_0-9]*|[^\s]""",
         RegexOptions.CultureInvariant)]
-    private static partial Regex TitleTokens();
+    private static partial Regex AnnotationTokens();
 }

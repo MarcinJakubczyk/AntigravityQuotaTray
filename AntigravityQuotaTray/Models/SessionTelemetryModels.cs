@@ -102,6 +102,7 @@ public sealed record SessionTelemetryLog(
     internal bool HasPendingToolResult { get; init; }
     public bool IsNonInteractive { get; init; }
     public bool IsSubagent { get; init; }
+    public bool IsArchived { get; init; }
     public string? ParentSessionId { get; init; }
     public IReadOnlyList<SessionDelegationCommand> DelegationCommands { get; init; } = [];
 }

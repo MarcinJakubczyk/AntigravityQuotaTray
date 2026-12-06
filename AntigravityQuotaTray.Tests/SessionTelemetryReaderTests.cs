@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
+using AntigravityQuotaTray.UI;
 
 namespace AntigravityQuotaTray.Tests;
 
@@ -351,6 +352,49 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         var updated = await result.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(timer.Elapsed >= TimeSpan.FromMilliseconds(200));
         Assert.False(Assert.Single(updated.Sessions).IsRunning);
+    }
+
+    [Fact]
+    public async Task WatcherHidesAndRestoresAntigravityChatWhenOnlyItsAnnotationChanges()
+    {
+        var path = Transcript("archivable");
+        Append(path, Agy("USER_INPUT", Now.AddMinutes(-1), "Archive test"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-1), fresh: 500));
+        var annotation = Path.Combine(AntigravityRoot, "annotations", "archivable.pbtxt");
+        Directory.CreateDirectory(Path.GetDirectoryName(annotation)!);
+        File.WriteAllText(annotation, """title: "Archive test" """);
+        using var monitor = Monitor(new ManualClock(Now), new AntigravityTranscriptReader(AntigravityRoot));
+        var updates = System.Threading.Channels.Channel.CreateUnbounded<SessionMonitorSnapshot>();
+        monitor.SnapshotChanged += (_, snapshot) => updates.Writer.TryWrite(snapshot);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        monitor.Start();
+
+        Assert.Single(Rows(await updates.Reader.ReadAsync(timeout.Token), SessionWindow.Last30Minutes));
+        File.WriteAllText(annotation, """title: "Archived" archived: true""");
+        var archived = await ReadUpdate("Archived");
+        foreach (var window in Enum.GetValues<SessionWindow>())
+        {
+            Assert.Empty(Rows(archived, window));
+        }
+        Assert.Equal(500, Assert.Single(archived.Sessions).Tokens.Fresh);
+
+        File.WriteAllText(annotation, """archived: false title: "Restored" metadata { archived: true }""");
+        Assert.Equal("archivable", Assert.Single(Rows(await ReadUpdate("Restored"), SessionWindow.Last30Minutes)).Session.Id);
+
+        static IReadOnlyList<SessionTreeEntry> Rows(SessionMonitorSnapshot snapshot, SessionWindow window) =>
+            SessionPopupState.Sessions(snapshot, new(true, false), null, window);
+
+        async Task<SessionMonitorSnapshot> ReadUpdate(string title)
+        {
+            while (true)
+            {
+                var snapshot = await updates.Reader.ReadAsync(timeout.Token);
+                if (Assert.Single(snapshot.Sessions).Title == title)
+                {
+                    return snapshot;
+                }
+            }
+        }
     }
 
     [Fact]
