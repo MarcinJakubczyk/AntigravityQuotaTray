@@ -281,6 +281,7 @@ public sealed class AppSettings
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
     public bool ShowCodexTrayIcon { get; set; }
+    public string? CustomIconFolder { get; set; }
     public bool ShowSessionModelBackground { get; set; } = true;
     private int _sessionModelOpacity = 30;
     public int SessionModelOpacity

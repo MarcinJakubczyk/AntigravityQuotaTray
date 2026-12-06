@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -14,7 +13,7 @@ internal sealed class SessionModelBadge : FrameworkElement
     private int _level;
     internal Brush? Backdrop { get; private set; }
 
-    internal void Update(SessionTelemetryLog log, AppSettings settings, bool polish)
+    internal void Update(SessionTelemetryLog log, AppSettings settings, SessionIconLibrary icons, bool polish)
     {
         var model = log.CurrentModel?.Trim();
         var words = (model ?? "").ToLowerInvariant().Split(['-', ' ', '(', ')', '_'], StringSplitOptions.RemoveEmptyEntries);
@@ -47,7 +46,9 @@ internal sealed class SessionModelBadge : FrameworkElement
         var budget = effort == "xhigh" ? "Extra High" : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(effort ?? missing);
         ToolTip = $"{title}\n{label} · {budget}";
 
-        var symbol = Symbol(family);
+        var custom = icons.Model(family);
+        ToolTip += "\n" + icons.SourceLabel(custom != null, polish);
+        var symbol = custom ?? Symbol(family);
         var opacity = settings.ShowSessionModelBackground ? settings.SessionModelOpacity / 100.0 : 0;
         if (_symbol != symbol || (Backdrop?.Opacity ?? 0) != opacity)
         {
@@ -75,8 +76,7 @@ internal sealed class SessionModelBadge : FrameworkElement
             if (family is "carbon" or "hydrogen" or "neon" or "argon" or "astra" or "sol" or "terra" or "luna")
             {
                 var uri = new Uri($"pack://application:,,,/AntigravityQuotaTray;component/Assets/Models/{family}.png");
-                var path = Path.Combine(AppContext.BaseDirectory, "ModelOverrides", family + ".png");
-                brush = new ImageBrush(ReadOverride(path) ?? new BitmapImage(uri));
+                brush = new ImageBrush(new BitmapImage(uri));
             }
             else
             {
@@ -98,25 +98,6 @@ internal sealed class SessionModelBadge : FrameworkElement
             brush.Freeze();
             Symbols[family] = brush;
             return brush;
-        }
-    }
-
-    internal static BitmapSource? ReadOverride(string path)
-    {
-        if (!File.Exists(path))
-            return null;
-        try
-        {
-            using var stream = File.OpenRead(path);
-            var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-            var frame = decoder.Frames[0];
-            frame.Freeze();
-            return frame;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
-            or NotSupportedException or ArgumentException or System.Runtime.InteropServices.COMException)
-        {
-            return null;
         }
     }
 

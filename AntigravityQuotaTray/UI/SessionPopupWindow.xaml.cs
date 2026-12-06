@@ -26,8 +26,9 @@ public partial class SessionPopupWindow : Window
         "M 3,5 H 11 V 11 H 3 Z M 7,5 V 2 M 6,2 H 8 M 1,7 V 9 M 13,7 V 9 M 5,7.5 V 8.5 M 9,7.5 V 8.5");
     private static readonly Geometry ForkIcon = FrozenGeometry(
         "M 4,2 V 9 A 2,2 0 0 0 6,11 H 11 M 8,8 L 11,11 L 8,14");
-    private static readonly Lazy<ImageSource> AntigravityIcon = new(() => LoadProviderIcon("antigravity"));
-    private static readonly Lazy<ImageSource> CodexIcon = new(() => LoadProviderIcon("codex"));
+    private readonly SessionIconLibrary _icons = new();
+    private readonly DispatcherTimer _iconRefresh = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool Polish => _strings.NumberLocale == "pl-PL";
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
@@ -78,9 +79,13 @@ public partial class SessionPopupWindow : Window
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
             widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
+        _iconRefresh.Tick += (_, _) => RefreshIcons();
+        Closed += (_, _) => _iconRefresh.Stop();
         _rowFadeTimer.Tick += (_, _) => UpdateRowFades(DateTimeOffset.UtcNow);
         IsVisibleChanged += (_, _) =>
         {
+            _iconRefresh.IsEnabled = IsVisible;
+            if (IsVisible) RefreshIcons();
             if (!IsVisible)
             {
                 _listTransitions.Clear();
@@ -107,6 +112,9 @@ public partial class SessionPopupWindow : Window
         try
         {
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
+            _icons.Configure(settings.CustomIconFolder);
+            IconFolderPath.Text = settings.CustomIconFolder ?? "ModelOverrides";
+            IconFolderPath.ToolTip = _icons.Folder;
             ModelBackdropCheck.IsChecked = settings.ShowSessionModelBackground;
             BackdropSlider.Value = settings.SessionModelOpacity;
             UpdateBackdrops();
@@ -178,6 +186,10 @@ public partial class SessionPopupWindow : Window
         SetLabel(FiltersButton, _strings.NumberLocale == "pl-PL" ? "Filtry sesji" : "Session filters");
         SettingsTitleText.Text = _strings.SessionSettings;
         ShowSessionIconCheck.Content = _strings.ShowSessionMonitorIcon;
+        IconFolderLabel.Text = Polish ? "Folder własnych ikon" : "Custom icon folder";
+        SelectIconFolder.Content = Polish ? "Wybierz…" : "Browse…";
+        ImportIconButton.Content = Polish ? "Importuj ikonę z EXE" : "Import icon from EXE";
+        ResetIconFolder.ToolTip = Polish ? "Przywróć folder przy aplikacji" : "Use folder beside the app";
         ModelBackdropCheck.Content = _strings.NumberLocale == "pl-PL" ? "Symbol modelu w tle wiersza" : "Model symbol in row background";
         BackdropLabel.Text = _strings.NumberLocale == "pl-PL" ? "Krycie tła" : "Background opacity";
         SessionStyleLabelText.Text = _strings.SessionIconStyleLabel;
@@ -505,13 +517,6 @@ public partial class SessionPopupWindow : Window
         row.RelationIcon.Width = row.RelationIcon.Height = _presentationActive ? 15 : 12;
     }
 
-    private static ImageSource LoadProviderIcon(string name)
-    {
-        var image = new BitmapImage(new Uri($"pack://application:,,,/AntigravityQuotaTray;component/Assets/Neutral/{name}.png"));
-        image.Freeze();
-        return image;
-    }
-
     private SessionRow CreateRow(SessionKey key)
     {
         var header = new ToggleButton { Style = (Style)FindResource("SessionRowHeaderStyle") };
@@ -543,7 +548,7 @@ public partial class SessionPopupWindow : Window
         };
         var providerIcon = new Image
         {
-            Source = key.Provider == AiProvider.Codex ? CodexIcon.Value : AntigravityIcon.Value,
+            Source = _icons.Provider(key.Provider),
             ToolTip = SessionPopupText.Provider(key.Provider),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -633,6 +638,68 @@ public partial class SessionPopupWindow : Window
         return activity;
     }
 
+    private void RefreshIcons()
+    {
+        if (_icons.Refresh())
+            Render();
+    }
+
+    private string? ChooseIconFolder()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = IconFolderLabel.Text };
+        if (System.IO.Directory.Exists(_icons.Folder))
+            dialog.InitialDirectory = _icons.Folder;
+        return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+    }
+
+    private void SetIconFolder(string? folder)
+    {
+        _settings.CustomIconFolder = folder;
+        ApplySettings(_settings);
+        Render();
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnSelectIconFolder(object sender, RoutedEventArgs e)
+    {
+        if (ChooseIconFolder() is { } folder)
+            SetIconFolder(folder);
+    }
+
+    private void OnResetIconFolder(object sender, RoutedEventArgs e) => SetIconFolder(null);
+
+    private void OnImportIcon(object sender, RoutedEventArgs e)
+    {
+        var provider = ImportProvider.SelectedIndex == 0 ? AiProvider.Codex : AiProvider.Antigravity;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "EXE (*.exe)|*.exe", Title = ImportIconButton.Content.ToString() };
+        if (dialog.ShowDialog(this) != true) return;
+        var folder = _settings.CustomIconFolder;
+        if (!System.IO.Directory.Exists(folder))
+            folder = ChooseIconFolder();
+        if (folder == null) return;
+
+        var path = System.IO.Path.Combine(folder, SessionIconLibrary.ProviderName(provider) + ".png");
+        var overwrite = System.IO.File.Exists(path);
+        if (overwrite && MessageBox.Show(this, (Polish ? "Zastąpić ikonę?" : "Replace icon?") + "\n" + path,
+            Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            _icons.Import(dialog.FileName, folder, provider, overwrite);
+            SetIconFolder(folder);
+        }
+        catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException
+            or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        {
+            var message = error is System.IO.InvalidDataException
+                ? (Polish ? "Nie znaleziono ikony w zasobach EXE." : "No icon resource found in this EXE.")
+                : error.Message;
+            if (provider == AiProvider.Codex && error is System.IO.InvalidDataException)
+                message += Polish ? " Wybierz ChatGPT.exe." : " Try ChatGPT.exe.";
+            MessageBox.Show(this, message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OnBackdropClick(object sender, RoutedEventArgs e)
     {
         _settings.ShowSessionModelBackground = ModelBackdropCheck.IsChecked == true;
@@ -659,9 +726,12 @@ public partial class SessionPopupWindow : Window
     private void UpdateBadge(SessionRow row)
     {
         if (row.Log is null) return;
-        row.Badge.Update(row.Log, _settings, _strings.NumberLocale == "pl-PL");
+        row.Badge.Update(row.Log, _settings, _icons, Polish);
+        row.ProviderIcon.Source = _icons.Provider(row.Key.Provider);
+        var provider = SessionPopupText.Provider(row.Key.Provider, compact: true);
+        AutomationProperties.SetName(row.ProviderIcon, provider);
         row.Header.Tag = row.Badge.Backdrop;
-        row.ProviderIcon.ToolTip = $"{SessionPopupText.Provider(row.Key.Provider)} · {row.Badge.ToolTip}";
+        row.ProviderIcon.ToolTip = $"{provider} · {_icons.SourceLabel(row.ProviderIcon.Source is BitmapSource, Polish)}\n{row.Badge.ToolTip}";
     }
 
     private void RenderHeader(SessionRow row, ConversationSession session)

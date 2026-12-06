@@ -89,6 +89,19 @@
                             <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
                         </ComboBox>
 
+                        <TextBlock x:Name="IconFolderLabel" FontSize="11" Foreground="#D4D4D8" />
+                        <DockPanel Margin="0,4,0,5">
+                            <Button x:Name="ResetIconFolder" DockPanel.Dock="Right" Content="↺" Style="{StaticResource ActionButtonStyle}" Click="OnResetIconFolder" />
+                            <Button x:Name="SelectIconFolder" DockPanel.Dock="Right" Margin="5,0" Style="{StaticResource ActionButtonStyle}" Click="OnSelectIconFolder" />
+                            <TextBlock x:Name="IconFolderPath" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="11" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <ComboBox x:Name="ImportProvider" Width="107" SelectedIndex="0" Margin="0,0,6,0">
+                                <ComboBoxItem Content="Codex" />
+                                <ComboBoxItem Content="Antigravity" />
+                            </ComboBox>
+                            <Button x:Name="ImportIconButton" Style="{StaticResource ActionButtonStyle}" Click="OnImportIcon" />
+                        </DockPanel>
                         <CheckBox x:Name="ModelBackdropCheck" Margin="0,0,0,6" Click="OnBackdropClick" />
                         <DockPanel Margin="0,0,0,10" Visibility="{Binding IsChecked, ElementName=ModelBackdropCheck, Converter={StaticResource BooleanToVisibility}}">
                             <TextBlock x:Name="BackdropLabel" VerticalAlignment="Center" FontSize="11" />

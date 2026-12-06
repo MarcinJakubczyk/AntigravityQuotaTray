@@ -27,7 +27,6 @@
   <ItemGroup>
     <Resource Include="Assets\Hud\*.png" />
     <Resource Include="Assets\Models\*.png" />
-    <Resource Include="Assets\Neutral\*.png" />
   </ItemGroup>
 
 </Project>

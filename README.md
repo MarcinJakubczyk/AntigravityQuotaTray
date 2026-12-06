@@ -71,7 +71,16 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
 
 ![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
 
-Each row shows a model symbol and reasoning-effort bars. Hover over them for the full model and effort reported by the session. The model background defaults to 30% opacity. In Session Monitor settings, adjust its opacity or turn it off to keep just the icons. Both choices persist across restarts. The bundled artwork is original and AI-generated. To customize individual symbols, place square PNGs in `ModelOverrides` beside `AntigravityQuotaTray.exe` and restart the app. Supported filenames are `hydrogen.png`, `carbon.png`, `neon.png`, `argon.png`, `astra.png`, `sol.png`, `terra.png` and `luna.png`. Missing or unreadable files fall back to the bundled artwork. Other models use initials.
+Each row shows a model symbol and reasoning-effort bars. Hover over them for the full model and effort reported by the session. The model background defaults to 30% opacity. In Session Monitor settings, adjust its opacity or turn it off to keep just the icons. Both choices persist across restarts. The bundled artwork is original and AI-generated. The built-in provider symbols are neutral C and A marks labeled Codex and Antigravity. The quota headers use the same provider icons.
+
+### Custom icons
+
+In Session Monitor settings, choose **Custom icon folder**. The path is saved locally in `%LocalAppData%\AntigravityQuotaTray\settings.json`. The selected folder takes priority. With no folder selected, the app checks `ModelOverrides` beside the EXE. Reset the folder to return to this location. Missing or unreadable PNGs fall back directly to the built-in symbol. Changes are picked up while the windows are visible. Hover over a session icon to check its source.
+
+- Providers — `codex.png`, `antigravity.png`.
+- Models — `hydrogen.png`, `carbon.png`, `neon.png`, `argon.png`, `astra.png`, `sol.png`, `terra.png`, `luna.png`, `opus.png`, `sonnet.png`, `haiku.png`, `flash.png`, `pro.png`. Square PNGs work best. Models without built-in artwork use initials.
+
+Choose the provider and **Import icon from EXE**, then select the executable and, if prompted, a folder. For Codex installations with a launcher that has no icon, select `ChatGPT.exe`. Windows extracts the first icon resource without launching the program. Confirm replacement if the PNG already exists. The new icon appears immediately.
 
 Middle-click a session row to open its Codex thread or bring the Antigravity app to the foreground.
 

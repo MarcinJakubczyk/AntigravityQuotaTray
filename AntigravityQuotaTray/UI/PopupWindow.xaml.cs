@@ -70,6 +70,7 @@ public partial class PopupWindow : Window
         };
         _countdownTimer.Tick += (_, _) =>
         {
+            UpdateProviderIcons();
             RefreshBucketsDisplay();
             UpdateHeaderStatus();
         };
@@ -79,6 +80,7 @@ public partial class PopupWindow : Window
             _refreshFeedbackTimer.Stop();
             UpdateHeaderStatus();
         };
+        IsVisibleChanged += (_, _) => { if (IsVisible) UpdateProviderIcons(); };
         IsVisibleChanged += OnPopupIsVisibleChanged;
         Closed += (_, _) =>
         {
@@ -369,11 +371,23 @@ public partial class PopupWindow : Window
         BodyScrollViewer.ScrollToVerticalOffset(top);
     }
 
+    private readonly SessionIconLibrary _icons = new();
+
+    private void UpdateProviderIcons()
+    {
+        _icons.Configure(_settings.CustomIconFolder);
+        _icons.Refresh();
+        AntigravityHeaderIcon.Source = AntigravityCardIcon.Source = _icons.Provider(AiProvider.Antigravity);
+        CodexHeaderIcon.Source = CodexCardIcon.Source = _icons.Provider(AiProvider.Codex);
+    }
+
     private void UpdateProviderSections()
     {
         var both = _providers.Antigravity && _providers.Codex;
         AntigravitySection.Visibility = _providers.Antigravity ? Visibility.Visible : Visibility.Collapsed;
         CodexSection.Visibility = _providers.Codex ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProviderIcons();
+        AntigravityCardIcon.Visibility = CodexCardIcon.Visibility = both ? Visibility.Collapsed : Visibility.Visible;
         AntigravityHeader.Visibility = CodexHeader.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
         CodexSection.Margin = both ? new Thickness(0, 10, 0, 0) : new Thickness(0);
         CodexFiveHourRow.Visibility = _snapshot?.Codex5h is null ? Visibility.Collapsed : Visibility.Visible;

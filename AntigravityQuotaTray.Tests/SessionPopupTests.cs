@@ -25,6 +25,42 @@ public sealed class SessionPopupTests
     public void MiddleClickTargetsTheRegisteredApp(AiProvider provider, string id, string expected) =>
         Assert.Equal(expected, new SessionKey(provider, id).AppTarget);
 
+    [Theory]
+    [InlineData(AiProvider.Codex)]
+    [InlineData(AiProvider.Antigravity)]
+    public void ImportedProviderIconSurvivesReloadAndFallsBackAfterDeletion(AiProvider provider)
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var directory = System.IO.Directory.CreateTempSubdirectory();
+            try
+            {
+                var store = new SettingsStore(directory.FullName);
+                store.Save(new AppSettings { CustomIconFolder = directory.FullName });
+                var icons = new SessionIconLibrary();
+                icons.Configure(directory.FullName);
+                var fallback = icons.Provider(provider);
+                Assert.IsType<DrawingImage>(fallback);
+                var exe = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                icons.Import(exe, directory.FullName, provider, false);
+                Assert.IsAssignableFrom<BitmapSource>(icons.Provider(provider));
+                Assert.Throws<System.IO.IOException>(() => icons.Import(exe, directory.FullName, provider, false));
+
+                var restored = new SessionIconLibrary();
+                restored.Configure(store.Load().CustomIconFolder);
+                Assert.IsAssignableFrom<BitmapSource>(restored.Provider(provider));
+                var file = System.IO.Path.Combine(directory.FullName, SessionIconLibrary.ProviderName(provider) + ".png");
+                System.IO.File.Delete(file);
+                Assert.True(restored.Refresh());
+                Assert.Same(fallback, restored.Provider(provider));
+                System.IO.File.WriteAllText(file, "invalid");
+                Assert.True(restored.Refresh());
+                Assert.Same(fallback, restored.Provider(provider));
+            }
+            finally { directory.Delete(true); }
+        });
+    }
+
     [Fact]
     public void LocalArtworkIsOptionalAndReleasesItsFile()
     {
@@ -34,14 +70,14 @@ public sealed class SessionPopupTests
             try
             {
                 System.IO.File.WriteAllText(path, "invalid image");
-                Assert.Null(SessionModelBadge.ReadOverride(path));
+                Assert.Null(SessionIconLibrary.ReadOverride(path));
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(new WriteableBitmap(2, 2, 96, 96, PixelFormats.Bgra32, null)));
                 using (var stream = System.IO.File.Create(path))
                     encoder.Save(stream);
-                Assert.Equal(2, SessionModelBadge.ReadOverride(path)!.PixelWidth);
+                Assert.Equal(2, SessionIconLibrary.ReadOverride(path)!.PixelWidth);
                 System.IO.File.Delete(path);
-                Assert.Null(SessionModelBadge.ReadOverride(path));
+                Assert.Null(SessionIconLibrary.ReadOverride(path));
             }
             finally { System.IO.File.Delete(path); }
         });
