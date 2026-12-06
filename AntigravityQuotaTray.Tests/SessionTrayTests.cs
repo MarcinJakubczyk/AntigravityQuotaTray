@@ -913,7 +913,7 @@ public sealed class SessionTrayTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PopupZoomScalesTheLayoutAndResetsWithoutChangingCompactWidth(bool monitor)
+    public void PopupZoomScalesAndResetsEachModeIndependently(bool monitor)
     {
         RunSta(() =>
         {
@@ -942,14 +942,35 @@ public sealed class SessionTrayTests
                 Assert.True(content.LayoutTransform.Value.IsIdentity);
                 Assert.Equal(width, window.Width, 6);
 
-                var zoom = PopupZoom.For(window);
-                zoom.SetPresentationScale(2);
-                Assert.True(controller.TryZoom(Key.Add, ModifierKeys.Control));
-                Assert.Equal(2.2, content.LayoutTransform.Value.M11, 6);
-                zoom.SetPresentationScale(1);
+                window.ShowActivated = false;
+                window.Show();
+                SendWheel(window, 120, control: false);
+                Assert.True(content.LayoutTransform.Value.IsIdentity);
+                SendWheel(window, 60, control: true);
+                Assert.True(content.LayoutTransform.Value.IsIdentity);
+                SendWheel(window, 60, control: true);
                 Assert.Equal(1.1, content.LayoutTransform.Value.M11, 6);
+                var presentation = new PopupPresentation(window);
+                var bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+                presentation.Show(bounds);
+                var fit = Math.Clamp(Math.Min(window.Width / 390, window.Height / (monitor ? 435 : 460)), 0.6, 2.8);
+                Assert.Equal(fit, content.LayoutTransform.Value.M11, 6);
+                SendWheel(window, 240, control: true);
+                Assert.Equal(fit * 1.2, content.LayoutTransform.Value.M11, 6);
+                SendWheel(window, -120, control: true);
+                Assert.Equal(fit * 1.1, content.LayoutTransform.Value.M11, 6);
+                presentation.Restore();
+                Assert.Equal(1.1, content.LayoutTransform.Value.M11, 6);
+                AssertWithinDevicePixel(window, width * 1.1, window.Width);
                 Assert.True(controller.TryZoom(Key.D0, ModifierKeys.Control));
                 Assert.True(content.LayoutTransform.Value.IsIdentity);
+                presentation.Show(bounds);
+                Assert.Equal(fit * 1.1, content.LayoutTransform.Value.M11, 6);
+                Assert.True(controller.TryZoom(Key.D0, ModifierKeys.Control));
+                Assert.Equal(fit, content.LayoutTransform.Value.M11, 6);
+                presentation.Restore();
+                Assert.True(content.LayoutTransform.Value.IsIdentity);
+                AssertWithinDevicePixel(window, width, window.Width);
             }
             finally
             {
@@ -958,6 +979,13 @@ public sealed class SessionTrayTests
             }
         });
     }
+
+    private static void SendWheel(Window window, short delta, bool control) =>
+        SendMessage(new WindowInteropHelper(window).Handle, 0x020A,
+            new IntPtr((delta << 16) | (control ? 0x0008 : 0)), IntPtr.Zero);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
 
     [Fact]
     public void FullScreenDoubleClickAcceptsBackgroundAndSkipsInteractiveContent()

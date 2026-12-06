@@ -11,8 +11,9 @@ internal sealed class PopupZoom(Window window)
         DependencyProperty.RegisterAttached("Zoom", typeof(PopupZoom), typeof(PopupZoom));
 
     private const int DefaultPercent = 100;
-    private int _percent = DefaultPercent;
-    private double _presentationScale = 1;
+    private int _compactPercent = DefaultPercent;
+    private int _presentationPercent = DefaultPercent;
+    private double? _presentationScale;
 
     public static PopupZoom For(Window window)
     {
@@ -24,35 +25,36 @@ internal sealed class PopupZoom(Window window)
         return zoom;
     }
 
-    public double Factor => _percent / 100.0;
+    public double CompactFactor => _compactPercent / 100.0;
 
-    public double CompactWidthRatio(double previousFactor) => Math.Max(1, Factor) / Math.Max(1, previousFactor);
+    public double CompactWidthRatio(double previousFactor) => Math.Max(1, CompactFactor) / Math.Max(1, previousFactor);
 
-    public bool TryApply(Key key, ModifierKeys modifiers)
+    public bool TryApply(Key key, ModifierKeys modifiers, int steps)
     {
         if (modifiers != ModifierKeys.Control &&
             !(modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.OemPlus))
             return false;
 
+        ref var percent = ref (_presentationScale.HasValue ? ref _presentationPercent : ref _compactPercent);
         var target = key switch
         {
-            Key.Add or Key.OemPlus => Math.Min(150, _percent + 10),
-            Key.Subtract or Key.OemMinus => Math.Max(80, _percent - 10),
+            Key.Add or Key.OemPlus => Math.Min(150, percent + 10 * steps),
+            Key.Subtract or Key.OemMinus => Math.Max(80, percent - 10 * steps),
             Key.D0 or Key.NumPad0 => DefaultPercent,
             _ => 0
         };
         if (target == 0)
             return false;
 
-        if (target != _percent)
+        if (target != percent)
         {
-            _percent = target;
+            percent = target;
             ApplyScale();
         }
         return true;
     }
 
-    public void SetPresentationScale(double scale)
+    public void SetPresentationScale(double? scale)
     {
         _presentationScale = scale;
         ApplyScale();
@@ -62,7 +64,7 @@ internal sealed class PopupZoom(Window window)
     {
         if (window.Content is Border { Child: FrameworkElement content })
         {
-            var scale = Factor * _presentationScale;
+            var scale = _presentationScale is { } fit ? fit * (_presentationPercent / 100.0) : CompactFactor;
             content.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
         }
     }

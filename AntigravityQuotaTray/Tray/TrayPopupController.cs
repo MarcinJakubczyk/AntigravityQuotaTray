@@ -24,6 +24,9 @@ internal sealed class TrayPopupController : IDisposable
     private readonly DispatcherTimer _hoverWatchTimer;
     private const int HoverDismissDelayMs = 350;
     private const int ResizeGraceMs = 1200;
+    private const int WheelDeltaPerNotch = 120;
+    private int _compactWheelRemainder;
+    private int _presentationWheelRemainder;
     private NativeMethods.POINT _trayAnchorPx;
     private object? _hoveredTrayIcon;
     private NativeMethods.POINT? _placementAnchor;
@@ -566,8 +569,11 @@ internal sealed class TrayPopupController : IDisposable
     private IntPtr WindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int moving = 0x0216;
+        const int mouseWheel = 0x020A;
         if (message == moving && !PopupPresentation.IsActive(_window))
             _coordinator.PreviewPresentationDrop(this);
+        if (message == mouseWheel)
+            handled = TryZoomWheel(wParam);
         return IntPtr.Zero;
     }
 
@@ -624,6 +630,27 @@ internal sealed class TrayPopupController : IDisposable
             _coordinator.NotePresentationActivity();
     }
 
+    private bool TryZoomWheel(IntPtr wParam)
+    {
+        const int shift = 0x0004;
+        const int control = 0x0008;
+        var flags = wParam.ToInt32();
+        ref var remainder = ref (PopupPresentation.IsActive(_window) ? ref _presentationWheelRemainder : ref _compactWheelRemainder);
+        // The wheel message includes the modifier state even for a hover preview without keyboard focus.
+        if ((flags & (control | shift)) != control)
+        {
+            remainder = 0;
+            return false;
+        }
+
+        var delta = (short)(flags >> 16);
+        var steps = Math.DivRem(remainder + delta, WheelDeltaPerNotch, out remainder);
+        _hoveredTrayIcon = null;
+        if (steps != 0)
+            TryZoom(steps > 0 ? Key.Add : Key.Subtract, ModifierKeys.Control, Math.Abs(steps));
+        return true;
+    }
+
     private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (TryZoom(e.Key, Keyboard.Modifiers))
@@ -654,19 +681,19 @@ internal sealed class TrayPopupController : IDisposable
         }
     }
 
-    internal bool TryZoom(Key key, ModifierKeys modifiers)
+    internal bool TryZoom(Key key, ModifierKeys modifiers, int steps = 1)
     {
         var zoom = PopupZoom.For(_window);
-        var previous = zoom.Factor;
+        var previous = zoom.CompactFactor;
         var compactWidth = CompactWidth;
-        if (!zoom.TryApply(key, modifiers))
+        if (!zoom.TryApply(key, modifiers, steps))
             return false;
 
         if (PopupPresentation.IsActive(_window))
         {
             _coordinator.NotePresentationActivity();
         }
-        else if (zoom.Factor != previous && double.IsFinite(compactWidth))
+        else if (zoom.CompactFactor != previous && double.IsFinite(compactWidth))
         {
             var widthRatio = zoom.CompactWidthRatio(previous);
             SetCompactWidth(compactWidth * widthRatio);
