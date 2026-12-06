@@ -72,7 +72,7 @@
                     </StackPanel>
                     <Rectangle x:Name="EmptyIllustration" Grid.Row="2" MaxWidth="270" Height="170"
                                Margin="12,10,12,16" VerticalAlignment="Center"
-                               Fill="#808087" IsHitTestVisible="False" Visibility="Collapsed">
+                               Fill="#808087" Opacity="0.38" IsHitTestVisible="False" Visibility="Collapsed">
                         <Rectangle.OpacityMask>
                             <ImageBrush ImageSource="/AntigravityQuotaTray;component/Assets/SessionBeach.png" Stretch="Uniform" />
                         </Rectangle.OpacityMask>
