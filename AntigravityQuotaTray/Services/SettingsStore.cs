@@ -61,6 +61,9 @@ public sealed class SettingsStore
                     settings.CodexChartRangeHours = 24;
                 }
 
+                if (settings.CreditsChartRangeHours is not (6 or 24 or 168))
+                    settings.CreditsChartRangeHours = settings.ChartRangeHours;
+
                 return settings;
             }
             catch

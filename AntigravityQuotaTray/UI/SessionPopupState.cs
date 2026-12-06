@@ -5,6 +5,13 @@ namespace AntigravityQuotaTray.UI;
 
 internal readonly record struct SessionKey(AiProvider Provider, string Id)
 {
+    internal string AppTarget => Provider switch
+    {
+        AiProvider.Codex when Guid.TryParse(Id, out var id) => $"codex://threads/{id:D}",
+        AiProvider.Codex => "codex://launch",
+        _ => "antigravity://focus"
+    };
+
     public static SessionKey From(ConversationSession session) => new(session.Provider, session.Id);
 }
 

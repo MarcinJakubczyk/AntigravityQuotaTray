@@ -556,6 +556,24 @@ public partial class SessionPopupWindow : Window
         header.MouseEnter += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.MouseLeave += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.IsKeyboardFocusWithinChanged += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
+        header.PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Middle)
+                return;
+
+            e.Handled = true;
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    key.AppTarget) { UseShellExecute = true });
+            }
+            catch (Win32Exception error)
+            {
+                StatusText.Text = _strings.NumberLocale == "pl-PL"
+                    ? "Nie udało się otworzyć aplikacji." : "Could not open the app.";
+                StatusText.ToolTip = error.Message;
+            }
+        };
         header.Click += (_, _) =>
         {
             _selection.Toggle(key);

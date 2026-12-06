@@ -24,7 +24,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Auto-detects installed providers (`AutoDetect`, `Enabled`, or `Disabled` per provider in Settings) and supports choosing the primary tray icon quota source (`Auto`, `Antigravity Gemini`, `Antigravity Claude & GPT`, or `OpenAI Codex`).
   - **Antigravity:** polls official `agy.exe` (`/usage` and `/credits`) every **minute** by default, including when the IDE is closed.
   - **OpenAI Codex:** reads local session logs to track active models and the quota windows reported by the current plan, including plans with a weekly limit only. New quota values become available when Codex records them in a session.
-  - **Quota Popup:** independent collapsible sections for Antigravity Gemini and OpenAI Codex, with reset countdowns and usage history over `6h`, `24h`, or `7d`. Each quota line carries the last known reading into the selected range until a new reading is available. Hover over the carried line to see when that reading was taken. Each section remembers its expanded state across restarts. Click a history chart to toggle its model activity strip and legend. Antigravity also shows a credits history chart when the balance has changed.
+  - **Quota Popup:** independent collapsible sections for Antigravity Gemini and OpenAI Codex, with reset countdowns and usage history over `6h`, `24h`, or `7d`. Each quota line carries the last known reading into the selected range until a new reading is available. Hover over the carried line to see when that reading was taken. Each section remembers its expanded state across restarts. Click a history chart to toggle its model activity strip and legend. Hover over the miniature in the Gemini, Codex or prepaid credits header to open an interactive chart. Move onto the chart to inspect readings or change its independently saved range. The credits preview also shows whether AI credits are enabled.
   - Hover over an Antigravity or Codex tray icon to bring its quota section into view. Each icon follows the provider it displays.
   - Use the vertical ellipsis in the quota header to reveal settings, refresh, and pinning.
   - **Quota settings (⚙):** set the refresh interval, providers, quota tray icons, language, hover behavior, and autostart. The settings header shows the app version. [View quota settings](docs/quota-settings.png).
@@ -71,11 +71,13 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
 
 ![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
 
+Middle-click a session row to open its Codex thread or bring the Antigravity app to the foreground.
+
 Each session uses one line in full screen, including subagents and forks.
 
 Session rows slide and fade in or out as the list changes, and glide into place when reordered. Expanding or collapsing a session smoothly moves the surrounding rows. The list follows the Windows animation setting in both windowed and full-screen modes.
 
-Drag either popup onto the target display, then double-click any non-interactive area, including the space below the session list. You can also press F11 while the popup has focus. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the background again or press F11 or Esc to return to a compact window. Use **History** in the full-screen quota header to reveal the charts.
+Drag either popup onto the target display, then double-click any non-interactive area, including the space below the session list. You can also press F11 while the popup has focus. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the background again or press F11 or Esc to return to a compact window. Hover over a header miniature to inspect its history in full screen.
 
 The app remembers each pinned popup's display. While the saved display is disconnected, it opens a compact popup on the primary display and resumes full screen when the display returns. Tray toggles restore the saved placement.
 

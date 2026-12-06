@@ -93,8 +93,6 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button x:Name="PresentationChartsButton" Visibility="Collapsed" Content="History"
-                            Style="{StaticResource ActionButtonStyle}" Margin="0,0,5,0" Padding="5,0" Click="OnPresentationChartsClick" />
                     <StackPanel Orientation="Horizontal" Margin="4,0,3,0"
                                 Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
                         <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
@@ -150,7 +148,10 @@
                             <!-- Gemini Card -->
                             <Border x:Name="GeminiLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="Gemini Models" Margin="0,0,0,7" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                    <Grid Margin="0,0,0,5">
+                                        <TextBlock Text="Gemini Models" VerticalAlignment="Center" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                        <ui:HistoryMiniature x:Name="GeminiMini" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" />
+                                    </Grid>
 
                                     <!-- Gemini 5h -->
                                     <Grid Margin="0,0,0,4">
@@ -188,41 +189,53 @@
                                             <TextBlock x:Name="CreditsLabelText" Text="Prepaid Credits:" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
                                             <TextBlock x:Name="CreditsValueText" Text="--" Foreground="#FAFAFA" FontSize="13" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center" />
                                         </StackPanel>
-                                        <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
-                                            <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
-                                        </Border>
+                                        <ui:HistoryMiniature x:Name="CreditsMini" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" />
                                     </Grid>
-
-                                    <!-- Conditional Prepaid Credits Burn-Down Chart -->
-                                    <StackPanel x:Name="CreditsChartSection" Visibility="Collapsed" Margin="0,8,0,0">
-                                        <Grid Margin="0,0,0,5">
-                                            <TextBlock x:Name="CreditsChartSummaryText" Foreground="#FBBF24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="CreditsChartDeltaRangeText" HorizontalAlignment="Right" Foreground="#A1A1AA" FontSize="10.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <Popup x:Name="CreditsPreview" PlacementTarget="{Binding ElementName=CreditsMini}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade">
+                                <Border x:Name="CreditsHistoryCard" Width="400" Background="#202026" BorderBrush="#52525B" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                    <StackPanel>
+                                        <Grid>
+                                                <ComboBox x:Name="CreditsRangeCombo" HorizontalAlignment="Left" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                                    <ComboBoxItem Content="6h" Tag="6" />
+                                                    <ComboBoxItem Content="24h" Tag="24" />
+                                                    <ComboBoxItem Content="7d" Tag="168" />
+                                                </ComboBox>
+                                            <Border x:Name="UseAiCreditsBadge" HorizontalAlignment="Right" Background="#27272A" CornerRadius="5" Padding="7,2">
+                                                <TextBlock x:Name="UseAiCreditsText" Text="useAiCredits: ?" Foreground="#A1A1AA" FontSize="10.5" FontWeight="SemiBold" />
+                                            </Border>
                                         </Grid>
-                                        <ui:CreditsChartControl x:Name="CreditsChart" Height="96" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- History Chart Card -->
-                            <Border x:Name="GeminiHistoryCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,7">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                            <ComboBox x:Name="AntigravityRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
-                                                <ComboBoxItem Content="6h" Tag="6" />
-                                                <ComboBoxItem Content="24h" Tag="24" />
-                                                <ComboBoxItem Content="7d" Tag="168" />
-                                            </ComboBox>
+                                        <StackPanel x:Name="CreditsChartSection" Visibility="Collapsed" Margin="0,8,0,0">
+                                            <Grid Margin="0,0,0,5">
+                                                <TextBlock x:Name="CreditsChartSummaryText" Foreground="#FBBF24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="CreditsChartDeltaRangeText" HorizontalAlignment="Right" Foreground="#A1A1AA" FontSize="10.5" VerticalAlignment="Center" />
+                                            </Grid>
                                         </StackPanel>
-                                    </Grid>
+                                            <ui:CreditsChartControl x:Name="CreditsChart" Height="96" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                            <Popup x:Name="GeminiPreview" PlacementTarget="{Binding ElementName=GeminiMini}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade">
+                                <Border x:Name="GeminiHistoryCard" Width="400" Background="#202026" BorderBrush="#52525B" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,7">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock x:Name="HistoryTitleText" Text="Usage history" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="AntigravityRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                                    <ComboBoxItem Content="6h" Tag="6" />
+                                                    <ComboBoxItem Content="24h" Tag="24" />
+                                                    <ComboBoxItem Content="7d" Tag="168" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                        </Grid>
 
-                                    <ui:HistoryChartControl x:Name="AntigravityHistoryChart" Height="144" />
+                                        <ui:HistoryChartControl x:Name="AntigravityHistoryChart" Height="144" />
 
-                                    <WrapPanel x:Name="ChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
-                                </StackPanel>
-                            </Border>
+                                        <WrapPanel x:Name="ChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
                         </StackPanel>
                     </StackPanel>
 
@@ -243,7 +256,10 @@
                             <!-- Codex Card -->
                             <Border x:Name="CodexLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="OpenAI Codex" Margin="0,0,0,7" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                    <Grid Margin="0,0,0,5">
+                                        <TextBlock Text="OpenAI Codex" VerticalAlignment="Center" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                        <ui:HistoryMiniature x:Name="CodexMini" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" />
+                                    </Grid>
 
                                     <StackPanel x:Name="CodexFiveHourRow" Visibility="Collapsed">
                                         <Grid Margin="0,0,0,4">
@@ -275,20 +291,22 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border x:Name="CodexHistoryCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
-                                        <TextBlock x:Name="CodexHistoryTitleText" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="CodexRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
-                                            <ComboBoxItem Content="6h" Tag="6" />
-                                            <ComboBoxItem Content="24h" Tag="24" />
-                                            <ComboBoxItem Content="7d" Tag="168" />
-                                        </ComboBox>
+                            <Popup x:Name="CodexPreview" PlacementTarget="{Binding ElementName=CodexMini}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade">
+                                <Border x:Name="CodexHistoryCard" Width="400" Background="#202026" BorderBrush="#52525B" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                            <TextBlock x:Name="CodexHistoryTitleText" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CodexRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                                <ComboBoxItem Content="6h" Tag="6" />
+                                                <ComboBoxItem Content="24h" Tag="24" />
+                                                <ComboBoxItem Content="7d" Tag="168" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <ui:HistoryChartControl x:Name="CodexHistoryChart" IsCodexChart="True" Height="144" />
+                                        <WrapPanel x:Name="CodexChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
                                     </StackPanel>
-                                    <ui:HistoryChartControl x:Name="CodexHistoryChart" IsCodexChart="True" Height="144" />
-                                    <WrapPanel x:Name="CodexChartLegendPanel" Visibility="Collapsed" Margin="2,6,0,0" />
-                                </StackPanel>
-                            </Border>
+                                </Border>
+                            </Popup>
                         </StackPanel>
                     </StackPanel>
 

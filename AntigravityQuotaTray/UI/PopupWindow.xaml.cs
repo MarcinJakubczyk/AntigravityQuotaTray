@@ -29,8 +29,7 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _refreshFeedbackTimer;
     private readonly PopupSettingsPane _settingsPane;
     private bool _isLoading;
-    private bool _hasCreditsChart;
-    private bool _showPresentationCharts;
+    internal bool IsHistoryOpen => GeminiPreview.IsOpen || CodexPreview.IsOpen || CreditsPreview.IsOpen;
     private bool _suppressSettingEvents;
 
     public bool IsPinned { get; private set; }
@@ -53,6 +52,9 @@ public partial class PopupWindow : Window
     public PopupWindow(AppSettings initialSettings)
     {
         InitializeComponent();
+        ConnectPreview(GeminiMini, GeminiPreview, AntigravityRangeCombo);
+        ConnectPreview(CodexMini, CodexPreview, CodexRangeCombo);
+        ConnectPreview(CreditsMini, CreditsPreview, CreditsRangeCombo);
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
             widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
@@ -90,12 +92,6 @@ public partial class PopupWindow : Window
 
     internal void SetPresentation(bool active, double scale)
     {
-        if (!active || PresentationChartsButton.Visibility == Visibility.Collapsed)
-        {
-            _showPresentationCharts = false;
-        }
-        PresentationChartsButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        PresentationChartsButton.Content = _settings.Language == AppLanguage.Pl ? "Historia" : "History";
         PopupZoom.For(this).SetPresentationScale(active ? scale : null);
         foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, Codex5hBarFill, CodexWeeklyBarFill })
         {
@@ -104,20 +100,61 @@ public partial class PopupWindow : Window
         }
 
         GeminiLimitCard.Padding = CodexLimitCard.Padding = active ? new Thickness(11, 13, 11, 13) : new Thickness(11, 9, 11, 9);
-        UpdatePresentationCharts();
     }
 
-    private void OnPresentationChartsClick(object sender, RoutedEventArgs e)
+    private void ConnectPreview(HistoryMiniature mini, System.Windows.Controls.Primitives.Popup preview, ComboBox range)
     {
-        _showPresentationCharts = !_showPresentationCharts;
-        UpdatePresentationCharts();
-    }
-
-    private void UpdatePresentationCharts()
-    {
-        var visible = !PopupPresentation.IsActive(this) || _showPresentationCharts;
-        GeminiHistoryCard.Visibility = CodexHistoryCard.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        CreditsChartSection.Visibility = visible && _hasCreditsChart ? Visibility.Visible : Visibility.Collapsed;
+        var close = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(240) };
+        void Open()
+        {
+            foreach (var other in new[] { GeminiPreview, CodexPreview, CreditsPreview })
+                if (other != preview)
+                    other.IsOpen = false;
+            close.Stop();
+            preview.IsOpen = true;
+        }
+        void ScheduleClose()
+        {
+            close.Stop();
+            if (preview.IsOpen)
+                close.Start();
+        }
+        close.Tick += (_, _) =>
+        {
+            close.Stop();
+            if (!mini.IsMouseOver && !preview.Child.IsMouseOver && !range.IsDropDownOpen)
+                preview.IsOpen = false;
+        };
+        mini.MouseEnter += (_, _) => Open();
+        mini.MouseLeave += (_, _) => ScheduleClose();
+        mini.MouseLeftButtonDown += (_, e) => { Open(); e.Handled = true; };
+        mini.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+            {
+                Open();
+                range.Focus();
+                e.Handled = true;
+            }
+        };
+        preview.Child.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && !range.IsDropDownOpen)
+            {
+                preview.IsOpen = false;
+                mini.Focus();
+                e.Handled = true;
+            }
+        };
+        preview.Child.MouseEnter += (_, _) => close.Stop();
+        preview.Child.MouseLeave += (_, _) => ScheduleClose();
+        range.DropDownClosed += (_, _) => ScheduleClose();
+        preview.Closed += (_, _) => close.Stop();
+        mini.IsVisibleChanged += (_, _) =>
+        {
+            if (!mini.IsVisible)
+                preview.IsOpen = false;
+        };
     }
 
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -284,7 +321,12 @@ public partial class PopupWindow : Window
             var history = _historyPoints.Where(p => p.HasAntigravityData).ToArray();
             var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
             AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now);
-            UpdateCreditsChart(history.Where(p => p.T >= antigravityCutoff).ToArray(), antigravityRange, language, events);
+            GeminiMini.Update(history, antigravityCutoff, now, p => p.G5, p => p.Gw);
+            var creditsRange = _settings.CreditsChartRangeHours ?? antigravityRange;
+            var creditsCutoff = now.AddHours(-creditsRange);
+            var credits = history.Where(p => p.T >= creditsCutoff && p.T <= now && p.Cr.HasValue).ToArray();
+            CreditsMini.Update(credits, creditsCutoff, now, p => p.Cr);
+            UpdateCreditsChart(credits, creditsRange, language, _modelEvents.Where(e => e.TimestampUtc >= creditsCutoff).ToArray());
         }
 
         if (_providers.Codex)
@@ -300,6 +342,7 @@ public partial class PopupWindow : Window
                 .Where(p => p.HasCodexData)
                 .ToArray();
             var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
+            CodexMini.Update(history, codexCutoff, now, p => p.Codex5hPercent, p => p.CodexWeeklyPercent);
             CodexHistoryChart.SetData(history, codexRange, false, language, events, now);
         }
 
@@ -360,12 +403,11 @@ public partial class PopupWindow : Window
         IReadOnlyList<ModelUsageEvent> modelEvents)
     {
         var summary = CreditsChartControl.AnalyzeCredits(historyPoints);
+        CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
+        CreditsChartSection.Visibility = summary.HasConsumption ? Visibility.Visible : Visibility.Collapsed;
+        CreditsChart.Visibility = historyPoints.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!summary.HasConsumption)
-        {
-            _hasCreditsChart = false;
-            UpdatePresentationCharts();
             return;
-        }
 
         var strings = AppStrings.For(language);
         var locale = CultureInfo.GetCultureInfo(strings.NumberLocale);
@@ -377,9 +419,6 @@ public partial class PopupWindow : Window
         CreditsChartDeltaRangeText.Text =
             $"{summary.FirstCredits.ToString("N0", locale)} → {summary.LastCredits.ToString("N0", locale)}";
 
-        CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
-        _hasCreditsChart = true;
-        UpdatePresentationCharts();
     }
 
     private static string FormatRangeShort(int rangeHours) => rangeHours switch
@@ -527,6 +566,8 @@ public partial class PopupWindow : Window
             SelectComboByTag(LanguageCombo, settings.Language.ToString());
             SelectComboByTag(PollIntervalCombo, settings.PollIntervalMinutes.ToString(CultureInfo.InvariantCulture));
             SelectComboByTag(AntigravityRangeCombo, settings.ChartRangeHours.ToString(CultureInfo.InvariantCulture));
+            settings.CreditsChartRangeHours ??= settings.ChartRangeHours;
+            SelectComboByTag(CreditsRangeCombo, settings.CreditsChartRangeHours.Value.ToString(CultureInfo.InvariantCulture));
             SelectComboByTag(CodexRangeCombo, settings.CodexChartRangeHours.ToString(CultureInfo.InvariantCulture));
             SelectComboByTag(AntigravityProviderCombo, settings.AntigravityProviderMode.ToString());
             SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
@@ -573,7 +614,7 @@ public partial class PopupWindow : Window
         Poll30Item.Content = s.Poll30Min;
         Poll60Item.Content = s.Poll60Min;
 
-        foreach (var range in new[] { AntigravityRangeCombo, CodexRangeCombo })
+        foreach (var range in new[] { AntigravityRangeCombo, CodexRangeCombo, CreditsRangeCombo })
         {
             range.ToolTip = s.HistoryRangeLabel;
             ((ComboBoxItem)range.Items[0]).ToolTip = s.HistoryRange6h;
@@ -751,7 +792,11 @@ public partial class PopupWindow : Window
             return;
         }
 
-        if (ReferenceEquals(sender, CodexRangeCombo))
+        if (ReferenceEquals(sender, CreditsRangeCombo))
+        {
+            _settings.CreditsChartRangeHours = hours;
+        }
+        else if (ReferenceEquals(sender, CodexRangeCombo))
         {
             _settings.CodexChartRangeHours = hours;
         }

@@ -18,6 +18,13 @@ public sealed class SessionPopupTests
     private static readonly DateTimeOffset Now = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
     private static readonly ProviderAvailability Both = new(true, true);
 
+    [Theory]
+    [InlineData(AiProvider.Codex, "00112233-4455-6677-8899-aabbccddeeff", "codex://threads/00112233-4455-6677-8899-aabbccddeeff")]
+    [InlineData(AiProvider.Codex, "../settings", "codex://launch")]
+    [InlineData(AiProvider.Antigravity, "chat", "antigravity://focus")]
+    public void MiddleClickTargetsTheRegisteredApp(AiProvider provider, string id, string expected) =>
+        Assert.Equal(expected, new SessionKey(provider, id).AppTarget);
+
     [Fact]
     public void WindowFiltersKeepProviderQuotasSeparateAndExcludeFallbackUsage()
     {
