@@ -299,7 +299,6 @@ public partial class SessionPopupWindow : Window
             session.LastActivityUtc <= _snapshot.TimestampUtc).ToArray();
         var current = SessionTrayState.SelectSession(available.Where(session => _provider is null || session.Provider == _provider).ToArray());
         StatusDot.Fill = current is null ? Muted : current.IsRunning ? Cache : WarmthColor(current.CacheWarmth);
-        StatusText.Visibility = current is null ? Visibility.Collapsed : Visibility.Visible;
         StatusText.Text = current is null ? "" :
             $"{SessionTrayState.Status(current, _strings)} · {SessionPopupText.Model(current.Provider, current.Log.CurrentModel, _strings)}";
         StatusText.ToolTip = StatusText.Text;
@@ -326,7 +325,9 @@ public partial class SessionPopupWindow : Window
     private void RenderSessionList()
     {
         var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
-        EmptyIllustration.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var empty = sessions.Count == 0;
+        EmptyIllustration.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        StatusDot.Visibility = StatusText.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         RenderAccordion(sessions);
     }
 

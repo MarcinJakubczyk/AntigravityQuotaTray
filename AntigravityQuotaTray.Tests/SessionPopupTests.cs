@@ -198,7 +198,7 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void EmptyIllustrationTracksTheFilteredSessionList()
+    public void EmptyIllustrationAndHeaderStatusTrackTheFilteredSessionList()
     {
         SessionTrayTests.RunSta(() =>
         {
@@ -212,13 +212,18 @@ public sealed class SessionPopupTests
                 popup.UpdateView(snapshot, Both, AppStrings.Polish);
                 Assert.Empty(popup.Accordion.Children);
                 Assert.Equal(Visibility.Visible, popup.EmptyIllustration.Visibility);
+                Assert.Equal(Visibility.Collapsed, popup.StatusText.Visibility);
+                Assert.Equal(Visibility.Collapsed, popup.StatusDot.Visibility);
 
                 Click((Button)popup.PeriodFilters.Children[4]); // 2h
                 Assert.Single(popup.Accordion.Children);
                 Assert.Equal(Visibility.Collapsed, popup.EmptyIllustration.Visibility);
+                Assert.Equal(Visibility.Visible, popup.StatusText.Visibility);
+                Assert.Equal(Visibility.Visible, popup.StatusDot.Visibility);
                 Click((Button)popup.PeriodFilters.Children[3]); // 30m
                 Assert.Empty(popup.Accordion.Children);
                 Assert.Equal(Visibility.Visible, popup.EmptyIllustration.Visibility);
+                Assert.Equal(Visibility.Collapsed, popup.StatusText.Visibility);
 
                 popup.UpdateView(snapshot with { Sessions = [old, recent] }, Both, AppStrings.Polish);
                 Assert.Single(popup.Accordion.Children);
