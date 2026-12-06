@@ -92,18 +92,22 @@
                                Margin="15,2,0,0" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                     <Button x:Name="PresentationChartsButton" Visibility="Collapsed" Content="History"
                             Style="{StaticResource ActionButtonStyle}" Margin="0,0,5,0" Padding="5,0" Click="OnPresentationChartsClick" />
-                    <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
-                        <TextBlock Text="⚙" FontSize="13" />
-                    </Button>
-                    <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" ToolTip="Refresh now" Margin="0,0,5,0" Click="OnRefreshClick">
-                        <TextBlock Text="↻" FontSize="14" FontWeight="Bold" />
-                    </Button>
-                    <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" ToolTip="Pin / Unpin window" Click="OnPinClick">
-                        <TextBlock Text="📌" FontSize="12" />
-                    </Button>
+                    <StackPanel Orientation="Horizontal" Margin="4,0,3,0"
+                                Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
+                        <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
+                            <TextBlock Text="⚙" FontSize="13" />
+                        </Button>
+                        <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" ToolTip="Refresh now" Margin="0,0,5,0" Click="OnRefreshClick">
+                            <TextBlock Text="↻" FontSize="14" FontWeight="Bold" />
+                        </Button>
+                        <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" ToolTip="Pin / Unpin window" Click="OnPinClick">
+                            <TextBlock Text="📌" FontSize="12" />
+                        </Button>
+                    </StackPanel>
+                    <ToggleButton x:Name="HeaderActionsToggle" Style="{StaticResource HeaderActionsToggleStyle}" />
                 </StackPanel>
             </Grid>
 

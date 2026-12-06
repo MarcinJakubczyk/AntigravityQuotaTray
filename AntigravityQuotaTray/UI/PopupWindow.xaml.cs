@@ -546,6 +546,8 @@ public partial class PopupWindow : Window
     {
         var s = AppStrings.For(language);
         HeaderBar.ToolTip = s.HeaderDragTooltip;
+        HeaderActionsToggle.ToolTip = s.QuotaHeaderActions;
+        System.Windows.Automation.AutomationProperties.SetName(HeaderActionsToggle, s.QuotaHeaderActions);
         RefreshButton.ToolTip = s.RefreshTooltip;
         PinButton.ToolTip = s.PinTooltip;
         SettingsButton.ToolTip = s.SettingsTooltip;

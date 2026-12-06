@@ -227,6 +227,11 @@ public sealed class SessionTrayTests
                     new NativeMethods.POINT { X = workArea.Right - 1, Y = workArea.Bottom - 1 }, activate: false);
                 var handle = new WindowInteropHelper(window).Handle;
                 var gear = (Button)window.FindName("SettingsButton");
+                var headerActions = (ToggleButton)window.FindName("HeaderActionsToggle");
+                Assert.True(headerActions.IsVisible);
+                Assert.False(gear.IsVisible);
+                headerActions.IsChecked = true;
+                Assert.True(gear.IsVisible);
                 var body = (ScrollViewer)window.FindName("BodyScrollViewer");
                 var settingsPanel = (Border)window.FindName("SettingsPanel");
                 var versionText = (TextBlock)window.FindName("SettingsVersionText");
@@ -850,6 +855,58 @@ public sealed class SessionTrayTests
                 quota.Close();
             }
         });
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void RightClickHidesEitherPopupImmediatelyFromItsBackground(bool monitor, bool pinned)
+    {
+        RunSta(() =>
+        {
+            var quota = new PopupWindow(new AppSettings());
+            var session = new SessionPopupWindow(AppLanguage.En);
+            Window window = monitor ? session : quota;
+            Func<bool> isPinned = monitor ? () => session.IsPinned : () => quota.IsPinned;
+            Action<bool> setPinned = monitor ? session.SetPinned : quota.SetPinned;
+            using var controller = new TrayPopupController(window, isPinned, setPinned,
+                () => false, new TrayPopupCoordinator(), true);
+            try
+            {
+                var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                var anchor = new NativeMethods.POINT { X = area.Right - 1, Y = area.Bottom - 1 };
+                controller.ShowPopupAtAnchor(anchor, pinned, activate: false);
+                Assert.Equal(pinned, isPinned());
+
+                var toggle = (ToggleButton)window.FindName("HeaderActionsToggle");
+                Assert.False(RightClick(toggle));
+                Assert.True(window.IsVisible);
+
+                var header = (System.Windows.UIElement)window.FindName(monitor ? "DragHeader" : "HeaderBar");
+                Assert.True(RightClick(header));
+                Assert.False(window.IsVisible);
+                Assert.False(isPinned());
+                Assert.False(controller.IsHoverWatchActive);
+            }
+            finally
+            {
+                session.CloseForShutdown();
+                quota.Close();
+            }
+        });
+    }
+
+    private static bool RightClick(System.Windows.UIElement target)
+    {
+        var input = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+            Environment.TickCount, System.Windows.Input.MouseButton.Right)
+        {
+            RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent
+        };
+        target.RaiseEvent(input);
+        return input.Handled;
     }
 
     [Fact]

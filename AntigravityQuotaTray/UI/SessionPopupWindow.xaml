@@ -19,32 +19,8 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <DockPanel Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,0,10">
-                <ToggleButton x:Name="HeaderActionsToggle" DockPanel.Dock="Right" Width="28" Height="28"
-                              VerticalAlignment="Top" Foreground="#A1A1AA" Cursor="Hand">
-                    <ToggleButton.Template>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="ActionArea" Background="Transparent" BorderBrush="Transparent"
-                                    BorderThickness="1" CornerRadius="5">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Ellipse Width="3" Height="3" Margin="0,0,0,2" Fill="{TemplateBinding Foreground}" />
-                                    <Ellipse Width="3" Height="3" Margin="0,0,0,2" Fill="{TemplateBinding Foreground}" />
-                                    <Ellipse Width="3" Height="3" Fill="{TemplateBinding Foreground}" />
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Foreground" Value="#F4F4F5" />
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter Property="Foreground" Value="#E4E4E7" />
-                                </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="ActionArea" Property="BorderBrush" Value="#A1A1AA" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </ToggleButton.Template>
-                </ToggleButton>
+                <ToggleButton x:Name="HeaderActionsToggle" DockPanel.Dock="Right"
+                              Style="{StaticResource HeaderActionsToggleStyle}" />
                 <StackPanel x:Name="HeaderActions" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,3,0"
                             Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
                     <Button x:Name="SettingsButton" Content="⚙" Margin="0,0,5,0"

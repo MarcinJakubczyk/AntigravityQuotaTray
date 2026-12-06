@@ -571,9 +571,16 @@ internal sealed class TrayPopupController : IDisposable
     private void OnPreviewMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         OnPresentationInput(sender, e);
+        var source = e.OriginalSource as DependencyObject;
+        if (e.ChangedButton == System.Windows.Input.MouseButton.Right && IsPresentationBackground(source))
+        {
+            e.Handled = true;
+            Hide();
+            return;
+        }
+
         if (e.ChangedButton != System.Windows.Input.MouseButton.Left || e.ClickCount != 2 ||
-            PopupResize.IsResizeTarget(_window, e.GetPosition(_window)) ||
-            !IsPresentationBackground(e.OriginalSource as DependencyObject))
+            PopupResize.IsResizeTarget(_window, e.GetPosition(_window)) || !IsPresentationBackground(source))
         {
             return;
         }
@@ -588,7 +595,8 @@ internal sealed class TrayPopupController : IDisposable
         {
             if (element is System.Windows.Controls.Primitives.ButtonBase or Selector or RangeBase or Thumb or
                 System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or System.Windows.Controls.MenuItem or
-                Hyperlink or HistoryChartControl)
+                Hyperlink or HistoryChartControl or CreditsChartControl or SessionTimelineChartControl or WasteBreakdownChartControl ||
+                System.Windows.Controls.ContextMenuService.GetContextMenu(element) is not null)
             {
                 return false;
             }
