@@ -4,9 +4,11 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
@@ -17,7 +19,13 @@ namespace AntigravityQuotaTray.UI;
 
 public partial class SessionPopupWindow : Window
 {
-    private static readonly Geometry ActivityArc = CreateActivityArc();
+    private static readonly Geometry ActivityArc = FrozenGeometry("M 7,1.5 A 5.5,5.5 0 1 1 1.5,7");
+    private static readonly Geometry SubagentIcon = FrozenGeometry(
+        "M 3,5 H 11 V 11 H 3 Z M 7,5 V 2 M 6,2 H 8 M 1,7 V 9 M 13,7 V 9 M 5,7.5 V 8.5 M 9,7.5 V 8.5");
+    private static readonly Geometry ForkIcon = FrozenGeometry(
+        "M 4,2 V 9 A 2,2 0 0 0 6,11 H 11 M 8,8 L 11,11 L 8,14");
+    private static readonly ImageSource AntigravityIcon = LoadProviderIcon("antigravity");
+    private static readonly ImageSource CodexIcon = LoadProviderIcon("codex");
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
@@ -410,43 +418,26 @@ public partial class SessionPopupWindow : Window
 
         _presentationActive = active;
         foreach (var row in _rows)
-            ArrangeSessionHeader(row);
-        RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
+            SizeSessionHeader(row);
     }
 
-    private void ArrangeSessionHeader(SessionRow row)
+    private void SizeSessionHeader(SessionRow row)
     {
-        if (row.Header.Content is StackPanel previous)
-            previous.Children.Clear();
-        row.Header.Content = null;
-        row.Line.Children.Clear();
-        row.TitleLine.Children.Clear();
-        row.Header.Padding = _presentationActive ? new Thickness(9, 8, 9, 9) : new Thickness(9, 5, 9, 5);
+        var verticalPadding = _presentationActive ? 7 : 5;
+        row.Header.Padding = new Thickness(9, verticalPadding, 9, verticalPadding);
         row.Name.FontSize = _presentationActive ? 15 : 11;
         row.Context.FontSize = _presentationActive ? 14 : 10;
         row.Cost.FontSize = _presentationActive ? 12 : 11;
         row.CacheStatus.FontSize = _presentationActive ? 15 : 11;
-        row.Status.MinWidth = _presentationActive ? 24 : 0;
-        row.Line.Margin = _presentationActive ? new Thickness(24, 0, 0, 0) : default;
-        if (_presentationActive)
-        {
-            row.TitleLine.Children.Add(row.Status);
-            row.TitleLine.Children.Add(row.Name);
-            row.Line.Children.Add(row.Cost);
-            row.Line.Children.Add(row.Pill);
-            row.Line.Children.Add(row.Badge);
-            row.Line.Children.Add(row.CacheTimer);
-            row.Header.Content = new StackPanel { Children = { row.TitleLine, row.Line } };
-        }
-        else
-        {
-            row.Line.Children.Add(row.Status);
-            row.Line.Children.Add(row.Cost);
-            row.Line.Children.Add(row.Pill);
-            row.Line.Children.Add(row.Badge);
-            row.Line.Children.Add(row.Name);
-            row.Header.Content = row.Line;
-        }
+        row.ProviderIcon.Width = row.ProviderIcon.Height = _presentationActive ? 17 : 14;
+        row.RelationIcon.Width = row.RelationIcon.Height = _presentationActive ? 15 : 12;
+    }
+
+    private static ImageSource LoadProviderIcon(string name)
+    {
+        var image = new BitmapImage(new Uri($"pack://application:,,,/AntigravityQuotaTray;component/Assets/Neutral/{name}.png"));
+        image.Freeze();
+        return image;
     }
 
     private SessionRow CreateRow(SessionKey key)
@@ -464,37 +455,41 @@ public partial class SessionPopupWindow : Window
         container.Children.Add(body);
         var cacheStatus = new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
         var activity = CreateActivityIndicator();
-        var status = new Grid { Margin = new Thickness(0, 0, 5, 0), Background = Brushes.Transparent };
+        var status = new Grid { Margin = new Thickness(6, 0, 0, 0), Background = Brushes.Transparent };
         status.Children.Add(cacheStatus);
         status.Children.Add(activity);
-        var cost = new TextBlock { Margin = new Thickness(5, 0, 0, 0), Foreground = Fresh, FontSize = 11 };
+        var cost = new TextBlock { Margin = new Thickness(5, 0, 0, 0), Foreground = Fresh, VerticalAlignment = VerticalAlignment.Center };
         var context = new TextBlock { FontSize = 10, Foreground = Output };
+        Typography.SetNumeralAlignment(cacheStatus, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(cost, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(context, FontNumeralAlignment.Tabular);
         var pill = new Border
         {
             Child = context, Background = Card, Padding = new Thickness(4, 1, 4, 1),
-            CornerRadius = new CornerRadius(4)
+            Margin = new Thickness(5, 0, 0, 0), CornerRadius = new CornerRadius(4),
+            VerticalAlignment = VerticalAlignment.Center
         };
-        var provider = new TextBlock { FontSize = 10, Foreground = Output, Margin = new Thickness(0, 0, 4, 0) };
-        var badge = new Border
+        var providerIcon = new Image
         {
-            Child = provider, Background = Card, Padding = new Thickness(4, 1, 0, 1),
-            Margin = new Thickness(0, 0, 5, 0), CornerRadius = new CornerRadius(4)
+            Source = key.Provider == AiProvider.Codex ? CodexIcon : AntigravityIcon,
+            ToolTip = SessionPopupText.Provider(key.Provider),
+            Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center
         };
-        var model = new TextBlock
+        var relationIcon = new Path
         {
-            FontSize = 10, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 82, Margin = new Thickness(5, 0, 5, 0)
+            Stroke = Output, StrokeThickness = 1.25, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center
         };
-        var name = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
-        DockPanel.SetDock(model, Dock.Right);
+        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(pill, Dock.Right);
         DockPanel.SetDock(cost, Dock.Right);
-        var cacheTimer = new TextBlock { FontSize = 12, Foreground = Hot, Margin = new Thickness(4, 1, 0, 0) };
-        var line = new DockPanel();
-        var titleLine = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        DockPanel.SetDock(status, Dock.Right);
+        header.Content = new DockPanel { Children = { cost, pill, status, providerIcon, relationIcon, name } };
         var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
-            context, badge, provider, model, name, line, titleLine, pill, cacheTimer);
-        ArrangeSessionHeader(row);
+            context, providerIcon, relationIcon, name);
+        SizeSessionHeader(row);
         header.Click += (_, _) =>
         {
             _selection.Toggle(key);
@@ -503,11 +498,11 @@ public partial class SessionPopupWindow : Window
         return row;
     }
 
-    private static Geometry CreateActivityArc()
+    private static Geometry FrozenGeometry(string data)
     {
-        var arc = Geometry.Parse("M 7,1.5 A 5.5,5.5 0 1 1 1.5,7");
-        arc.Freeze();
-        return arc;
+        var geometry = Geometry.Parse(data);
+        geometry.Freeze();
+        return geometry;
     }
 
     private static Path CreateActivityIndicator()
@@ -546,10 +541,7 @@ public partial class SessionPopupWindow : Window
         row.Activity.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         row.CacheStatus.Visibility = session.IsRunning ? Visibility.Collapsed : Visibility.Visible;
         row.CacheStatus.Text = session.IsWaitingForToolResult ? _strings.SessionWaiting : ttl > TimeSpan.Zero
-            ? _presentationActive ? "🔥" : $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
-        row.CacheTimer.Visibility = _presentationActive && !session.IsRunning && !session.IsWaitingForToolResult &&
-            ttl > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
-        row.CacheTimer.Text = $"{(int)ttl.TotalMinutes}:{ttl.Seconds:00}";
+            ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
         row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
@@ -580,14 +572,14 @@ public partial class SessionPopupWindow : Window
         row.Context.ToolTip = SessionPopupText.Tooltip($"{contextLabel}\n{contextHint}");
         var relation = session.Log.IsSubagent ? (polish ? "Podagent" : "Subagent") :
             session.Log.ParentSessionId is not null ? (polish ? "Odgałęzienie" : "Fork") : null;
-        row.Provider.Text = relation is null ? SessionPopupText.Provider(session.Provider, compact: true) : $"↳ {relation}";
-        row.Badge.Visibility = relation is not null || (HasBothProviders && _provider is null)
-            ? Visibility.Visible : Visibility.Collapsed;
+        row.RelationIcon.Data = session.Log.IsSubagent ? SubagentIcon : ForkIcon;
+        row.RelationIcon.ToolTip = relation;
+        row.RelationIcon.Visibility = relation is null ? Visibility.Collapsed : Visibility.Visible;
+        var identity = SessionPopupText.Provider(session.Provider) + (relation is null ? "" : $" · {relation}");
         var model = SessionPopupText.Model(session.Provider, session.Log.CurrentModel, _strings);
-        row.Model.Text = model;
         row.Name.Text = session.Title;
-        row.Header.ToolTip = $"{(relation is not null ? relation + " · " : "")}{row.Name.Text} · {model}\n{status}\n{row.Cost.ToolTip}";
-        AutomationProperties.SetName(row.Header, (row.Badge.Visibility == Visibility.Visible ? row.Provider.Text + " · " : "") +
+        row.Header.ToolTip = $"{row.Name.Text}\n{identity} · {model}\n{status}\n{row.Cost.ToolTip}";
+        AutomationProperties.SetName(row.Header, $"{identity} · " +
             $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
     }
 
@@ -823,8 +815,7 @@ public partial class SessionPopupWindow : Window
 
     private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
         Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
-        Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name, DockPanel Line, DockPanel TitleLine,
-        Border Pill, TextBlock CacheTimer)
+        Image ProviderIcon, Path RelationIcon, TextBlock Name)
     {
         public SessionKey? Parent { get; set; }
         public SessionDetailsView? Details { get; set; }
