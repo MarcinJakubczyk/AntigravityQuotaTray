@@ -308,6 +308,24 @@ public partial class PopupWindow : Window
 
     private PrimaryQuotaSource EffectiveTraySource => _providers.ResolveTraySource(_settings, _snapshot);
 
+    internal void ScrollToQuotaSource(PrimaryQuotaSource source)
+    {
+        var section = source switch
+        {
+            PrimaryQuotaSource.AntigravityGemini or PrimaryQuotaSource.AntigravityClaude => AntigravitySection,
+            PrimaryQuotaSource.OpenAiCodex => CodexSection,
+            _ => null
+        };
+        if (section?.IsVisible != true || BodyScrollViewer.Content is not Visual content)
+        {
+            return;
+        }
+
+        BodyScrollViewer.UpdateLayout();
+        var top = section.TransformToAncestor(content).Transform(new Point()).Y;
+        BodyScrollViewer.ScrollToVerticalOffset(top);
+    }
+
     private void UpdateProviderSections()
     {
         var both = _providers.Antigravity && _providers.Codex;

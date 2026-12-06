@@ -413,6 +413,32 @@ public sealed class MultiProviderTests : IDisposable
                     Assert.False(tray.IsCodexTrayIconVisible);
                     Assert.Equal(Visibility.Visible, agyHeader.Visibility);
                     Assert.Equal(Visibility.Visible, codexHeader.Visibility);
+
+                    var scrollViewer = (ScrollViewer)window.FindName("BodyScrollViewer");
+                    var sections = (StackPanel)scrollViewer.Content;
+                    var extraSection = new Border { Height = 180 };
+                    var trailingSection = new Border { Height = 300 };
+                    sections.Children.Insert(sections.Children.IndexOf(codexSection), extraSection);
+                    sections.Children.Add(trailingSection);
+                    window.SizeToContent = SizeToContent.Manual;
+                    window.Height = 200;
+                    window.ShowActivated = false;
+                    window.Show();
+                    window.ScrollToQuotaSource(PrimaryQuotaSource.OpenAiCodex);
+                    window.UpdateLayout();
+                    Assert.True(scrollViewer.VerticalOffset > extraSection.Height);
+                    Assert.InRange(codexHeader.TranslatePoint(new Point(), scrollViewer).Y, 0, 1);
+                    extraSection.Height += 60;
+                    window.ScrollToQuotaSource(PrimaryQuotaSource.OpenAiCodex);
+                    window.UpdateLayout();
+                    Assert.InRange(codexHeader.TranslatePoint(new Point(), scrollViewer).Y, 0, 1);
+                    window.ScrollToQuotaSource(PrimaryQuotaSource.AntigravityClaude);
+                    window.UpdateLayout();
+                    Assert.Equal(0, scrollViewer.VerticalOffset);
+                    window.Hide();
+                    sections.Children.Remove(extraSection);
+                    sections.Children.Remove(trailingSection);
+
                     var store = new SettingsStore(_directory);
                     window.SettingsChanged += store.Save;
                     codexHeader.IsChecked = false;

@@ -22,6 +22,7 @@ internal sealed class TrayPopupController : IDisposable
     private const int HoverDismissDelayMs = 350;
     private const int ResizeGraceMs = 1200;
     private NativeMethods.POINT _trayAnchorPx;
+    private object? _hoveredTrayIcon;
     private NativeMethods.POINT? _placementAnchor;
     private System.Drawing.Rectangle? _popupBounds;
     private long _lastInsideHoverArea;
@@ -45,6 +46,7 @@ internal sealed class TrayPopupController : IDisposable
     internal double CompactWidth => _savedWidth?.Invoke() ?? _window.Width;
 
     public event Action? PopupOpening;
+    public event Action<object?>? TrayIconHovered;
     public event Action<PopupGeometry>? GeometryChanged;
     public bool IsHoverWatchActive => _hoverWatchTimer.IsEnabled;
 
@@ -122,6 +124,7 @@ internal sealed class TrayPopupController : IDisposable
     {
         if (!_window.IsVisible)
         {
+            _hoveredTrayIcon = null;
             _presentation.Restore();
             _coordinator.EndPresentationDrop(this);
             _coordinator.Detach(this);
@@ -260,13 +263,24 @@ internal sealed class TrayPopupController : IDisposable
 
         _lastInsideHoverArea = Environment.TickCount64;
 
+        var changedIcon = !ReferenceEquals(sender, _hoveredTrayIcon);
+        _hoveredTrayIcon = sender;
         if (!_window.IsVisible)
         {
             _trayAnchorPx = pt;
+            if (changedIcon)
+            {
+                _hoverOpenTimer.Stop();
+            }
             if (!_hoverOpenTimer.IsEnabled)
             {
                 _hoverOpenTimer.Start();
             }
+        }
+        else if (changedIcon)
+        {
+            _trayAnchorPx = pt;
+            TrayIconHovered?.Invoke(sender);
         }
         else if (DistanceSq(pt, _trayAnchorPx) <= 32 * 32)
         {
@@ -294,6 +308,7 @@ internal sealed class TrayPopupController : IDisposable
         }
 
         ShowPopupAtAnchor(_trayAnchorPx, pinned: false, activate: false);
+        TrayIconHovered?.Invoke(_hoveredTrayIcon);
     }
 
     private void OnHoverWatchTick(object? sender, EventArgs e)
@@ -317,6 +332,10 @@ internal sealed class TrayPopupController : IDisposable
         }
 
         var insideTrayIcon = Math.Abs(pt.X - _trayAnchorPx.X) <= 28 && Math.Abs(pt.Y - _trayAnchorPx.Y) <= 28;
+        if (!insideTrayIcon)
+        {
+            _hoveredTrayIcon = null;
+        }
         if (_resizeGraceUntil != 0 && _popupBounds is { } bounds && bounds.Contains(pt.X, pt.Y))
         {
             _resizeGraceUntil = 0;
@@ -589,6 +608,7 @@ internal sealed class TrayPopupController : IDisposable
 
     private void OnPresentationInput(object sender, System.Windows.Input.MouseEventArgs e)
     {
+        _hoveredTrayIcon = null;
         if (PopupPresentation.IsActive(_window))
             _coordinator.NotePresentationActivity();
     }

@@ -22,6 +22,7 @@ public sealed class TrayManager : IDisposable
 
     private Icon? _currentIcon;
     private NotifyIcon? _codexNotifyIcon;
+    private PrimaryQuotaSource _mainIconSource = PrimaryQuotaSource.AntigravityGemini;
     private bool _disposed;
 
     public event Action? RefreshRequested;
@@ -50,6 +51,7 @@ public sealed class TrayManager : IDisposable
             () => popup.IsSettingsOpen, coordinator, initialSettings.OpenOnHover, initialSettings.QuotaPopupGeometry,
             rememberSize: true, savedWidth: () => popup.CompactWidth, setSavedWidth: popup.SetCompactWidth);
         _popupController.PopupOpening += () => PopupOpening?.Invoke();
+        _popupController.TrayIconHovered += OnTrayIconHovered;
         _popupController.GeometryChanged += geometry => PopupGeometryChanged?.Invoke(geometry);
         _popup.Dragged += _popupController.OnPopupDragged;
         _popup.ResizeStarted += _popupController.OnPopupResizeStarted;
@@ -123,6 +125,7 @@ public sealed class TrayManager : IDisposable
     {
         _popupController.SetOpenOnHover(settings.OpenOnHover);
         var source = providers.ResolveTraySource(settings, snapshot);
+        _mainIconSource = source;
         _autostartMenuItem.Checked = settings.AutostartEnabled;
         _codexIconMenuItem.Checked = settings.ShowCodexTrayIcon;
         ApplyLanguage(settings.Language);
@@ -154,6 +157,18 @@ public sealed class TrayManager : IDisposable
         else
         {
             RemoveCodexNotifyIcon();
+        }
+    }
+
+    private void OnTrayIconHovered(object? icon)
+    {
+        if (ReferenceEquals(icon, _notifyIcon))
+        {
+            _popup.ScrollToQuotaSource(_mainIconSource);
+        }
+        else if (_codexNotifyIcon is not null && ReferenceEquals(icon, _codexNotifyIcon))
+        {
+            _popup.ScrollToQuotaSource(PrimaryQuotaSource.OpenAiCodex);
         }
     }
 
