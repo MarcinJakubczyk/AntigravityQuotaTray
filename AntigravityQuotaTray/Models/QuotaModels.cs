@@ -281,6 +281,13 @@ public sealed class AppSettings
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
     public bool ShowCodexTrayIcon { get; set; }
+    public bool ShowSessionModelBackground { get; set; } = true;
+    private int _sessionModelOpacity = 30;
+    public int SessionModelOpacity
+    {
+        get => _sessionModelOpacity;
+        set => _sessionModelOpacity = Math.Clamp(value, 0, 100);
+    }
     public bool ShowSessionMonitorIcon { get; set; } = true;
     public SessionIconStyle SessionIconStyle { get; set; } = SessionIconStyle.ContextFireIceRing;
     public bool EnableLiveHudNotifications { get; set; } = true;

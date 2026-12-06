@@ -94,6 +94,7 @@ public sealed record SessionTelemetryLog(
     IReadOnlyList<SessionPrompt> Prompts,
     IReadOnlyList<SessionQuotaReading> QuotaReadings)
 {
+    public string? CurrentEffort { get; init; }
     public long LastByteOffset { get; init; }
     public DateTimeOffset? LastCacheActivityUtc { get; init; }
     public long ContextTokens { get; init; }

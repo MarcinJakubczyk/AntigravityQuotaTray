@@ -89,6 +89,15 @@
                             <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
                         </ComboBox>
 
+                        <CheckBox x:Name="ModelBackdropCheck" Margin="0,0,0,6" Click="OnBackdropClick" />
+                        <DockPanel Margin="0,0,0,10" Visibility="{Binding IsChecked, ElementName=ModelBackdropCheck, Converter={StaticResource BooleanToVisibility}}">
+                            <TextBlock x:Name="BackdropLabel" VerticalAlignment="Center" FontSize="11" />
+                            <TextBlock x:Name="BackdropPercent" DockPanel.Dock="Right" Width="35" TextAlignment="Right"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                            <Slider x:Name="BackdropSlider" Minimum="0" Maximum="100" TickFrequency="1"
+                                    IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Margin="8,0"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=BackdropLabel}" ValueChanged="OnBackdropOpacityChanged" />
+                        </DockPanel>
                         <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
                                   Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
                         <StackPanel Margin="16,0,0,3"

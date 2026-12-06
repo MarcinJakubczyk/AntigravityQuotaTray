@@ -171,8 +171,20 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="HeaderBackground" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter />
+                    <Border x:Name="HeaderBackground" Background="{TemplateBinding Background}" CornerRadius="5">
+                        <Grid ClipToBounds="True">
+                            <Border Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                    Width="150" HorizontalAlignment="Left" CornerRadius="5" IsHitTestVisible="False">
+                                <Border.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="Black" Offset="0" />
+                                        <GradientStop Color="#CC000000" Offset="0.37" />
+                                        <GradientStop Color="Transparent" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.OpacityMask>
+                            </Border>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">

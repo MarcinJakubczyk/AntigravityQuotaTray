@@ -33,6 +33,7 @@ public partial class SessionPopupWindow : Window
     private readonly List<SessionRow> _rows = [];
     private readonly SessionListTransitions _listTransitions;
     private readonly DispatcherTimer _rowFadeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _saveBackdrop = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly PopupSettingsPane _settingsPane;
     private SessionMonitorSnapshot _snapshot = new(DateTimeOffset.UtcNow, [], new Dictionary<AiProvider, QuotaCapacityEstimate>());
     private StringBundle _strings;
@@ -68,6 +69,11 @@ public partial class SessionPopupWindow : Window
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
+        _saveBackdrop.Tick += (_, _) =>
+        {
+            _saveBackdrop.Stop();
+            SettingsChanged?.Invoke(_settings);
+        };
         _listTransitions = new(SessionTransitionOverlay);
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
@@ -101,6 +107,9 @@ public partial class SessionPopupWindow : Window
         try
         {
             ShowSessionIconCheck.IsChecked = settings.ShowSessionMonitorIcon;
+            ModelBackdropCheck.IsChecked = settings.ShowSessionModelBackground;
+            BackdropSlider.Value = settings.SessionModelOpacity;
+            UpdateBackdrops();
             SessionStyleCombo.SelectedValue = settings.SessionIconStyle.ToString();
             EnableLiveHudCheck.IsChecked = settings.EnableLiveHudNotifications;
             PromptCompletedHudCheck.IsChecked = settings.ShowPromptCompletedHud;
@@ -169,6 +178,8 @@ public partial class SessionPopupWindow : Window
         SetLabel(FiltersButton, _strings.NumberLocale == "pl-PL" ? "Filtry sesji" : "Session filters");
         SettingsTitleText.Text = _strings.SessionSettings;
         ShowSessionIconCheck.Content = _strings.ShowSessionMonitorIcon;
+        ModelBackdropCheck.Content = _strings.NumberLocale == "pl-PL" ? "Symbol modelu w tle wiersza" : "Model symbol in row background";
+        BackdropLabel.Text = _strings.NumberLocale == "pl-PL" ? "Krycie tła" : "Background opacity";
         SessionStyleLabelText.Text = _strings.SessionIconStyleLabel;
         SessionRingItem.Content = _strings.SessionStyleRing;
         SessionCacheBarItem.Content = _strings.SessionStyleCacheBar;
@@ -489,6 +500,8 @@ public partial class SessionPopupWindow : Window
         row.Cost.FontSize = _presentationActive ? 12 : 11;
         row.CacheStatus.FontSize = _presentationActive ? 15 : 11;
         row.ProviderIcon.Width = row.ProviderIcon.Height = _presentationActive ? 17 : 14;
+        row.Badge.Height = _presentationActive ? 19 : 15;
+        row.Badge.Width = _presentationActive ? 42 : 35;
         row.RelationIcon.Width = row.RelationIcon.Height = _presentationActive ? 15 : 12;
     }
 
@@ -549,9 +562,10 @@ public partial class SessionPopupWindow : Window
         DockPanel.SetDock(pill, Dock.Right);
         DockPanel.SetDock(cost, Dock.Right);
         DockPanel.SetDock(status, Dock.Right);
-        header.Content = new DockPanel { Children = { cost, pill, status, providerIcon, relationIcon, name } };
+        var badge = new SessionModelBadge { Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        header.Content = new DockPanel { Children = { cost, pill, status, providerIcon, badge, relationIcon, name } };
         var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
-            context, providerIcon, relationIcon, name);
+            context, providerIcon, relationIcon, name, badge);
         SizeSessionHeader(row);
         header.MouseEnter += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.MouseLeave += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
@@ -619,6 +633,37 @@ public partial class SessionPopupWindow : Window
         return activity;
     }
 
+    private void OnBackdropClick(object sender, RoutedEventArgs e)
+    {
+        _settings.ShowSessionModelBackground = ModelBackdropCheck.IsChecked == true;
+        UpdateBackdrops();
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void OnBackdropOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingSettings) return;
+        _settings.SessionModelOpacity = (int)Math.Round(e.NewValue);
+        UpdateBackdrops();
+        _saveBackdrop.Stop();
+        _saveBackdrop.Start();
+    }
+
+    private void UpdateBackdrops()
+    {
+        BackdropPercent.Text = $"{_settings.SessionModelOpacity}%";
+        foreach (var row in _rows)
+            UpdateBadge(row);
+    }
+
+    private void UpdateBadge(SessionRow row)
+    {
+        if (row.Log is null) return;
+        row.Badge.Update(row.Log, _settings, _strings.NumberLocale == "pl-PL");
+        row.Header.Tag = row.Badge.Backdrop;
+        row.ProviderIcon.ToolTip = $"{SessionPopupText.Provider(row.Key.Provider)} · {row.Badge.ToolTip}";
+    }
+
     private void RenderHeader(SessionRow row, ConversationSession session)
     {
         var ttl = session.CacheTtl.GetValueOrDefault();
@@ -660,7 +705,9 @@ public partial class SessionPopupWindow : Window
         row.RelationIcon.ToolTip = relation;
         row.RelationIcon.Visibility = relation is null ? Visibility.Collapsed : Visibility.Visible;
         var identity = SessionPopupText.Provider(session.Provider) + (relation is null ? "" : $" · {relation}");
-        var model = SessionPopupText.Model(session.Provider, session.Log.CurrentModel, _strings);
+        row.Log = session.Log;
+        UpdateBadge(row);
+        var model = row.Badge.ToolTip;
         row.Name.Text = session.Title;
         row.Header.ToolTip = $"{row.Name.Text}\n{identity} · {model}\n{status}\n{row.Cost.ToolTip}";
         AutomationProperties.SetName(row.Header, $"{identity} · " +
@@ -899,8 +946,9 @@ public partial class SessionPopupWindow : Window
 
     private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
         Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
-        Image ProviderIcon, Path RelationIcon, TextBlock Name)
+        Image ProviderIcon, Path RelationIcon, TextBlock Name, SessionModelBadge Badge)
     {
+        public SessionTelemetryLog? Log { get; set; }
         public SessionKey? Parent { get; set; }
         public DateTimeOffset? ActivityUtc { get; set; }
         public SessionDetailsView? Details { get; set; }

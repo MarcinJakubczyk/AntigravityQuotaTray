@@ -24,3 +24,7 @@ Desktop.ini
 # Local-only project backlog (keep public repo clean)
 docs/BACKLOG*.md
 docs/backlog/
+
+# Local artwork and temporary design studies
+ModelOverrides/
+mockups/

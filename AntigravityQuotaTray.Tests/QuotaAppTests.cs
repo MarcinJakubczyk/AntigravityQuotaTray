@@ -182,6 +182,10 @@ public sealed class QuotaAppTests : IDisposable
         Assert.True(defaults.AntigravityQuotaSectionExpanded);
         Assert.True(defaults.CodexQuotaSectionExpanded);
 
+        Assert.True(defaults.ShowSessionModelBackground);
+        Assert.Equal(30, defaults.SessionModelOpacity);
+        defaults.ShowSessionModelBackground = false;
+        defaults.SessionModelOpacity = 57;
         defaults.PollIntervalMinutes = 5;
         defaults.TrayIconStyle = TrayIconStyle.RingGauge;
         defaults.OpenOnHover = false;
@@ -200,6 +204,8 @@ public sealed class QuotaAppTests : IDisposable
         store.Save(defaults);
 
         var reloaded = store.Load();
+        Assert.False(reloaded.ShowSessionModelBackground);
+        Assert.Equal(57, reloaded.SessionModelOpacity);
         Assert.Equal(5, reloaded.PollIntervalMinutes);
         Assert.Equal(TrayIconStyle.RingGauge, reloaded.TrayIconStyle);
         Assert.False(reloaded.OpenOnHover);

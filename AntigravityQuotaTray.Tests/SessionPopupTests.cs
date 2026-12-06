@@ -26,6 +26,58 @@ public sealed class SessionPopupTests
         Assert.Equal(expected, new SessionKey(provider, id).AppTarget);
 
     [Fact]
+    public void LocalArtworkIsOptionalAndReleasesItsFile()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                System.IO.File.WriteAllText(path, "invalid image");
+                Assert.Null(SessionModelBadge.ReadOverride(path));
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(new WriteableBitmap(2, 2, 96, 96, PixelFormats.Bgra32, null)));
+                using (var stream = System.IO.File.Create(path))
+                    encoder.Save(stream);
+                Assert.Equal(2, SessionModelBadge.ReadOverride(path)!.PixelWidth);
+                System.IO.File.Delete(path);
+                Assert.Null(SessionModelBadge.ReadOverride(path));
+            }
+            finally { System.IO.File.Delete(path); }
+        });
+    }
+
+    [Fact]
+    public void ModelBadgeUpdatesInPlaceAndKeepsOpacityWhenBackgroundIsDisabled()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var session = Session(AiProvider.Antigravity, "chat", Now);
+                void Show(string model, string? effort) => popup.UpdateView(new(Now,
+                    [session with { Log = session.Log with { CurrentModel = model, CurrentEffort = effort } }],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>()), Both, AppStrings.English);
+                Show("gemini-4-carbon-medium", null);
+                var header = (ToggleButton)((StackPanel)popup.Accordion.Children[0]).Children[0];
+                Assert.Equal(0.30, ((Brush)header.Tag).Opacity);
+                Assert.Contains("Medium", header.ToolTip.ToString());
+                Show("gemini-4-neon", "high");
+                Assert.Contains("Gemini 4 Neon", header.ToolTip.ToString());
+                Assert.Contains("High", header.ToolTip.ToString());
+                popup.BackdropSlider.Value = 47;
+                Assert.Equal(0.47, ((Brush)header.Tag).Opacity);
+                popup.ModelBackdropCheck.IsChecked = false;
+                popup.ModelBackdropCheck.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Null(header.Tag);
+                Assert.Equal(47, popup.BackdropSlider.Value);
+            }
+            finally { popup.CloseForShutdown(); }
+        });
+    }
+
+    [Fact]
     public void WindowFiltersKeepProviderQuotasSeparateAndExcludeFallbackUsage()
     {
         var old = Session(AiProvider.Antigravity, "old", Now.AddHours(-1));

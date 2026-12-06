@@ -113,6 +113,8 @@ internal sealed class SessionLogBuilder
             return;
         }
 
+        if (!string.Equals(Model, model.Trim(), StringComparison.OrdinalIgnoreCase))
+            Effort = null;
         Model = model.Trim();
         _cacheInvalidated |= _lastTurnModel is not null &&
             !string.Equals(Model, _lastTurnModel, StringComparison.OrdinalIgnoreCase);
@@ -177,6 +179,7 @@ internal sealed class SessionLogBuilder
             Model, LastActivity, State, Array.AsReadOnly(_turns.ToArray()), Array.AsReadOnly(_prompts.ToArray()),
             Array.AsReadOnly(_quota.ToArray()))
         {
+            CurrentEffort = Effort,
             LastByteOffset = offset,
             ContextTokens = _contextTokens,
             LastCacheActivityUtc = _lastCacheActivity,

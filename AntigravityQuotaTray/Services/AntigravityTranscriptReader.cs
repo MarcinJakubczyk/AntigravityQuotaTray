@@ -91,6 +91,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             case "USER_INPUT":
                 var prompt = SessionLogReader.Content(record.Property("content")) ?? record.Text("text") ?? "";
                 log.ChangeModel(record.Text("model"));
+                log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
                 const string start = "<USER_REQUEST>";
                 const string end = "</USER_REQUEST>";
                 var startIndex = prompt.IndexOf(start, StringComparison.OrdinalIgnoreCase);
@@ -120,7 +121,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 break;
             case "PLANNER_RESPONSE":
                 log.ChangeModel(record.Text("model"));
-                log.Effort = record.Text("reasoning_effort") ?? record.Text("effort");
+                log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
                 var usage = new SessionTokenUsage(record.Count("input_tokens") ?? 0, record.Count("cache_read_tokens") ?? 0,
                     record.Count("output_tokens") ?? 0, record.Count("thinking_tokens") ?? 0);
                 var calls = record.Property("tool_calls");

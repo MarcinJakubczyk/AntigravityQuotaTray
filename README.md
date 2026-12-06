@@ -71,6 +71,8 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
 
 ![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
 
+Each row shows a model symbol and reasoning-effort bars. Hover over them for the full model and effort reported by the session. The model background defaults to 30% opacity. In Session Monitor settings, adjust its opacity or turn it off to keep just the icons. Both choices persist across restarts. The bundled artwork is original and AI-generated. To customize individual symbols, place square PNGs in `ModelOverrides` beside `AntigravityQuotaTray.exe` and restart the app. Supported filenames are `hydrogen.png`, `carbon.png`, `neon.png`, `argon.png`, `astra.png`, `sol.png`, `terra.png` and `luna.png`. Missing or unreadable files fall back to the bundled artwork. Other models use initials.
+
 Middle-click a session row to open its Codex thread or bring the Antigravity app to the foreground.
 
 Each session uses one line in full screen, including subagents and forks.
