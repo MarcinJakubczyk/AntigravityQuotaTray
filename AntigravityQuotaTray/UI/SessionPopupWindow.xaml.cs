@@ -26,6 +26,7 @@ public partial class SessionPopupWindow : Window
         "M 3,5 H 11 V 11 H 3 Z M 7,5 V 2 M 6,2 H 8 M 1,7 V 9 M 13,7 V 9 M 5,7.5 V 8.5 M 9,7.5 V 8.5");
     private static readonly Geometry ForkIcon = FrozenGeometry(
         "M 4,2 V 9 A 2,2 0 0 0 6,11 H 11 M 8,8 L 11,11 L 8,14");
+    private static readonly SolidColorBrush ForegroundChatOutline = SessionChartDrawing.Brush(125, 211, 252);
     private readonly SessionIconLibrary _icons = new();
     private readonly DispatcherTimer _iconRefresh = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool Polish => _strings.NumberLocale == "pl-PL";
@@ -50,6 +51,7 @@ public partial class SessionPopupWindow : Window
     private bool _closing;
     private bool _presentationActive;
     private SessionKey? _renderedSelection;
+    private string? _foregroundChatTitle;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -470,9 +472,30 @@ public partial class SessionPopupWindow : Window
             }
         }
         _renderedSelection = selected;
+        ApplyForegroundChat();
         UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
         if (previous is not null)
             _listTransitions.Play(VisibleRowElements(), previous);
+    }
+
+    internal void UpdateForegroundChat(string? title)
+    {
+        _foregroundChatTitle = title;
+        ApplyForegroundChat();
+        UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
+    }
+
+    private void ApplyForegroundChat()
+    {
+        var key = SessionPopupState.ForegroundCodexSession(_snapshot, _foregroundChatTitle);
+        foreach (var row in _rows)
+        {
+            var foreground = row.Key == key;
+            row.Header.BorderBrush = foreground ? ForegroundChatOutline : null;
+            AutomationProperties.SetItemStatus(row.Header, foreground
+                ? (Polish ? "Aktywny czat w Codex" : "Active chat in Codex")
+                : string.Empty);
+        }
     }
 
     private IEnumerable<FrameworkElement> VisibleRowElements()
@@ -500,7 +523,8 @@ public partial class SessionPopupWindow : Window
     private static double UpdateRowOpacity(SessionRow row, DateTimeOffset now)
     {
         var opacity = SessionPopupState.RowOpacity(row.ActivityUtc, now);
-        row.Header.Opacity = row.Header.IsMouseOver || row.Header.IsKeyboardFocusWithin || row.Header.IsChecked == true
+        row.Header.Opacity = row.Header.BorderBrush == ForegroundChatOutline || row.Header.IsMouseOver ||
+            row.Header.IsKeyboardFocusWithin || row.Header.IsChecked == true
             ? 1 : opacity;
         return opacity;
     }

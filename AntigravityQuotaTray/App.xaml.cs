@@ -111,6 +111,8 @@ public partial class App : Application
             _popup = new PopupWindow(_settings);
             _trayManager = new TrayManager(_popup, _settings, _popupCoordinator);
             _sessionPopup = new SessionPopupWindow(_settings.Language);
+            var foregroundChat = new ForegroundCodexChat(_sessionPopup.UpdateForegroundChat);
+            _sessionPopup.Closed += (_, _) => foregroundChat.Dispose();
             _sessionTrayManager = new SessionTrayManager(_sessionPopup, _settings, _popupCoordinator);
             _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
             _hudController = new LiveHudStateController();

@@ -140,6 +140,49 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
+    public void ForegroundChatHighlightTracksUniqueCodexTitleWithoutExpandingRows()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var codex = Session(AiProvider.Codex, "codex", Now.AddMinutes(-20));
+                codex = codex with { Log = codex.Log with { Title = "Shared title" } };
+                var antigravity = Session(AiProvider.Antigravity, "antigravity", Now);
+                antigravity = antigravity with { Log = antigravity.Log with { Title = codex.Title } };
+                var snapshot = new SessionMonitorSnapshot(Now, [codex, antigravity],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                var headers = popup.Accordion.Children.Cast<StackPanel>()
+                    .Select(container => (ToggleButton)container.Children[0]).ToArray();
+                var antigravityHeader = headers[0];
+                var codexHeader = headers[1];
+                Assert.True(codexHeader.Opacity < 1);
+
+                popup.UpdateForegroundChat(codex.Title);
+                Assert.Null(antigravityHeader.BorderBrush);
+                Assert.NotNull(codexHeader.BorderBrush);
+                Assert.Equal(1, codexHeader.Opacity);
+                Assert.Equal("Active chat in Codex", AutomationProperties.GetItemStatus(codexHeader));
+                Assert.False(codexHeader.IsChecked);
+
+                var duplicate = codex with { Log = codex.Log with { Id = "duplicate" } };
+                popup.UpdateView(snapshot with { Sessions = [codex, antigravity, duplicate] }, Both, AppStrings.English);
+                Assert.Null(codexHeader.BorderBrush);
+
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                Assert.NotNull(codexHeader.BorderBrush);
+                popup.UpdateForegroundChat(null);
+                Assert.Null(codexHeader.BorderBrush);
+                Assert.Empty(AutomationProperties.GetItemStatus(codexHeader));
+                Assert.True(codexHeader.Opacity < 1);
+            }
+            finally { popup.CloseForShutdown(); }
+        });
+    }
+
+    [Fact]
     public void OlderSessionsAppearOnlyOnRequestAndClearWhenInPeriodActivityArrives()
     {
         SessionTrayTests.RunSta(() =>
