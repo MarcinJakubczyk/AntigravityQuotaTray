@@ -79,6 +79,7 @@ public sealed class SessionPopupTests
                 popup.UpdateView(snapshot, Both, AppStrings.Polish);
                 Assert.Single(popup.Accordion.Children);
                 var root = Assert.IsType<StackPanel>(popup.Accordion.Children[0]);
+                var rootHeader = Assert.IsType<ToggleButton>(root.Children[0]);
                 var branch = Assert.IsType<StackPanel>(((Border)root.Children[1]).Child);
                 Assert.Equal(2, branch.Children.Count);
                 var parent = Assert.IsType<StackPanel>(branch.Children[1]);
@@ -86,6 +87,8 @@ public sealed class SessionPopupTests
                 Assert.Single(childBranch.Children);
                 var child = Assert.IsType<StackPanel>(childBranch.Children[0]);
                 var childHeader = Assert.IsType<ToggleButton>(child.Children[0]);
+                Assert.Equal(0.3, rootHeader.Opacity);
+                Assert.Equal(1, childHeader.Opacity);
                 Assert.Contains("Podagent ·", AutomationProperties.GetName(childHeader));
                 Assert.Contains("nested", AutomationProperties.GetName(childHeader));
                 Click(childHeader);
@@ -105,6 +108,41 @@ public sealed class SessionPopupTests
             var session = Session(AiProvider.Codex, id, time);
             return session with { Log = session.Log with { IsSubagent = true, ParentSessionId = parent } };
         }
+    }
+
+    [Fact]
+    public void IdleSessionFadesAfterGracePeriodAndRestoresWhenExpandedOrRunning()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var idle = Session(AiProvider.Codex, "chat", Now);
+                var capacities = QuotaCapacityCalibrator.Analyze([], []).Capacities;
+                var afterGrace = Now.AddMinutes(6.5);
+                var halfway = Now.AddMinutes(18.25);
+                popup.UpdateView(new(afterGrace, [idle], capacities), Both, AppStrings.English);
+                var header = Assert.IsType<ToggleButton>(((StackPanel)popup.Accordion.Children[0]).Children[0]);
+                Assert.Equal(1, header.Opacity);
+
+                popup.UpdateView(new(halfway, [idle], capacities), Both, AppStrings.English);
+                Assert.Equal(0.65, header.Opacity, 3);
+                Click(header);
+                Assert.Equal(1, header.Opacity);
+                Click(header);
+                Assert.Equal(0.65, header.Opacity, 3);
+
+                popup.UpdateView(new(Now.AddMinutes(31), [idle], capacities), Both, AppStrings.English);
+                Assert.Equal(0.3, header.Opacity);
+                popup.UpdateView(new(Now.AddMinutes(31), [idle with { RunState = SessionRunState.Thinking }], capacities), Both, AppStrings.English);
+                Assert.Equal(1, header.Opacity);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
     }
 
     [Fact]

@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
@@ -30,6 +31,7 @@ public partial class SessionPopupWindow : Window
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
+    private readonly DispatcherTimer _rowFadeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly PopupSettingsPane _settingsPane;
     private SessionMonitorSnapshot _snapshot = new(DateTimeOffset.UtcNow, [], new Dictionary<AiProvider, QuotaCapacityEstimate>());
     private StringBundle _strings;
@@ -67,6 +69,7 @@ public partial class SessionPopupWindow : Window
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
             widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
+        _rowFadeTimer.Tick += (_, _) => UpdateRowFades(DateTimeOffset.UtcNow);
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible)
@@ -76,6 +79,10 @@ public partial class SessionPopupWindow : Window
                 SetFiltersVisible(false);
                 SetSettingsVisible(false);
                 Render();
+            }
+            else
+            {
+                UpdateRowFades(DateTimeOffset.UtcNow);
             }
         };
         ApplyLanguage();
@@ -389,6 +396,7 @@ public partial class SessionPopupWindow : Window
         {
             var session = sessions[i].Session;
             var row = _rows[i];
+            row.ActivityUtc = SessionPopupState.RowActivity(session);
             RenderHeader(row, session);
             row.Header.IsChecked = row.Key == selected;
             if (row.Key == selected)
@@ -403,6 +411,27 @@ public partial class SessionPopupWindow : Window
                 row.Body.Visibility = Visibility.Collapsed;
             }
         }
+        UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
+    }
+
+    private void UpdateRowFades(DateTimeOffset now)
+    {
+        var needsTick = false;
+        foreach (var row in _rows)
+        {
+            var opacity = UpdateRowOpacity(row, now);
+            needsTick |= row.ActivityUtc.HasValue && opacity > SessionPopupState.MinimumRowOpacity;
+        }
+
+        _rowFadeTimer.IsEnabled = IsVisible && needsTick;
+    }
+
+    private static double UpdateRowOpacity(SessionRow row, DateTimeOffset now)
+    {
+        var opacity = SessionPopupState.RowOpacity(row.ActivityUtc, now);
+        row.Header.Opacity = row.Header.IsMouseOver || row.Header.IsKeyboardFocusWithin || row.Header.IsChecked == true
+            ? 1 : opacity;
+        return opacity;
     }
 
     internal bool HasRunningSessions => _snapshot.Sessions.Any(session => session.IsRunning);
@@ -495,6 +524,9 @@ public partial class SessionPopupWindow : Window
         var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
             context, providerIcon, relationIcon, name);
         SizeSessionHeader(row);
+        header.MouseEnter += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
+        header.MouseLeave += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
+        header.IsKeyboardFocusWithinChanged += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.Click += (_, _) =>
         {
             _selection.Toggle(key);
@@ -823,6 +855,7 @@ public partial class SessionPopupWindow : Window
         Image ProviderIcon, Path RelationIcon, TextBlock Name)
     {
         public SessionKey? Parent { get; set; }
+        public DateTimeOffset? ActivityUtc { get; set; }
         public SessionDetailsView? Details { get; set; }
     }
 }

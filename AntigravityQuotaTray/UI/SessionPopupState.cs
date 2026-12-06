@@ -36,6 +36,32 @@ internal sealed class SessionAccordionState
 
 internal static class SessionPopupState
 {
+    public const double MinimumRowOpacity = 0.3;
+    private static readonly TimeSpan FullOpacityTime = SessionAnalysisRules.CacheLifetime + TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan FullyFadedAge = TimeSpan.FromMinutes(30);
+
+    public static DateTimeOffset? RowActivity(ConversationSession session)
+    {
+        if (session.IsRunning)
+            return null;
+
+        return !session.Log.CacheInvalidated && session.Log.LastCacheActivityUtc is { } cacheActivity &&
+            cacheActivity > session.LastActivityUtc ? cacheActivity : session.LastActivityUtc;
+    }
+
+    public static double RowOpacity(DateTimeOffset? activityUtc, DateTimeOffset now)
+    {
+        if (activityUtc is null)
+            return 1;
+
+        var age = now - activityUtc.Value;
+        if (age >= FullyFadedAge)
+            return MinimumRowOpacity;
+
+        var progress = Math.Max(0, (age - FullOpacityTime) / (FullyFadedAge - FullOpacityTime));
+        return 1 - (1 - MinimumRowOpacity) * progress;
+    }
+
     public static bool Includes(ProviderAvailability providers, AiProvider provider) => provider switch
     {
         AiProvider.Antigravity => providers.Antigravity,
