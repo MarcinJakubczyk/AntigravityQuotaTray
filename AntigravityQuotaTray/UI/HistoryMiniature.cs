@@ -6,7 +6,9 @@ namespace AntigravityQuotaTray.UI;
 
 public sealed class HistoryMiniature : FrameworkElement
 {
-    private const double MaxTransitionWidth = 3;
+    private const double GentleTransitionWidth = 20;
+    private const double SteepTransitionWidth = 8;
+    private const double PlotHeight = 13;
     private DrawingGroup _drawing = new();
 
     public HistoryMiniature()
@@ -53,28 +55,24 @@ public sealed class HistoryMiniature : FrameworkElement
                     return false;
 
                 var path = new StreamGeometry();
-                Point last = default;
+                var last = PlotPoint(samples[0]);
                 using (var line = path.Open())
                 {
-                    for (int i = 0; i < samples.Count; i++)
+                    line.BeginFigure(last, false, false);
+                    for (int i = 1; i < samples.Count; i++)
                     {
-                        var (x, value) = samples[i];
-                        var y = high == low ? 9.5 : 16 - 13 * Math.Clamp((value - low) / (high - low), 0, 1);
-                        var next = new Point(x, y);
-                        if (i == 0)
-                            line.BeginFigure(next, false, false);
-                        else if (y == last.Y)
-                        {
-                            line.LineTo(next, true, true);
-                        }
-                        else
-                        {
-                            // Keep the new reading at its original time and soften only the preceding edge.
-                            var startX = Math.Max(last.X, x - MaxTransitionWidth);
-                            var controlX = (startX + x) / 2;
-                            line.LineTo(new Point(startX, last.Y), true, true);
-                            line.BezierTo(new Point(controlX, last.Y), new Point(controlX, y), next, true, true);
-                        }
+                        var next = PlotPoint(samples[i]);
+                        if (next.Y == last.Y)
+                            continue;
+
+                        // Repeated readings leave room to curve into the next change.
+                        // Larger moves in the plot transition over a shorter distance.
+                        var change = Math.Abs(next.Y - last.Y) / PlotHeight;
+                        var width = GentleTransitionWidth - (GentleTransitionWidth - SteepTransitionWidth) * change;
+                        var startX = Math.Max(last.X, next.X - width);
+                        var controlX = (startX + next.X) / 2;
+                        line.LineTo(new Point(startX, last.Y), true, true);
+                        line.BezierTo(new Point(controlX, last.Y), new Point(controlX, next.Y), next, true, true);
                         last = next;
                     }
                     last.X = 82;
@@ -88,6 +86,12 @@ public sealed class HistoryMiniature : FrameworkElement
                 }, path);
                 dc.DrawEllipse(color, null, last, 1.8, 1.8);
                 return true;
+            }
+
+            Point PlotPoint((double X, int Value) sample)
+            {
+                var y = high == low ? 9.5 : 16 - PlotHeight * Math.Clamp((sample.Value - low) / (high - low), 0, 1);
+                return new Point(sample.X, y);
             }
         }
         drawing.Freeze();

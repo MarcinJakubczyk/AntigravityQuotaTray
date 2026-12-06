@@ -180,13 +180,17 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void HistoryMiniatureKeepsDropsSteepWithAntialiasedTransitions()
+    public void HistoryMiniatureCurvesThroughGradualChangesAndKeepsLargeDropsSteep()
     {
         SessionTrayTests.RunSta(() =>
         {
             var chart = new HistoryMiniature();
-            chart.Update([new(Now, 90, null, null, null, null), new(Now.AddHours(1), 10, null, null, null, null)],
-                Now, Now.AddHours(2), point => point.G5);
+            chart.Update([
+                new(Now, 90, null, null, null, null),
+                new(Now.AddMinutes(45), 90, null, null, null, null),
+                new(Now.AddHours(1), 70, null, null, null, null),
+                new(Now.AddMinutes(90), 10, null, null, null, null)
+            ], Now, Now.AddHours(2), point => point.G5);
             chart.Measure(new Size(86, 19));
             chart.Arrange(new Rect(0, 0, 86, 19));
             var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
@@ -194,10 +198,11 @@ public sealed class SessionPopupTests
             var pixels = new byte[86 * 19 * 4];
             bitmap.CopyPixels(pixels, 86 * 4, 0);
 
-            Assert.Equal(0, Alpha(38, 9));
-            Assert.True(Alpha(41, 9) > 0);
-            Assert.Equal(0, Alpha(44, 9));
-            Assert.InRange(Alpha(20, 2), 1, 254);
+            Assert.True(Alpha(35, 4) > 0);
+            Assert.Equal(0, Alpha(48, 11));
+            Assert.True(Alpha(57, 11) > 0);
+            Assert.Equal(0, Alpha(64, 11));
+            Assert.InRange(Alpha(12, 2), 1, 254);
             Assert.True(Alpha(70, 16) > 0);
             byte Alpha(int x, int y) => pixels[(y * 86 + x) * 4 + 3];
         });
