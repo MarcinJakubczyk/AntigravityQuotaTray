@@ -140,7 +140,7 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void ForegroundChatHighlightTracksUniqueCodexTitleWithoutExpandingRows()
+    public void ForegroundChatHighlightTracksProviderAndUniqueTitleWithoutExpandingRows()
     {
         SessionTrayTests.RunSta(() =>
         {
@@ -160,7 +160,7 @@ public sealed class SessionPopupTests
                 var codexHeader = headers[1];
                 Assert.True(codexHeader.Opacity < 1);
 
-                popup.UpdateForegroundChat(codex.Title);
+                popup.UpdateForegroundChat(new(AiProvider.Codex, codex.Title));
                 Assert.Null(antigravityHeader.BorderBrush);
                 Assert.NotNull(codexHeader.BorderBrush);
                 Assert.Equal(1, codexHeader.Opacity);
@@ -171,7 +171,13 @@ public sealed class SessionPopupTests
                 popup.UpdateView(snapshot with { Sessions = [codex, antigravity, duplicate] }, Both, AppStrings.English);
                 Assert.Null(codexHeader.BorderBrush);
 
+                popup.UpdateForegroundChat(new(AiProvider.Antigravity, antigravity.Title));
+                Assert.NotNull(antigravityHeader.BorderBrush);
+                Assert.Equal("Active chat in Antigravity", AutomationProperties.GetItemStatus(antigravityHeader));
+                Assert.Null(codexHeader.BorderBrush);
+
                 popup.UpdateView(snapshot, Both, AppStrings.English);
+                popup.UpdateForegroundChat(new(AiProvider.Codex, codex.Title));
                 Assert.NotNull(codexHeader.BorderBrush);
                 popup.UpdateForegroundChat(null);
                 Assert.Null(codexHeader.BorderBrush);
@@ -180,6 +186,17 @@ public sealed class SessionPopupTests
             }
             finally { popup.CloseForShutdown(); }
         });
+    }
+
+    [Fact]
+    public void AntigravityWindowTitleUsesTheFullDocumentTitleWhenTheCaptionIsShortened()
+    {
+        Assert.Equal("Home controls - animation", ForegroundChatTracker.AntigravityChatTitle("Home controls - ani...",
+            ["Home controls - animation - Workspace - Antigravity", "Other session - Workspace - Antigravity"]));
+        Assert.Equal("Short title", ForegroundChatTracker.AntigravityChatTitle("Short title", []));
+        Assert.Null(ForegroundChatTracker.AntigravityChatTitle("Home controls - ani…",
+            ["Home controls - animation - Workspace - Antigravity", "Home controls - animations - Workspace - Antigravity"]));
+        Assert.Null(ForegroundChatTracker.AntigravityChatTitle("Home controls - ani...", ["Workspace - Antigravity"]));
     }
 
     [Fact]

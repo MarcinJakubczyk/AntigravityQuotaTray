@@ -76,16 +76,16 @@ internal static class SessionPopupState
         _ => false
     };
 
-    public static SessionKey? ForegroundCodexSession(SessionMonitorSnapshot snapshot, string? title)
+    public static SessionKey? ForegroundSession(SessionMonitorSnapshot snapshot, ForegroundChat? foreground)
     {
-        if (string.IsNullOrWhiteSpace(title))
+        if (foreground is not { } chat || SessionLogBuilder.CleanTitle(chat.Title) is not { } title)
             return null;
 
         var matches = snapshot.Sessions
-            .Where(session => session.Provider == AiProvider.Codex && !session.Log.IsArchived &&
+            .Where(session => session.Provider == chat.Provider && !session.Log.IsArchived &&
                 !session.Log.IsSubagent && !session.Log.IsNonInteractive &&
                 session.LastActivityUtc <= snapshot.TimestampUtc &&
-                string.Equals(session.Title.Trim(), title.Trim(), StringComparison.Ordinal))
+                string.Equals(session.Title.Trim(), title, StringComparison.Ordinal))
             .Select(SessionKey.From).Distinct().Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }

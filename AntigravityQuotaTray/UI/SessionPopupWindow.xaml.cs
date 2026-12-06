@@ -51,7 +51,7 @@ public partial class SessionPopupWindow : Window
     private bool _closing;
     private bool _presentationActive;
     private SessionKey? _renderedSelection;
-    private string? _foregroundChatTitle;
+    private ForegroundChat? _foregroundChat;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -478,22 +478,23 @@ public partial class SessionPopupWindow : Window
             _listTransitions.Play(VisibleRowElements(), previous);
     }
 
-    internal void UpdateForegroundChat(string? title)
+    internal void UpdateForegroundChat(ForegroundChat? chat)
     {
-        _foregroundChatTitle = title;
+        _foregroundChat = chat;
         ApplyForegroundChat();
         UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
     }
 
     private void ApplyForegroundChat()
     {
-        var key = SessionPopupState.ForegroundCodexSession(_snapshot, _foregroundChatTitle);
+        var key = SessionPopupState.ForegroundSession(_snapshot, _foregroundChat);
         foreach (var row in _rows)
         {
             var foreground = row.Key == key;
             row.Header.BorderBrush = foreground ? ForegroundChatOutline : null;
+            var provider = SessionPopupText.Provider(row.Key.Provider, compact: true);
             AutomationProperties.SetItemStatus(row.Header, foreground
-                ? (Polish ? "Aktywny czat w Codex" : "Active chat in Codex")
+                ? (Polish ? $"Aktywny czat w {provider}" : $"Active chat in {provider}")
                 : string.Empty);
         }
     }
