@@ -18,6 +18,7 @@ internal sealed class PopupPresentation(Window window)
 
     private SizeToContent _sizeToContent;
     private double _width;
+    private double _compactZoom;
     private double _height;
     private Rectangle? _bounds;
     private bool _dimmed;
@@ -39,6 +40,7 @@ internal sealed class PopupPresentation(Window window)
         {
             CloseSettings();
             _width = window.Width;
+            _compactZoom = PopupZoom.For(window).Factor;
             _height = window.Height;
             _sizeToContent = window.SizeToContent;
             var frame = (System.Windows.Controls.Border)window.Content;
@@ -129,7 +131,7 @@ internal sealed class PopupPresentation(Window window)
             case PopupWindow quota: quota.SetPresentation(false, 1); break;
             case SessionPopupWindow session: session.SetPresentation(false, 1); break;
         }
-        window.Width = _width;
+        window.Width = _width * PopupZoom.For(window).CompactWidthRatio(_compactZoom);
         window.Height = _height;
         window.SizeToContent = _sizeToContent;
     }

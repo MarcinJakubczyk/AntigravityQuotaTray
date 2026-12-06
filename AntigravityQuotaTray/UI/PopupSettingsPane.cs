@@ -13,7 +13,7 @@ internal sealed class PopupSettingsPane(Window window, ColumnDefinition settings
     public bool IsOpen => panel.Visibility == Visibility.Visible;
     public double CompactWidth => Math.Max(window.MinWidth, window.Width - WidthOffset);
     public double MinimumResizeWidth => window.MinWidth + WidthOffset;
-    private double WidthOffset => IsOpen ? PanelWidth : 0;
+    private double WidthOffset => IsOpen && !PopupPresentation.IsActive(window) ? PanelWidth * PopupZoom.For(window).Factor : 0;
 
     public void SetCompactWidth(double width) => window.Width = width + WidthOffset;
 

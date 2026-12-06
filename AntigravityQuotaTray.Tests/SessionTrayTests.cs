@@ -10,6 +10,7 @@ using AntigravityQuotaTray.Tray;
 using AntigravityQuotaTray.UI;
 using Xunit;
 using Key = System.Windows.Input.Key;
+using ModifierKeys = System.Windows.Input.ModifierKeys;
 using RoutedEventArgs = System.Windows.RoutedEventArgs;
 using Window = System.Windows.Window;
 
@@ -907,6 +908,55 @@ public sealed class SessionTrayTests
         };
         target.RaiseEvent(input);
         return input.Handled;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopupZoomScalesTheLayoutAndResetsWithoutChangingCompactWidth(bool monitor)
+    {
+        RunSta(() =>
+        {
+            var quota = new PopupWindow(new AppSettings());
+            var session = new SessionPopupWindow(AppLanguage.En);
+            Window window = monitor ? session : quota;
+            using var controller = new TrayPopupController(window, () => false, _ => { },
+                () => false, new TrayPopupCoordinator(), true);
+            try
+            {
+                var width = window.Width;
+                var content = (System.Windows.FrameworkElement)((Border)window.Content).Child;
+                Assert.False(controller.TryZoom(Key.Add, ModifierKeys.None));
+                Assert.False(controller.TryZoom(Key.OemPlus, ModifierKeys.Control | ModifierKeys.Alt));
+                Assert.True(controller.TryZoom(Key.OemPlus, ModifierKeys.Control | ModifierKeys.Shift));
+                Assert.Equal(1.1, content.LayoutTransform.Value.M11, 6);
+                Assert.Equal(width * 1.1, window.Width, 6);
+                Assert.True(controller.TryZoom(Key.Add, ModifierKeys.Control));
+                Assert.Equal(1.2, content.LayoutTransform.Value.M22, 6);
+                Assert.True(controller.TryZoom(Key.Subtract, ModifierKeys.Control));
+                Assert.True(controller.TryZoom(Key.OemMinus, ModifierKeys.Control));
+                Assert.True(controller.TryZoom(Key.OemMinus, ModifierKeys.Control));
+                Assert.Equal(0.9, content.LayoutTransform.Value.M11, 6);
+                Assert.Equal(width, window.Width, 6);
+                Assert.True(controller.TryZoom(Key.NumPad0, ModifierKeys.Control));
+                Assert.True(content.LayoutTransform.Value.IsIdentity);
+                Assert.Equal(width, window.Width, 6);
+
+                var zoom = PopupZoom.For(window);
+                zoom.SetPresentationScale(2);
+                Assert.True(controller.TryZoom(Key.Add, ModifierKeys.Control));
+                Assert.Equal(2.2, content.LayoutTransform.Value.M11, 6);
+                zoom.SetPresentationScale(1);
+                Assert.Equal(1.1, content.LayoutTransform.Value.M11, 6);
+                Assert.True(controller.TryZoom(Key.D0, ModifierKeys.Control));
+                Assert.True(content.LayoutTransform.Value.IsIdentity);
+            }
+            finally
+            {
+                session.CloseForShutdown();
+                quota.Close();
+            }
+        });
     }
 
     [Fact]

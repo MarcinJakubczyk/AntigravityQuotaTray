@@ -7,6 +7,9 @@ using AntigravityQuotaTray.UI;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
+using Key = System.Windows.Input.Key;
+using Keyboard = System.Windows.Input.Keyboard;
+using ModifierKeys = System.Windows.Input.ModifierKeys;
 
 namespace AntigravityQuotaTray.Tray;
 
@@ -623,6 +626,12 @@ internal sealed class TrayPopupController : IDisposable
 
     private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (TryZoom(e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == System.Windows.Input.Key.F11)
         {
             e.Handled = true;
@@ -643,6 +652,27 @@ internal sealed class TrayPopupController : IDisposable
         {
             _coordinator.NotePresentationActivity();
         }
+    }
+
+    internal bool TryZoom(Key key, ModifierKeys modifiers)
+    {
+        var zoom = PopupZoom.For(_window);
+        var previous = zoom.Factor;
+        var compactWidth = CompactWidth;
+        if (!zoom.TryApply(key, modifiers))
+            return false;
+
+        if (PopupPresentation.IsActive(_window))
+        {
+            _coordinator.NotePresentationActivity();
+        }
+        else if (zoom.Factor != previous && double.IsFinite(compactWidth))
+        {
+            var widthRatio = zoom.CompactWidthRatio(previous);
+            SetCompactWidth(compactWidth * widthRatio);
+            _coordinator.ResizeStack(this, widthChanged: widthRatio != 1);
+        }
+        return true;
     }
 
     public void Dispose()

@@ -96,7 +96,7 @@ public partial class PopupWindow : Window
         }
         PresentationChartsButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         PresentationChartsButton.Content = _settings.Language == AppLanguage.Pl ? "Historia" : "History";
-        ((FrameworkElement)((Border)Content).Child).LayoutTransform = active ? new ScaleTransform(scale, scale) : Transform.Identity;
+        PopupZoom.For(this).SetPresentationScale(scale);
         foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, Codex5hBarFill, CodexWeeklyBarFill })
         {
             var track = (Grid)bar.Parent;

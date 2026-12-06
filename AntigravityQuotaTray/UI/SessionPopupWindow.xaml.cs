@@ -404,7 +404,7 @@ public partial class SessionPopupWindow : Window
 
     internal void SetPresentation(bool active, double scale)
     {
-        ((FrameworkElement)((Border)Content).Child).LayoutTransform = active ? new ScaleTransform(scale, scale) : Transform.Identity;
+        PopupZoom.For(this).SetPresentationScale(scale);
         if (_presentationActive == active)
             return;
 

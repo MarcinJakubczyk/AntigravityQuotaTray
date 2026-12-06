@@ -39,6 +39,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Drag an edge or corner to resize either popup. When the windows are stacked, resizing the width of either one updates both. Each window keeps its own height. Hiding and reopening a popup restores the link when the windows are still aligned in the stacked position.
   - Left-click either tray icon to hide both stacked popups. The pin button still controls its own popup.
   - Right-click the background of either popup to unpin and hide that popup immediately.
+  - With either popup focused, press **Ctrl+Plus** or **Ctrl+Minus** to zoom its text, icons, and charts, or **Ctrl+0** to reset to 100%. Both the main keyboard and the numeric keypad work. [View both popups at 130%](docs/popup-zoom.png).
   - Press Esc in the focused compact quota popup to unpin and hide it.
   - The app remembers which popups are open and pinned as you use them. It restores them at startup with their saved positions, sizes, and stacking order, including after a forced restart. Hover previews open by the tray icon, clicking the icon returns the popup to its saved position, and dragging a preview pins it where you drop it.
 - **Session Analytics Popup (`SessionPopupWindow`)**
