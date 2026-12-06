@@ -26,8 +26,8 @@ public partial class SessionPopupWindow : Window
         "M 3,5 H 11 V 11 H 3 Z M 7,5 V 2 M 6,2 H 8 M 1,7 V 9 M 13,7 V 9 M 5,7.5 V 8.5 M 9,7.5 V 8.5");
     private static readonly Geometry ForkIcon = FrozenGeometry(
         "M 4,2 V 9 A 2,2 0 0 0 6,11 H 11 M 8,8 L 11,11 L 8,14");
-    private static readonly ImageSource AntigravityIcon = LoadProviderIcon("antigravity");
-    private static readonly ImageSource CodexIcon = LoadProviderIcon("codex");
+    private static readonly Lazy<ImageSource> AntigravityIcon = new(() => LoadProviderIcon("antigravity"));
+    private static readonly Lazy<ImageSource> CodexIcon = new(() => LoadProviderIcon("codex"));
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
@@ -543,7 +543,7 @@ public partial class SessionPopupWindow : Window
         };
         var providerIcon = new Image
         {
-            Source = key.Provider == AiProvider.Codex ? CodexIcon : AntigravityIcon,
+            Source = key.Provider == AiProvider.Codex ? CodexIcon.Value : AntigravityIcon.Value,
             ToolTip = SessionPopupText.Provider(key.Provider),
             VerticalAlignment = VerticalAlignment.Center
         };
