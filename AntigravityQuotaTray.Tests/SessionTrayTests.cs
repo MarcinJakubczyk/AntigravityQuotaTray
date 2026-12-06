@@ -981,6 +981,56 @@ public sealed class SessionTrayTests
         });
     }
 
+    [Theory]
+    [InlineData(false, 120, 90)]
+    [InlineData(true, 130, 150)]
+    public void PopupZoomRestoresBothModesWithTheSavedWindowGeometry(bool monitor, int compact, int fullScreen)
+    {
+        RunSta(() =>
+        {
+            var screen = System.Windows.Forms.Screen.PrimaryScreen!;
+            var bounds = screen.Bounds;
+            var geometry = new PopupGeometry(bounds.Left + 40, bounds.Top + 40, Width: 390,
+                FullScreenDisplay: NativeMethods.DisplayId(screen.DeviceName));
+            var quota = new PopupWindow(new AppSettings());
+            var session = new SessionPopupWindow(AppLanguage.En);
+            Window window = monitor ? session : quota;
+            var pinned = false;
+            var zoom = new PopupZoomSettings(compact, fullScreen);
+            using var controller = new TrayPopupController(window, () => pinned, value => pinned = value,
+                () => false, new TrayPopupCoordinator(), false, geometry, rememberSize: true, zoomSettings: zoom);
+            try
+            {
+                var content = (System.Windows.FrameworkElement)((Border)window.Content).Child;
+                Assert.Equal(compact / 100.0, content.LayoutTransform.Value.M11, 6);
+                var restoredWidth = 390 * compact / 100.0;
+                Assert.Equal(restoredWidth, window.Width, 6);
+
+                controller.RestorePinnedPopup();
+                var fit = Math.Clamp(Math.Min(window.Width / 390, window.Height / (monitor ? 435 : 460)), 0.6, 2.8);
+                Assert.Equal(fit * fullScreen / 100, content.LayoutTransform.Value.M11, 6);
+                Assert.Equal(geometry, controller.CapturePinnedPopup());
+
+                var changes = 0;
+                controller.ZoomChanged += () => changes++;
+                Assert.True(controller.TryZoom(Key.D0, ModifierKeys.Control));
+                Assert.True(controller.TryZoom(Key.D0, ModifierKeys.Control));
+                Assert.Equal(1, changes);
+                Assert.Equal(zoom with { FullScreenPercent = 100 }, controller.ZoomSettings);
+
+                controller.TogglePresentation();
+                Assert.Equal(compact / 100.0, content.LayoutTransform.Value.M11, 6);
+                AssertWithinDevicePixel(window, restoredWidth, window.Width);
+                AssertWithinDevicePixel(window, 390, controller.CapturePinnedPopup()!.Width!.Value);
+            }
+            finally
+            {
+                session.CloseForShutdown();
+                quota.Close();
+            }
+        });
+    }
+
     private static void SendWheel(Window window, short delta, bool control)
     {
         var wheelData = (unchecked((uint)delta) << 16) | (control ? 0x0008u : 0u);

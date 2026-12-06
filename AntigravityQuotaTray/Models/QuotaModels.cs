@@ -264,6 +264,8 @@ public sealed record HistoryPoint(
 
 public sealed record PopupGeometry(int X, int Y, double? Width = null, double? Height = null, string? FullScreenDisplay = null);
 
+public sealed record PopupZoomSettings(int CompactPercent = 100, int FullScreenPercent = 100);
+
 public sealed class AppSettings
 {
     public const int DefaultPollIntervalMinutes = 1;
@@ -309,10 +311,12 @@ public sealed class AppSettings
     public bool ShowClaudeOnChart { get; set; } = false;
     public AppLanguage Language { get; set; } = AppLanguage.En;
     public PopupGeometry? QuotaPopupGeometry { get; set; }
+    public PopupZoomSettings QuotaPopupZoom { get; set; } = new();
     public bool RestoreQuotaPopup { get; set; }
     public bool AntigravityQuotaSectionExpanded { get; set; } = true;
     public bool CodexQuotaSectionExpanded { get; set; } = true;
     public PopupGeometry? SessionPopupGeometry { get; set; }
+    public PopupZoomSettings SessionPopupZoom { get; set; } = new();
     public bool RestoreSessionPopup { get; set; }
     public bool? SessionPopupAboveQuota { get; set; }
 }

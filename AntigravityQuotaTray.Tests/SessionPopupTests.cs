@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.UI;
@@ -108,6 +109,65 @@ public sealed class SessionPopupTests
             var session = Session(AiProvider.Codex, id, time);
             return session with { Log = session.Log with { IsSubagent = true, ParentSessionId = parent } };
         }
+    }
+
+    [Fact]
+    public void LiveListTransitionsReuseMovingRowsAndDiscardDepartures()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En)
+            {
+                SizeToContent = SizeToContent.Manual,
+                Height = 440,
+                ShowActivated = false
+            };
+            try
+            {
+                var now = DateTimeOffset.UtcNow;
+                var departing = Session(AiProvider.Codex, "departing", now.AddSeconds(-1));
+                var staying = Session(AiProvider.Codex, "staying", now.AddSeconds(-2));
+                var moving = Session(AiProvider.Codex, "moving", now.AddSeconds(-3));
+                var arriving = Session(AiProvider.Codex, "arriving", now.AddSeconds(-4));
+                var snapshot = new SessionMonitorSnapshot(now, [departing, staying, moving],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                popup.Show();
+                popup.UpdateLayout();
+                var movingRow = popup.Accordion.Children[2];
+
+                popup.UpdateView(snapshot with
+                {
+                    Sessions = [staying, moving with { RunState = SessionRunState.Thinking }, arriving]
+                }, Both, AppStrings.English);
+
+                Assert.Same(movingRow, popup.Accordion.Children[0]);
+                Assert.Equal(3, popup.Accordion.Children.Count);
+                var movingHeader = (ToggleButton)((StackPanel)movingRow).Children[0];
+                var arrivingHeader = (ToggleButton)((StackPanel)popup.Accordion.Children[2]).Children[0];
+                Assert.False(popup.SessionTransitionOverlay.IsHitTestVisible);
+                if (SystemParameters.ClientAreaAnimation)
+                {
+                    Assert.True(Assert.IsType<TranslateTransform>(movingHeader.RenderTransform).HasAnimatedProperties);
+                    Assert.True(arrivingHeader.HasAnimatedProperties);
+                    Assert.IsType<Image>(Assert.Single(popup.SessionTransitionOverlay.Children.Cast<UIElement>()));
+
+                    var frame = new DispatcherFrame();
+                    var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+                    timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+                    timer.Start();
+                    Dispatcher.PushFrame(frame);
+                }
+
+                Assert.Empty(popup.SessionTransitionOverlay.Children);
+                Assert.True(movingHeader.RenderTransform.Value.IsIdentity);
+                Assert.Equal(1, arrivingHeader.Opacity);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
     }
 
     [Fact]

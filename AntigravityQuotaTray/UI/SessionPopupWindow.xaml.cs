@@ -31,6 +31,7 @@ public partial class SessionPopupWindow : Window
     private readonly SessionAccordionState _selection = new();
     private readonly WasteBreakdownCalculator _wasteCalculator = new();
     private readonly List<SessionRow> _rows = [];
+    private readonly SessionListTransitions _listTransitions;
     private readonly DispatcherTimer _rowFadeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly PopupSettingsPane _settingsPane;
     private SessionMonitorSnapshot _snapshot = new(DateTimeOffset.UtcNow, [], new Dictionary<AiProvider, QuotaCapacityEstimate>());
@@ -45,6 +46,7 @@ public partial class SessionPopupWindow : Window
     private DateTimeOffset _nextWasteChange;
     private bool _closing;
     private bool _presentationActive;
+    private SessionKey? _renderedSelection;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -66,6 +68,7 @@ public partial class SessionPopupWindow : Window
     {
         _strings = AppStrings.For(language);
         InitializeComponent();
+        _listTransitions = new(SessionTransitionOverlay);
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
             widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
@@ -74,6 +77,7 @@ public partial class SessionPopupWindow : Window
         {
             if (!IsVisible)
             {
+                _listTransitions.Clear();
                 _selection.Reset();
                 HeaderActionsToggle.IsChecked = false;
                 SetFiltersVisible(false);
@@ -367,8 +371,21 @@ public partial class SessionPopupWindow : Window
 
     private void RenderAccordion(IReadOnlyList<SessionTreeEntry> sessions)
     {
-        if (!_rows.Select(row => (row.Key, row.Parent)).SequenceEqual(
-                sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent))))
+        var structureChanged = !_rows.Select(row => (row.Key, row.Parent)).SequenceEqual(
+            sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent)));
+        var selected = _selection.Update(sessions.Select(entry => entry.Session).ToArray());
+        Dictionary<FrameworkElement, Rect>? previous = null;
+        if ((structureChanged || selected != _renderedSelection) && IsVisible && SystemParameters.ClientAreaAnimation)
+        {
+            var incoming = sessions.Select(entry => SessionKey.From(entry.Session)).ToHashSet();
+            var retained = _rows.Where(row => incoming.Contains(row.Key)).Select(row => (FrameworkElement)row.Header).ToHashSet();
+            if (selected == _renderedSelection && _rows.FirstOrDefault(row => row.Key == selected) is { } expanded)
+                retained.Add(expanded.Body);
+
+            previous = _listTransitions.Capture(VisibleRowElements(), retained);
+        }
+
+        if (structureChanged)
         {
             var existing = _rows.ToDictionary(row => row.Key);
             foreach (var row in _rows)
@@ -391,7 +408,6 @@ public partial class SessionPopupWindow : Window
             }
         }
 
-        var selected = _selection.Update(sessions.Select(entry => entry.Session).ToArray());
         for (var i = 0; i < sessions.Count; i++)
         {
             var session = sessions[i].Session;
@@ -411,7 +427,20 @@ public partial class SessionPopupWindow : Window
                 row.Body.Visibility = Visibility.Collapsed;
             }
         }
+        _renderedSelection = selected;
         UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
+        if (previous is not null)
+            _listTransitions.Play(VisibleRowElements(), previous);
+    }
+
+    private IEnumerable<FrameworkElement> VisibleRowElements()
+    {
+        foreach (var row in _rows)
+        {
+            yield return row.Header;
+            if (row.Body.Visibility == Visibility.Visible)
+                yield return row.Body;
+        }
     }
 
     private void UpdateRowFades(DateTimeOffset now)

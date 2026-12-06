@@ -69,6 +69,8 @@
                     <StackPanel x:Name="Accordion" />
                 </StackPanel>
             </ScrollViewer>
+            <Canvas x:Name="SessionTransitionOverlay" Grid.Row="1" ClipToBounds="True"
+                    IsHitTestVisible="False" />
             <Border x:Name="SettingsPanel" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
                     Style="{StaticResource PopupSettingsPanelStyle}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

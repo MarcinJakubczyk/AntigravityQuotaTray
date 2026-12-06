@@ -199,6 +199,7 @@ public partial class App : Application
         _trayManager.OpenDataFolderRequested += OpenDataFolder;
         _trayManager.ExitRequested += ShutdownApp;
         _trayManager.PopupGeometryChanged += _ => QueuePopupSettingsSave();
+        _trayManager.PopupController.ZoomChanged += QueuePopupSettingsSave;
 
         _sessionTrayManager.RefreshRequested += async () => await RefreshSessionsAsync();
         _sessionTrayManager.OpenLimitsRequested += _trayManager.ShowPopupFromClick;
@@ -209,6 +210,7 @@ public partial class App : Application
         };
         _sessionTrayManager.ExitRequested += ShutdownApp;
         _sessionTrayManager.PopupGeometryChanged += _ => QueuePopupSettingsSave();
+        _sessionTrayManager.PopupController.ZoomChanged += QueuePopupSettingsSave;
         _sessionMonitor.SnapshotChanged += OnSessionSnapshotChanged;
         TrackPopup(_popup);
         if (_sessionPopup is not null)
@@ -799,6 +801,8 @@ public partial class App : Application
         var restoreSession = sessionGeometry is not null;
         var quotaPosition = quotaGeometry ?? _settings.QuotaPopupGeometry;
         var sessionPosition = sessionGeometry ?? _settings.SessionPopupGeometry;
+        var quotaZoom = quota.ZoomSettings;
+        var sessionZoom = session.ZoomSettings;
         var sessionAbove = restoreQuota && restoreSession
             ? _popupCoordinator.IsStackedAbove(session, quota)
             : null;
@@ -807,6 +811,8 @@ public partial class App : Application
             _settings.RestoreSessionPopup == restoreSession &&
             _settings.QuotaPopupGeometry == quotaPosition &&
             _settings.SessionPopupGeometry == sessionPosition &&
+            _settings.QuotaPopupZoom == quotaZoom &&
+            _settings.SessionPopupZoom == sessionZoom &&
             _settings.SessionPopupAboveQuota == sessionAbove)
         {
             return;
@@ -816,6 +822,8 @@ public partial class App : Application
         _settings.RestoreSessionPopup = restoreSession;
         _settings.QuotaPopupGeometry = quotaPosition;
         _settings.SessionPopupGeometry = sessionPosition;
+        _settings.QuotaPopupZoom = quotaZoom;
+        _settings.SessionPopupZoom = sessionZoom;
         _settings.SessionPopupAboveQuota = sessionAbove;
         try
         {

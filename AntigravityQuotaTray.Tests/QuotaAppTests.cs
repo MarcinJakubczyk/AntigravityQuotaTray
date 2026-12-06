@@ -174,6 +174,8 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.En, defaults.Language);
         Assert.Null(defaults.QuotaPopupGeometry);
         Assert.Null(defaults.SessionPopupGeometry);
+        Assert.Equal(new PopupZoomSettings(), defaults.QuotaPopupZoom);
+        Assert.Equal(new PopupZoomSettings(), defaults.SessionPopupZoom);
         Assert.False(defaults.RestoreQuotaPopup);
         Assert.False(defaults.RestoreSessionPopup);
         Assert.Null(defaults.SessionPopupAboveQuota);
@@ -190,6 +192,8 @@ public sealed class QuotaAppTests : IDisposable
         defaults.QuotaPopupGeometry = new(-452, 30, 436, 310);
         defaults.AntigravityQuotaSectionExpanded = false;
         defaults.SessionPopupGeometry = new(800, 60, 530.5, 420);
+        defaults.QuotaPopupZoom = new(110, 140);
+        defaults.SessionPopupZoom = new(130, 90);
         defaults.RestoreQuotaPopup = true;
         defaults.RestoreSessionPopup = true;
         defaults.SessionPopupAboveQuota = false;
@@ -205,6 +209,8 @@ public sealed class QuotaAppTests : IDisposable
         Assert.Equal(AppLanguage.Pl, reloaded.Language);
         Assert.Equal(defaults.QuotaPopupGeometry, reloaded.QuotaPopupGeometry);
         Assert.Equal(defaults.SessionPopupGeometry, reloaded.SessionPopupGeometry);
+        Assert.Equal(defaults.QuotaPopupZoom, reloaded.QuotaPopupZoom);
+        Assert.Equal(defaults.SessionPopupZoom, reloaded.SessionPopupZoom);
         Assert.True(reloaded.RestoreQuotaPopup);
         Assert.True(reloaded.RestoreSessionPopup);
         Assert.False(reloaded.SessionPopupAboveQuota);

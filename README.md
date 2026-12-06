@@ -39,7 +39,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Drag an edge or corner to resize either popup. When the windows are stacked, resizing the width of either one updates both. Each window keeps its own height. Hiding and reopening a popup restores the link when the windows are still aligned in the stacked position.
   - Left-click either tray icon to hide both stacked popups. The pin button still controls its own popup.
   - Right-click the background of either popup to unpin and hide that popup immediately.
-  - Hold **Ctrl** while scrolling over either popup to zoom its text, icons, and charts. In the focused popup, **Ctrl+Plus** and **Ctrl+Minus** also zoom, and **Ctrl+0** resets the current mode to 100%. Each popup remembers separate zoom levels for windowed and full-screen modes while the app runs. Both the main keyboard and the numeric keypad work. [View both popups at 130%](docs/popup-zoom.png).
+  - Hold **Ctrl** while scrolling over either popup to zoom its text, icons, and charts. In the focused popup, **Ctrl+Plus** and **Ctrl+Minus** also zoom, and **Ctrl+0** resets the current mode to 100%. Each popup saves separate zoom levels for windowed and full-screen modes across restarts. Both the main keyboard and the numeric keypad work. [View both popups at 130%](docs/popup-zoom.png).
   - Press Esc in the focused compact quota popup to unpin and hide it.
   - The app remembers which popups are open and pinned as you use them. It restores them at startup with their saved positions, sizes, and stacking order, including after a forced restart. Hover previews open by the tray icon, clicking the icon returns the popup to its saved position, and dragging a preview pins it where you drop it.
 - **Session Analytics Popup (`SessionPopupWindow`)**
@@ -72,6 +72,8 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
 ![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
 
 Each session uses one line in full screen, including subagents and forks.
+
+Session rows slide and fade in or out as the list changes, and glide into place when reordered. Expanding or collapsing a session smoothly moves the surrounding rows. The list follows the Windows animation setting in both windowed and full-screen modes.
 
 Drag either popup onto the target display, then double-click any non-interactive area, including the space below the session list. You can also press F11 while the popup has focus. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the background again or press F11 or Esc to return to a compact window. Use **History** in the full-screen quota header to reveal the charts.
 

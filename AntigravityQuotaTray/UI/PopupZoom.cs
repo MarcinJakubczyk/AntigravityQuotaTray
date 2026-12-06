@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using AntigravityQuotaTray.Models;
 
 namespace AntigravityQuotaTray.UI;
 
@@ -11,6 +12,8 @@ internal sealed class PopupZoom(Window window)
         DependencyProperty.RegisterAttached("Zoom", typeof(PopupZoom), typeof(PopupZoom));
 
     private const int DefaultPercent = 100;
+    private const int MinimumPercent = 80;
+    private const int MaximumPercent = 150;
     private int _compactPercent = DefaultPercent;
     private int _presentationPercent = DefaultPercent;
     private double? _presentationScale;
@@ -26,8 +29,18 @@ internal sealed class PopupZoom(Window window)
     }
 
     public double CompactFactor => _compactPercent / 100.0;
+    public double CompactWidthFactor => Math.Max(1, CompactFactor);
+    public PopupZoomSettings Settings => new(_compactPercent, _presentationPercent);
 
-    public double CompactWidthRatio(double previousFactor) => Math.Max(1, CompactFactor) / Math.Max(1, previousFactor);
+    public void Restore(PopupZoomSettings settings)
+    {
+        _compactPercent = Normalize(settings.CompactPercent);
+        _presentationPercent = Normalize(settings.FullScreenPercent);
+        ApplyScale();
+    }
+
+    private static int Normalize(int percent) =>
+        percent is >= MinimumPercent and <= MaximumPercent && percent % 10 == 0 ? percent : DefaultPercent;
 
     public bool TryApply(Key key, ModifierKeys modifiers, int steps)
     {
@@ -38,8 +51,8 @@ internal sealed class PopupZoom(Window window)
         ref var percent = ref (_presentationScale.HasValue ? ref _presentationPercent : ref _compactPercent);
         var target = key switch
         {
-            Key.Add or Key.OemPlus => Math.Min(150, percent + 10 * steps),
-            Key.Subtract or Key.OemMinus => Math.Max(80, percent - 10 * steps),
+            Key.Add or Key.OemPlus => Math.Min(MaximumPercent, percent + 10 * steps),
+            Key.Subtract or Key.OemMinus => Math.Max(MinimumPercent, percent - 10 * steps),
             Key.D0 or Key.NumPad0 => DefaultPercent,
             _ => 0
         };

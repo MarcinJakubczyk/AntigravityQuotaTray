@@ -41,6 +41,7 @@ internal sealed class TrayPopupController : IDisposable
     private readonly Action<double>? _setSavedWidth;
     private PopupGeometry? _geometry;
     private readonly PopupPresentation _presentation;
+    private readonly PopupZoom _zoom;
     private HwndSource? _source;
     private bool _restoringCompact;
 
@@ -50,19 +51,22 @@ internal sealed class TrayPopupController : IDisposable
     internal bool IsPinned => _isPinned();
     internal bool IsResizing => _resizing;
     internal double CompactWidth => _savedWidth?.Invoke() ?? _window.Width;
+    internal PopupZoomSettings ZoomSettings => _zoom.Settings;
 
     public event Action? PopupOpening;
     public event Action<object?>? TrayIconHovered;
     public event Action<PopupGeometry>? GeometryChanged;
+    public event Action? ZoomChanged;
     public bool IsHoverWatchActive => _hoverWatchTimer.IsEnabled;
 
     public TrayPopupController(Window window, Func<bool> isPinned, Action<bool> setPinned,
         Func<bool> keepOpen, TrayPopupCoordinator coordinator, bool openOnHover,
         PopupGeometry? geometry = null, bool rememberSize = false, Func<double>? savedWidth = null,
-        Action<double>? setSavedWidth = null)
+        Action<double>? setSavedWidth = null, PopupZoomSettings? zoomSettings = null)
     {
         _window = window;
         _presentation = new(window);
+        _zoom = PopupZoom.For(window);
         window.SourceInitialized += OnSourceInitialized;
         window.PreviewKeyDown += OnPreviewKeyDown;
         window.PreviewMouseDown += OnPreviewMouseDown;
@@ -86,9 +90,16 @@ internal sealed class TrayPopupController : IDisposable
         _rememberSize = rememberSize;
         _savedWidth = savedWidth;
         _setSavedWidth = setSavedWidth;
-        if ((rememberSize || savedWidth is not null) && geometry?.Width is > 0 and < double.PositiveInfinity)
+        if (zoomSettings is not null)
         {
-            window.Width = Math.Max(window.MinWidth, geometry.Width.Value);
+            _zoom.Restore(zoomSettings);
+        }
+
+        var baseWidth = (rememberSize || savedWidth is not null) && geometry?.Width is > 0 and < double.PositiveInfinity
+            ? geometry.Width.Value : CompactWidth;
+        if (double.IsFinite(baseWidth))
+        {
+            SetCompactWidth(Math.Max(window.MinWidth, baseWidth) * _zoom.CompactWidthFactor);
         }
 
         if (rememberSize && geometry is not null)
@@ -242,7 +253,8 @@ internal sealed class TrayPopupController : IDisposable
         : CaptureCompactGeometry();
 
     private PopupGeometry? CaptureCompactGeometry() => PopupPlacementHelper.GetBounds(_window) is { } bounds
-        ? new PopupGeometry(bounds.Left, bounds.Top, _savedWidth?.Invoke() ?? (_rememberSize ? _window.Width : null),
+        ? new PopupGeometry(bounds.Left, bounds.Top, _rememberSize || _savedWidth is not null
+            ? CompactWidth / _zoom.CompactWidthFactor : null,
             _rememberSize && _window.SizeToContent == SizeToContent.Manual ? _window.Height : null)
         : null;
 
@@ -683,21 +695,25 @@ internal sealed class TrayPopupController : IDisposable
 
     internal bool TryZoom(Key key, ModifierKeys modifiers, int steps = 1)
     {
-        var zoom = PopupZoom.For(_window);
-        var previous = zoom.CompactFactor;
+        var previous = ZoomSettings;
+        var previousWidthFactor = _zoom.CompactWidthFactor;
         var compactWidth = CompactWidth;
-        if (!zoom.TryApply(key, modifiers, steps))
+        if (!_zoom.TryApply(key, modifiers, steps))
             return false;
 
         if (PopupPresentation.IsActive(_window))
         {
             _coordinator.NotePresentationActivity();
         }
-        else if (zoom.CompactFactor != previous && double.IsFinite(compactWidth))
+        else if (previous.CompactPercent != ZoomSettings.CompactPercent && double.IsFinite(compactWidth))
         {
-            var widthRatio = zoom.CompactWidthRatio(previous);
+            var widthRatio = _zoom.CompactWidthFactor / previousWidthFactor;
             SetCompactWidth(compactWidth * widthRatio);
             _coordinator.ResizeStack(this, widthChanged: widthRatio != 1);
+        }
+        if (previous != ZoomSettings)
+        {
+            ZoomChanged?.Invoke();
         }
         return true;
     }
