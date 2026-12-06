@@ -29,6 +29,9 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _refreshFeedbackTimer;
     private readonly PopupSettingsPane _settingsPane;
     private bool _isLoading;
+    private bool _hasCreditsChart;
+    private bool _showPresentationCharts;
+    internal event Action? FullScreenRequested;
     private bool _suppressSettingEvents;
 
     public bool IsPinned { get; private set; }
@@ -41,6 +44,7 @@ public partial class PopupWindow : Window
     public event Action<AppSettings>? SettingsChanged;
     public event Action<bool>? PinChanged;
     internal event Action? Dragged;
+    internal event Action? DragCancelled;
     internal event Action? ResizeStarted;
     internal event Action<bool>? Resized;
     internal event Action? PositionPinned;
@@ -83,12 +87,56 @@ public partial class PopupWindow : Window
         UpdateHeaderStatus();
     }
 
+    internal void CloseSettingsForPresentation() => _settingsPane.SetVisible(false);
+
+    internal void SetPresentation(bool active, double scale)
+    {
+        if (!active || PresentationChartsButton.Visibility == Visibility.Collapsed)
+        {
+            _showPresentationCharts = false;
+        }
+        PresentationChartsButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        PresentationChartsButton.Content = _settings.Language == AppLanguage.Pl ? "Historia" : "History";
+        ((FrameworkElement)((Border)Content).Child).LayoutTransform = active ? new ScaleTransform(scale, scale) : Transform.Identity;
+        foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, Codex5hBarFill, CodexWeeklyBarFill })
+        {
+            var track = (Grid)bar.Parent;
+            track.Height = active ? 12 : 7;
+        }
+
+        GeminiLimitCard.Padding = CodexLimitCard.Padding = active ? new Thickness(11, 13, 11, 13) : new Thickness(11, 9, 11, 9);
+        UpdatePresentationCharts();
+    }
+
+    private void OnPresentationChartsClick(object sender, RoutedEventArgs e)
+    {
+        _showPresentationCharts = !_showPresentationCharts;
+        UpdatePresentationCharts();
+    }
+
+    private void UpdatePresentationCharts()
+    {
+        var visible = !PopupPresentation.IsActive(this) || _showPresentationCharts;
+        GeminiHistoryCard.Visibility = CodexHistoryCard.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        CreditsChartSection.Visibility = visible && _hasCreditsChart ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
         {
             return;
         }
+
+        if (e.ClickCount == 2)
+        {
+            FullScreenRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        if (PopupPresentation.IsActive(this))
+            return;
 
         if (!IsPinned)
         {
@@ -97,9 +145,17 @@ public partial class PopupWindow : Window
 
         try
         {
+            var before = PopupPlacementHelper.GetBounds(this);
             DragMove();
-            _settingsPane.ResetPositionOffset();
-            Dragged?.Invoke();
+            if (PopupPlacementHelper.GetBounds(this) != before)
+            {
+                _settingsPane.ResetPositionOffset();
+                Dragged?.Invoke();
+            }
+            else
+            {
+                DragCancelled?.Invoke();
+            }
         }
         catch (InvalidOperationException)
         {
@@ -291,7 +347,8 @@ public partial class PopupWindow : Window
         var summary = CreditsChartControl.AnalyzeCredits(historyPoints);
         if (!summary.HasConsumption)
         {
-            CreditsChartSection.Visibility = Visibility.Collapsed;
+            _hasCreditsChart = false;
+            UpdatePresentationCharts();
             return;
         }
 
@@ -306,7 +363,8 @@ public partial class PopupWindow : Window
             $"{summary.FirstCredits.ToString("N0", locale)} → {summary.LastCredits.ToString("N0", locale)}";
 
         CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
-        CreditsChartSection.Visibility = Visibility.Visible;
+        _hasCreditsChart = true;
+        UpdatePresentationCharts();
     }
 
     private static string FormatRangeShort(int rangeHours) => rangeHours switch

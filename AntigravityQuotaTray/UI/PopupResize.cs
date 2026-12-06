@@ -43,6 +43,7 @@ internal sealed class PopupResize
     }
 
     private ResizeEdge HitTest(Point point) =>
+        PopupPresentation.IsActive(_window) ? ResizeEdge.None :
         (point.X < EdgeGrip ? ResizeEdge.Left : point.X >= _window.ActualWidth - EdgeGrip ? ResizeEdge.Right : ResizeEdge.None) |
         (point.Y < EdgeGrip ? ResizeEdge.Top : point.Y >= _window.ActualHeight - EdgeGrip ? ResizeEdge.Bottom : ResizeEdge.None);
 

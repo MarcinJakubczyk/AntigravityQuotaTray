@@ -61,6 +61,16 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   - Built-in language switcher: **English** *(default)* and **Polish**.
   - Windows startup integration via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
+### Full-screen monitor
+
+![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
+
+Drag either popup onto the target display and double-click its header. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the header again or press Esc to return to a compact window. Use **History** in the full-screen quota header to reveal the charts.
+
+The app remembers each pinned popup's display. While the saved display is disconnected, it opens a compact popup on the primary display and resumes full screen when the display returns. Tray toggles restore the saved placement.
+
+Full screen shifts the content by a few pixels once per minute. After five minutes without panel interaction or session activity, the app slowly dims to 20%. Session activity or input in either panel restores brightness. This affects the app display only.
+
 ## Requirements
 
 - Windows 10 / 11 (x64)

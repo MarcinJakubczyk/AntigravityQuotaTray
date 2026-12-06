@@ -93,6 +93,8 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PresentationChartsButton" Visibility="Collapsed" Content="History"
+                            Style="{StaticResource ActionButtonStyle}" Margin="0,0,5,0" Padding="5,0" Click="OnPresentationChartsClick" />
                     <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" ToolTip="Settings" Margin="0,0,5,0" Click="OnSettingsToggleClick">
                         <TextBlock Text="⚙" FontSize="13" />
                     </Button>
@@ -142,7 +144,7 @@
                             </Border>
 
                             <!-- Gemini Card -->
-                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                            <Border x:Name="GeminiLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,7">
                                         <TextBlock Text="Gemini Models" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
@@ -204,7 +206,7 @@
                             </Border>
 
                             <!-- History Chart Card -->
-                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                            <Border x:Name="GeminiHistoryCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,7">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -240,7 +242,7 @@
                                 </Style>
                             </StackPanel.Style>
                             <!-- Codex Card -->
-                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                            <Border x:Name="CodexLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,7">
                                         <TextBlock Text="OpenAI Codex" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
@@ -279,7 +281,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                            <Border x:Name="CodexHistoryCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
                                         <TextBlock x:Name="CodexHistoryTitleText" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />

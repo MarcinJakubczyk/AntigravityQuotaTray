@@ -33,6 +33,8 @@ public partial class SessionPopupWindow : Window
     private WasteBreakdown? _waste;
     private DateTimeOffset _nextWasteChange;
     private bool _closing;
+    private bool _presentationActive;
+    internal event Action? FullScreenRequested;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -44,6 +46,7 @@ public partial class SessionPopupWindow : Window
     public event Action<bool>? PinChanged;
     internal event Action<AppSettings>? SettingsChanged;
     internal event Action? Dragged;
+    internal event Action? DragCancelled;
     internal event Action? ResizeStarted;
     internal event Action<bool>? Resized;
     internal event Action? PositionPinned;
@@ -394,6 +397,59 @@ public partial class SessionPopupWindow : Window
         }
     }
 
+    internal bool HasRunningSessions => _snapshot.Sessions.Any(session => session.IsRunning);
+    internal DateTimeOffset LatestActivity => _snapshot.Sessions.Select(session => session.LastActivityUtc)
+        .DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+
+    internal void CloseSettingsForPresentation() => SetSettingsVisible(false);
+
+    internal void SetPresentation(bool active, double scale)
+    {
+        ((FrameworkElement)((Border)Content).Child).LayoutTransform = active ? new ScaleTransform(scale, scale) : Transform.Identity;
+        if (_presentationActive == active)
+            return;
+
+        _presentationActive = active;
+        foreach (var row in _rows)
+            ArrangeSessionHeader(row);
+        RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
+    }
+
+    private void ArrangeSessionHeader(SessionRow row)
+    {
+        if (row.Header.Content is StackPanel previous)
+            previous.Children.Clear();
+        row.Header.Content = null;
+        row.Line.Children.Clear();
+        row.TitleLine.Children.Clear();
+        row.Header.Padding = _presentationActive ? new Thickness(9, 8, 9, 9) : new Thickness(9, 5, 9, 5);
+        row.Name.FontSize = _presentationActive ? 15 : 11;
+        row.Context.FontSize = _presentationActive ? 14 : 10;
+        row.Cost.FontSize = _presentationActive ? 12 : 11;
+        row.CacheStatus.FontSize = _presentationActive ? 15 : 11;
+        row.Status.MinWidth = _presentationActive ? 24 : 0;
+        row.Line.Margin = _presentationActive ? new Thickness(24, 0, 0, 0) : default;
+        if (_presentationActive)
+        {
+            row.TitleLine.Children.Add(row.Status);
+            row.TitleLine.Children.Add(row.Name);
+            row.Line.Children.Add(row.Cost);
+            row.Line.Children.Add(row.Pill);
+            row.Line.Children.Add(row.Badge);
+            row.Line.Children.Add(row.CacheTimer);
+            row.Header.Content = new StackPanel { Children = { row.TitleLine, row.Line } };
+        }
+        else
+        {
+            row.Line.Children.Add(row.Status);
+            row.Line.Children.Add(row.Cost);
+            row.Line.Children.Add(row.Pill);
+            row.Line.Children.Add(row.Badge);
+            row.Line.Children.Add(row.Name);
+            row.Header.Content = row.Line;
+        }
+    }
+
     private SessionRow CreateRow(SessionKey key)
     {
         var header = new ToggleButton { Style = (Style)FindResource("SessionRowHeaderStyle") };
@@ -434,19 +490,18 @@ public partial class SessionPopupWindow : Window
         DockPanel.SetDock(model, Dock.Right);
         DockPanel.SetDock(pill, Dock.Right);
         DockPanel.SetDock(cost, Dock.Right);
+        var cacheTimer = new TextBlock { FontSize = 12, Foreground = Hot, Margin = new Thickness(4, 1, 0, 0) };
         var line = new DockPanel();
-        line.Children.Add(status);
-        line.Children.Add(cost);
-        line.Children.Add(pill);
-        line.Children.Add(badge);
-        line.Children.Add(name);
-        header.Content = line;
+        var titleLine = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
+            context, badge, provider, model, name, line, titleLine, pill, cacheTimer);
+        ArrangeSessionHeader(row);
         header.Click += (_, _) =>
         {
             _selection.Toggle(key);
             RenderAccordion(SessionPopupState.Sessions(_snapshot, _providers, _provider, _period));
         };
-        return new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost, context, badge, provider, model, name);
+        return row;
     }
 
     private static Geometry CreateActivityArc()
@@ -492,7 +547,10 @@ public partial class SessionPopupWindow : Window
         row.Activity.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         row.CacheStatus.Visibility = session.IsRunning ? Visibility.Collapsed : Visibility.Visible;
         row.CacheStatus.Text = session.IsWaitingForToolResult ? _strings.SessionWaiting : ttl > TimeSpan.Zero
-            ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
+            ? _presentationActive ? "🔥" : $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
+        row.CacheTimer.Visibility = _presentationActive && !session.IsRunning && !session.IsWaitingForToolResult &&
+            ttl > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
+        row.CacheTimer.Text = $"{(int)ttl.TotalMinutes}:{ttl.Seconds:00}";
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
         row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
@@ -586,12 +644,30 @@ public partial class SessionPopupWindow : Window
             return;
         }
 
+        if (e.ClickCount == 2)
+        {
+            FullScreenRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        if (PopupPresentation.IsActive(this))
+            return;
+
         SetPinned(true);
         try
         {
+            var before = PopupPlacementHelper.GetBounds(this);
             DragMove();
-            _settingsPane.ResetPositionOffset();
-            Dragged?.Invoke();
+            if (PopupPlacementHelper.GetBounds(this) != before)
+            {
+                _settingsPane.ResetPositionOffset();
+                Dragged?.Invoke();
+            }
+            else
+            {
+                DragCancelled?.Invoke();
+            }
         }
         catch (InvalidOperationException)
         {
@@ -755,7 +831,8 @@ public partial class SessionPopupWindow : Window
 
     private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
         Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
-        Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name)
+        Border Badge, TextBlock Provider, TextBlock Model, TextBlock Name, DockPanel Line, DockPanel TitleLine,
+        Border Pill, TextBlock CacheTimer)
     {
         public SessionKey? Parent { get; set; }
         public SessionDetailsView? Details { get; set; }

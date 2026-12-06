@@ -262,7 +262,7 @@ public sealed record HistoryPoint(
     public bool HasCodexData => Codex5hPercent.HasValue || CodexWeeklyPercent.HasValue;
 }
 
-public sealed record PopupGeometry(int X, int Y, double? Width = null, double? Height = null);
+public sealed record PopupGeometry(int X, int Y, double? Width = null, double? Height = null, string? FullScreenDisplay = null);
 
 public sealed class AppSettings
 {

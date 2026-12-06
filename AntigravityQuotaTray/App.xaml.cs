@@ -46,6 +46,7 @@ public partial class App : Application
     private LiveHudToastWindow? _hudWindow;
     private DispatcherTimer? _hudTimer;
     private DispatcherOperation? _hudPlacementUpdate;
+    private string? _presentationHudEventKey;
     private DispatcherOperation? _popupSettingsUpdate;
     private bool _popupSettingsSaveFailed;
     private DispatcherTimer? _pollTimer;
@@ -364,10 +365,16 @@ public partial class App : Application
         if (active is null)
         {
             _hudTimer?.Stop();
+            _presentationHudEventKey = null;
             _hudWindow.HideAnimated();
             return;
         }
 
+        if (active.EventKey != _presentationHudEventKey)
+        {
+            _presentationHudEventKey = active.EventKey;
+            _popupCoordinator.NotePresentationActivity();
+        }
         _hudWindow.ApplyLanguage(AppStrings.For(_settings.Language));
         _hudWindow.ShowNotification(active, _sessionPopup, _popup);
         if (active.IsCacheCountdown && active.CacheTtl is { TotalSeconds: > 0 })
@@ -771,7 +778,9 @@ public partial class App : Application
         {
             session.RestorePinnedPopup();
         }
-        if (quota.Window.IsVisible && session.Window.IsVisible && _settings.SessionPopupAboveQuota is { } sessionAbove)
+        if (quota.Window.IsVisible && session.Window.IsVisible &&
+            quota.FullScreenDisplay is null && session.FullScreenDisplay is null &&
+            _settings.SessionPopupAboveQuota is { } sessionAbove)
         {
             _popupCoordinator.RestoreStack(sessionAbove ? session : quota, sessionAbove ? quota : session);
         }

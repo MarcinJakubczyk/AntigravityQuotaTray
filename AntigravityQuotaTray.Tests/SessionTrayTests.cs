@@ -256,10 +256,11 @@ public sealed class SessionTrayTests
                 gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                 Assert.False(settingsPanel.IsVisible);
-                Assert.Equal(compactWidth, window.ActualWidth, precision: 2);
+                AssertWithinDevicePixel(window, compactWidth, window.ActualWidth);
                 Assert.True(NativeMethods.GetWindowRect(handle, out var restored));
-                Assert.Equal(compact.Left, restored.Left);
-                Assert.Equal(compact.Right, restored.Right);
+                // At fractional DPI the restored width can round outward by one physical pixel.
+                Assert.InRange(restored.Left, compact.Left - 1, compact.Left + 1);
+                Assert.InRange(restored.Right, compact.Right - 1, compact.Right + 1);
                 Assert.Equal(compact.Top, restored.Top);
                 Assert.InRange(restored.Right, restored.Left, workArea.Right);
             }
@@ -384,8 +385,8 @@ public sealed class SessionTrayTests
                 Assert.Null(controller.CapturePinnedPopup());
                 Assert.NotNull(preview);
                 Assert.NotEqual(saved.Y, preview.Value.Top);
-                Assert.Equal(370, popup.Width);
-                Assert.Equal(235, popup.Height);
+                AssertWithinDevicePixel(popup, 370, popup.Width);
+                AssertWithinDevicePixel(popup, 235, popup.Height);
 
                 popup.SetPinned(true);
                 Assert.Equal(preview, PopupPlacementHelper.GetBounds(popup));
@@ -393,7 +394,7 @@ public sealed class SessionTrayTests
                 Assert.Null(controller.CapturePinnedPopup());
                 controller.RestorePinnedPopup();
                 Assert.True(popup.IsPinned);
-                Assert.Equal(saved, controller.CapturePinnedPopup());
+                AssertPopupGeometry(popup, saved, controller.CapturePinnedPopup());
                 controller.ToggleFromClick();
                 controller.ShowPopupAtAnchor(anchor, pinned: false, activate: false);
                 controller.ToggleFromClick();
@@ -410,7 +411,7 @@ public sealed class SessionTrayTests
                 popup.Height = 250;
                 SettleLayout(popup);
                 controller.OnPopupDragged();
-                Assert.Equal(saved with { Width = 390, Height = 250 }, changed);
+                AssertPopupGeometry(popup, saved with { Width = 390, Height = 250 }, changed);
             }
             finally
             {
@@ -788,5 +789,66 @@ public sealed class SessionTrayTests
         thread.Start();
         thread.Join();
         failure?.Throw();
+    }
+
+    [Fact]
+    public void FullScreenPopupsShareTheDisplayAndRestoreTheirSavedMode()
+    {
+        RunSta(() =>
+        {
+            var screen = System.Windows.Forms.Screen.PrimaryScreen!;
+            var bounds = screen.Bounds;
+            var display = NativeMethods.DisplayId(screen.DeviceName);
+            var position = new PopupGeometry(bounds.Left + 40, bounds.Top + 40, FullScreenDisplay: display);
+            var quota = new PopupWindow(new AppSettings());
+            var session = new SessionPopupWindow(AppLanguage.En);
+            var coordinator = new TrayPopupCoordinator();
+            using var left = new TrayPopupController(quota, () => quota.IsPinned, quota.SetPinned,
+                () => false, coordinator, false, position);
+            using var right = new TrayPopupController(session, () => session.IsPinned, session.SetPinned,
+                () => false, coordinator, false, position);
+            try
+            {
+                left.RestorePinnedPopup();
+                Assert.Equal(bounds, PopupPlacementHelper.GetBounds(quota));
+
+                right.RestorePinnedPopup();
+                var half = bounds.Width / 2;
+                Assert.Equal(new Rectangle(bounds.Left, bounds.Top, half, bounds.Height),
+                    PopupPlacementHelper.GetBounds(quota));
+                Assert.Equal(new Rectangle(bounds.Left + half, bounds.Top, bounds.Width - half, bounds.Height),
+                    PopupPlacementHelper.GetBounds(session));
+
+                right.ToggleVisibility();
+                Assert.Equal(bounds, PopupPlacementHelper.GetBounds(quota));
+                right.ToggleVisibility();
+                Assert.Equal(display, right.CapturePinnedPopup()?.FullScreenDisplay);
+
+                left.TogglePresentation();
+                Assert.False(PopupPresentation.IsActive(quota));
+                Assert.Null(left.CapturePinnedPopup()?.FullScreenDisplay);
+            }
+            finally
+            {
+                quota.Hide();
+                session.CloseForShutdown();
+                quota.Close();
+            }
+        });
+    }
+
+    private static void AssertWithinDevicePixel(Window window, double expected, double actual)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var pixels = Math.Abs(expected - actual) * NativeMethods.GetDpiForWindow(handle) / 96d;
+        Assert.InRange(pixels, 0, 1.00001);
+    }
+
+    private static void AssertPopupGeometry(Window window, PopupGeometry expected, PopupGeometry? actual)
+    {
+        Assert.NotNull(actual);
+        Assert.Equal(expected with { Width = null, Height = null }, actual with { Width = null, Height = null });
+        AssertWithinDevicePixel(window, expected.Width!.Value, actual.Width!.Value);
+        AssertWithinDevicePixel(window, expected.Height!.Value, actual.Height!.Value);
     }
 }

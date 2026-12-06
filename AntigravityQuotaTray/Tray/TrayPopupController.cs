@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Interop;
+using AntigravityQuotaTray.UI;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using AntigravityQuotaTray.Models;
@@ -28,6 +30,11 @@ internal sealed class TrayPopupController : IDisposable
     private readonly Func<double>? _savedWidth;
     private readonly Action<double>? _setSavedWidth;
     private PopupGeometry? _geometry;
+    private readonly PopupPresentation _presentation;
+    private HwndSource? _source;
+    private bool _restoringCompact;
+
+    internal string? FullScreenDisplay => _geometry?.FullScreenDisplay;
 
     internal Window Window => _window;
     internal bool IsPinned => _isPinned();
@@ -44,6 +51,23 @@ internal sealed class TrayPopupController : IDisposable
         Action<double>? setSavedWidth = null)
     {
         _window = window;
+        _presentation = new(window);
+        window.SourceInitialized += OnSourceInitialized;
+        window.PreviewKeyDown += OnPreviewKeyDown;
+        window.PreviewMouseDown += OnPresentationInput;
+        window.PreviewMouseMove += OnPresentationInput;
+        window.PreviewMouseWheel += OnPresentationInput;
+        switch (window)
+        {
+            case PopupWindow quota:
+                quota.FullScreenRequested += TogglePresentation;
+                quota.DragCancelled += CancelPresentationDrop;
+                break;
+            case SessionPopupWindow session:
+                session.FullScreenRequested += TogglePresentation;
+                session.DragCancelled += CancelPresentationDrop;
+                break;
+        }
         _isPinned = isPinned;
         _setPinned = setPinned;
         _keepOpen = keepOpen;
@@ -97,7 +121,10 @@ internal sealed class TrayPopupController : IDisposable
     {
         if (!_window.IsVisible)
         {
+            _presentation.Restore();
+            _coordinator.EndPresentationDrop(this);
             _coordinator.Detach(this);
+            _coordinator.UpdatePresentation();
             _hoverWatchTimer.Stop();
             _reposition?.Abort();
             _reposition = null;
@@ -108,7 +135,7 @@ internal sealed class TrayPopupController : IDisposable
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_window.IsVisible || _resizing || _coordinator.IsResizingStack(this) || _reposition is not null)
+        if (!_window.IsVisible || _restoringCompact || PopupPresentation.IsActive(_window) || _resizing || _coordinator.IsResizingStack(this) || _reposition is not null)
         {
             return;
         }
@@ -117,6 +144,8 @@ internal sealed class TrayPopupController : IDisposable
         _reposition = _window.Dispatcher.InvokeAsync(() =>
         {
             _reposition = null;
+            if (PopupPresentation.IsActive(_window))
+                return;
             var previous = _popupBounds;
             if (!_coordinator.RepositionStack(this))
             {
@@ -140,6 +169,16 @@ internal sealed class TrayPopupController : IDisposable
         _placementAnchor = null;
         _reposition?.Abort();
         _reposition = null;
+        var target = _coordinator.EndPresentationDrop(this);
+        if (!wasResizing && target is not null)
+        {
+            EnterPresentation(target);
+            return;
+        }
+
+        if (FullScreenDisplay is not null)
+            SetPresentationDisplay(null);
+        _coordinator.UpdatePresentation();
         if (wasResizing ? !_coordinator.FinishResize(this) : !SnapAfterDrag())
         {
             PopupPlacementHelper.EnsureWithinWorkingArea(_window);
@@ -188,7 +227,11 @@ internal sealed class TrayPopupController : IDisposable
 
     public PopupGeometry? CapturePinnedPopup() => _isPinned() ? GetPopupGeometry() : null;
 
-    private PopupGeometry? GetPopupGeometry() => PopupPlacementHelper.GetBounds(_window) is { } bounds
+    private PopupGeometry? GetPopupGeometry() => FullScreenDisplay is not null
+        ? _geometry
+        : CaptureCompactGeometry();
+
+    private PopupGeometry? CaptureCompactGeometry() => PopupPlacementHelper.GetBounds(_window) is { } bounds
         ? new PopupGeometry(bounds.Left, bounds.Top, _savedWidth?.Invoke() ?? (_rememberSize ? _window.Width : null),
             _rememberSize && _window.SizeToContent == SizeToContent.Manual ? _window.Height : null)
         : null;
@@ -358,12 +401,22 @@ internal sealed class TrayPopupController : IDisposable
         _setPinned(pinned);
 
         _coordinator.Opening(this);
-        var location = restorePosition && pinned && _geometry is { } geometry
+        var presentationRequested = restorePosition && pinned && FullScreenDisplay is not null;
+        var missingDisplay = presentationRequested && !Screen.AllScreens.Any(screen =>
+            string.Equals(NativeMethods.DisplayId(screen.DeviceName), FullScreenDisplay, StringComparison.OrdinalIgnoreCase));
+        if (missingDisplay)
+            anchorPx = DefaultAnchor;
+        var location = restorePosition && pinned && !missingDisplay && _geometry is { } geometry
             ? new System.Drawing.Point(geometry.X, geometry.Y) : (System.Drawing.Point?)null;
         _placementAnchor = location.HasValue ? null : anchorPx;
         _resizeGraceUntil = 0;
         PopupPlacementHelper.Show(_window, anchorPx, activate, location);
-        if (pinned)
+        if (presentationRequested)
+        {
+            _coordinator.NotePresentationActivity();
+            _coordinator.UpdatePresentation();
+        }
+        else if (pinned)
         {
             _coordinator.ReconnectStack(this);
         }
@@ -392,6 +445,8 @@ internal sealed class TrayPopupController : IDisposable
             return;
         }
 
+        if (FullScreenDisplay is not null)
+            ExitPresentation();
         _coordinator.Detach(this);
         PopupPlacementHelper.EnsureWithinWorkingArea(_window, _placementAnchor);
         EnsureHoverWatchStarted();
@@ -413,8 +468,127 @@ internal sealed class TrayPopupController : IDisposable
         return (dx * dx) + (dy * dy);
     }
 
+    internal void TogglePresentation()
+    {
+        if (PopupPresentation.IsActive(_window))
+        {
+            ExitPresentation();
+            return;
+        }
+
+        EnterPresentation(NativeMethods.DisplayId(Screen.FromHandle(new WindowInteropHelper(_window).Handle).DeviceName));
+    }
+
+    private void EnterPresentation(string display)
+    {
+        _setPinned(true);
+        _geometry = CaptureCompactGeometry() ?? _geometry;
+        SetPresentationDisplay(display);
+        _coordinator.NotePresentationActivity();
+        _coordinator.UpdatePresentation();
+    }
+
+    private void ExitPresentation()
+    {
+        SetPresentationDisplay(null);
+        RestoreCompact(restorePosition: true);
+        _coordinator.UpdatePresentation();
+    }
+
+    private void SetPresentationDisplay(string? display)
+    {
+        if (_geometry is { } geometry)
+        {
+            _geometry = geometry with { FullScreenDisplay = display };
+            GeometryChanged?.Invoke(_geometry);
+        }
+    }
+
+    internal void ApplyPresentation(System.Drawing.Rectangle bounds) => _presentation.Show(bounds);
+
+    internal void SetPresentationProtection(bool dim, long now) => _presentation.SetProtection(dim, now);
+
+    internal void RestoreCompact(bool restorePosition)
+    {
+        _restoringCompact = true;
+        try
+        {
+            _presentation.Restore();
+            var location = restorePosition && _geometry is { } geometry
+                ? new System.Drawing.Point(geometry.X, geometry.Y) : (System.Drawing.Point?)null;
+            PopupPlacementHelper.Show(_window, DefaultAnchor, false, location);
+        }
+        finally
+        {
+            _restoringCompact = false;
+        }
+    }
+
+    private static NativeMethods.POINT DefaultAnchor => Screen.PrimaryScreen is { } primary
+        ? new NativeMethods.POINT { X = primary.WorkingArea.Right - 1, Y = primary.WorkingArea.Bottom - 1 }
+        : default;
+
+    private void CancelPresentationDrop()
+    {
+        if (_coordinator.EndPresentationDrop(this) is not null)
+            _coordinator.UpdatePresentation();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _source = HwndSource.FromHwnd(new WindowInteropHelper(_window).Handle);
+        _source?.AddHook(WindowMessage);
+    }
+
+    private IntPtr WindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int moving = 0x0216;
+        if (message == moving && !PopupPresentation.IsActive(_window))
+            _coordinator.PreviewPresentationDrop(this);
+        return IntPtr.Zero;
+    }
+
+    private void OnPresentationInput(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (PopupPresentation.IsActive(_window))
+            _coordinator.NotePresentationActivity();
+    }
+
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!PopupPresentation.IsActive(_window))
+            return;
+
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            ExitPresentation();
+            e.Handled = true;
+        }
+        else
+        {
+            _coordinator.NotePresentationActivity();
+        }
+    }
+
     public void Dispose()
     {
+        _window.SourceInitialized -= OnSourceInitialized;
+        _source?.RemoveHook(WindowMessage);
+        _window.PreviewKeyDown -= OnPreviewKeyDown;
+        _window.PreviewMouseDown -= OnPresentationInput;
+        _window.PreviewMouseMove -= OnPresentationInput;
+        _window.PreviewMouseWheel -= OnPresentationInput;
+        switch (_window)
+        {
+            case PopupWindow quota:
+                quota.FullScreenRequested -= TogglePresentation;
+                quota.DragCancelled -= CancelPresentationDrop;
+                break;
+            case SessionPopupWindow session:
+                session.FullScreenRequested -= TogglePresentation;
+                session.DragCancelled -= CancelPresentationDrop;
+                break;
+        }
         _coordinator.Unregister(this);
         _window.IsVisibleChanged -= OnVisibilityChanged;
         _window.SizeChanged -= OnSizeChanged;
@@ -424,7 +598,7 @@ internal sealed class TrayPopupController : IDisposable
     }
 }
 
-internal sealed class TrayPopupCoordinator
+internal sealed partial class TrayPopupCoordinator
 {
     private readonly List<TrayPopupController> _controllers = [];
     private TrayPopupController? _upper;
@@ -440,6 +614,8 @@ internal sealed class TrayPopupCoordinator
 
     public void RestoreStack(TrayPopupController upper, TrayPopupController lower)
     {
+        if (PopupPresentation.IsActive(upper.Window) || PopupPresentation.IsActive(lower.Window))
+            return;
         if (PopupPlacementHelper.TryStackAbove(upper.Window, lower.Window))
         {
             _upper = upper;
@@ -458,7 +634,7 @@ internal sealed class TrayPopupCoordinator
             return;
         }
 
-        foreach (var other in _controllers.Where(controller => controller != opening && controller.IsPinned))
+        foreach (var other in _controllers.Where(controller => controller != opening && controller.IsPinned && !PopupPresentation.IsActive(controller.Window)))
         {
             if (PopupPlacementHelper.IsStackedAbove(opening.Window, other.Window))
             {
@@ -481,11 +657,13 @@ internal sealed class TrayPopupCoordinator
     {
         Detach(controller);
         _controllers.Remove(controller);
+        EndPresentationDrop(controller);
+        UpdatePresentation();
     }
 
     public bool TrySnap(TrayPopupController moving)
     {
-        var neighbor = _controllers.FirstOrDefault(other => other != moving && other.IsPinned &&
+        var neighbor = _controllers.FirstOrDefault(other => other != moving && other.IsPinned && !PopupPresentation.IsActive(other.Window) &&
             PopupPlacementHelper.SharesDropEdge(moving.Window, other.Window));
         if (neighbor is null)
         {
