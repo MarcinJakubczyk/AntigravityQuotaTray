@@ -133,9 +133,16 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
             case "user_message":
                 log.StartCodexPrompt(payload.Text("message"), timestamp, fromEvent: true);
                 break;
-            case "task_complete" or "turn_completed" or "turn_aborted":
+            case "task_complete" or "turn_completed":
+            case "turn_aborted" when log.State != SessionRunState.Idle:
                 log.FlushTools(timestamp);
                 log.Complete(timestamp);
+                break;
+            case "thread_settings_applied" when log.Model is null || log.LastActivity == default:
+                // Settings can precede the first turn and do not mark the chat as active.
+                var settings = payload.Property("thread_settings");
+                log.ChangeModel(settings.Text("model"));
+                log.Effort = settings.Text("reasoning_effort") ?? log.Effort;
                 break;
             case "context_compacted":
                 log.Compact(timestamp);
@@ -155,10 +162,7 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         {
             case "message" when payload.Text("role") == "user":
                 var content = SessionLogReader.Content(payload.Property("content"));
-                // Environment and instruction messages also use role=user in rollouts.
-                if (content is not null && !content.TrimStart().StartsWith("<environment_context>", StringComparison.Ordinal) &&
-                    !content.TrimStart().StartsWith("# AGENTS.md instructions", StringComparison.Ordinal) &&
-                    !content.TrimStart().StartsWith("<user_instructions>", StringComparison.Ordinal))
+                if (content is not null && !IsCodexContextMessage(content, log.ParentSessionId is not null))
                 {
                     log.StartCodexPrompt(content, timestamp, fromEvent: false);
                 }
@@ -173,6 +177,17 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
                 log.ReceiveToolResult(payload.Text("call_id"), timestamp);
                 break;
         }
+    }
+
+    private static bool IsCodexContextMessage(string content, bool hasParent)
+    {
+        // Codex stores injected context and side conversation markers as user-role messages.
+        var text = content.TrimStart();
+        return text.StartsWith("<environment_context>", StringComparison.Ordinal) ||
+            text.StartsWith("# AGENTS.md instructions", StringComparison.Ordinal) ||
+            text.StartsWith("<user_instructions>", StringComparison.Ordinal) ||
+            text.StartsWith("<turn_aborted>", StringComparison.Ordinal) ||
+            (hasParent && text.StartsWith("Side conversation boundary.", StringComparison.Ordinal));
     }
 
     private static void SetTitle(JsonElement payload, SessionLogBuilder log) =>

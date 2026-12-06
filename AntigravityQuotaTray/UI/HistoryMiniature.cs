@@ -6,9 +6,18 @@ namespace AntigravityQuotaTray.UI;
 
 public sealed class HistoryMiniature : FrameworkElement
 {
-    private const double GentleTransitionWidth = 20;
-    private const double SteepTransitionWidth = 8;
-    private const double PlotHeight = 13;
+    private const double PlotStart = 4;
+    private const double PlotEnd = 82;
+    private const double SmoothingSigma = (PlotEnd - PlotStart) * 0.039;
+    private const int SamplesPerSigma = 8;
+    private const int KernelRadius = 3 * SamplesPerSigma;
+    private static readonly double[] SmoothingWeights = Enumerable.Range(-KernelRadius, 2 * KernelRadius + 1)
+        .Select(offset =>
+        {
+            double distance = (double)offset / SamplesPerSigma;
+            return Math.Exp(-0.5 * distance * distance);
+        }).ToArray();
+    private static readonly double WeightSum = SmoothingWeights.Sum();
     private DrawingGroup _drawing = new();
 
     public HistoryMiniature()
@@ -44,7 +53,13 @@ public sealed class HistoryMiniature : FrameworkElement
                         continue;
                     if (point.T <= start)
                         samples.Clear();
-                    samples.Add((4 + 78 * Math.Max(0, (point.T - start) / (end - start)), value));
+                    var x = end > start
+                        ? PlotStart + (PlotEnd - PlotStart) * Math.Max(0, (point.T - start) / (end - start))
+                        : PlotEnd;
+                    if (samples.Count > 0 && x == samples[^1].X)
+                        samples[^1] = (x, value);
+                    else
+                        samples.Add((x, value));
                 }
                 return samples;
             }
@@ -54,30 +69,15 @@ public sealed class HistoryMiniature : FrameworkElement
                 if (samples.Count == 0)
                     return false;
 
-                var path = new StreamGeometry();
-                var last = PlotPoint(samples[0]);
-                using (var line = path.Open())
+                var coordinates = samples.Select(sample => sample.X).ToList();
+                var heights = samples.Select(sample => high == low ? 9.5 : 16 - 13 * (sample.Value - low) / (high - low)).ToList();
+                var last = new Point(PlotEnd, heights[^1]);
+                if (coordinates[^1] < PlotEnd)
                 {
-                    line.BeginFigure(last, false, false);
-                    for (int i = 1; i < samples.Count; i++)
-                    {
-                        var next = PlotPoint(samples[i]);
-                        if (next.Y == last.Y)
-                            continue;
-
-                        // Repeated readings leave room to curve into the next change.
-                        // Larger moves in the plot transition over a shorter distance.
-                        var change = Math.Abs(next.Y - last.Y) / PlotHeight;
-                        var width = GentleTransitionWidth - (GentleTransitionWidth - SteepTransitionWidth) * change;
-                        var startX = Math.Max(last.X, next.X - width);
-                        var controlX = (startX + next.X) / 2;
-                        line.LineTo(new Point(startX, last.Y), true, true);
-                        line.BezierTo(new Point(controlX, last.Y), new Point(controlX, next.Y), next, true, true);
-                        last = next;
-                    }
-                    last.X = 82;
-                    line.LineTo(last, true, true);
+                    coordinates.Add(PlotEnd);
+                    heights.Add(last.Y);
                 }
+                var path = BuildCurve(coordinates, heights);
                 dc.DrawGeometry(null, new Pen(color, 1.4)
                 {
                     LineJoin = PenLineJoin.Round,
@@ -87,16 +87,64 @@ public sealed class HistoryMiniature : FrameworkElement
                 dc.DrawEllipse(color, null, last, 1.8, 1.8);
                 return true;
             }
-
-            Point PlotPoint((double X, int Value) sample)
-            {
-                var y = high == low ? 9.5 : 16 - PlotHeight * Math.Clamp((sample.Value - low) / (high - low), 0, 1);
-                return new Point(sample.X, y);
-            }
         }
         drawing.Freeze();
         _drawing = drawing;
         InvalidateVisual();
+    }
+
+    private static StreamGeometry BuildCurve(List<double> coordinates, List<double> heights)
+    {
+        var slopes = new double[coordinates.Count - 1];
+        for (int i = 0; i < slopes.Length; i++)
+            slopes[i] = (heights[i + 1] - heights[i]) / (coordinates[i + 1] - coordinates[i]);
+
+        var tangents = new double[coordinates.Count];
+        for (int i = 1; i < tangents.Length - 1; i++)
+        {
+            double left = slopes[i - 1], right = slopes[i];
+            // A monotone cubic rounds changes without creating peaks between readings.
+            if (left * right > 0)
+                tangents[i] = 2 * left * right / (left + right);
+        }
+
+        double start = coordinates[0];
+        var path = new StreamGeometry();
+        using var line = path.Open();
+        line.BeginFigure(new Point(start, heights[0]), false, false);
+        for (double x = start + 0.25; x < PlotEnd; x += 0.25)
+        {
+            double weightedHeight = 0;
+            for (int i = -KernelRadius; i <= KernelRadius; i++)
+                weightedHeight += SmoothingWeights[i + KernelRadius] * Interpolate(x + i * SmoothingSigma / SamplesPerSigma);
+
+            // Fade the filter at the edges to preserve the first and latest readings.
+            double edge = Math.Min(1, Math.Min(x - start, PlotEnd - x) / (2 * SmoothingSigma));
+            double blend = edge * edge * (3 - 2 * edge);
+            double y = (1 - blend) * Interpolate(x) + blend * weightedHeight / WeightSum;
+            line.LineTo(new Point(x, y), true, true);
+        }
+        line.LineTo(new Point(PlotEnd, heights[^1]), true, true);
+        return path;
+
+        double Interpolate(double x)
+        {
+            if (x <= start)
+                return heights[0];
+            if (x >= PlotEnd)
+                return heights[^1];
+
+            int index = coordinates.BinarySearch(x);
+            if (index >= 0)
+                return heights[index];
+
+            index = ~index - 1;
+            double span = coordinates[index + 1] - coordinates[index];
+            double t = (x - coordinates[index]) / span;
+            double remaining = 1 - t;
+            return remaining * remaining * ((1 + 2 * t) * heights[index] + t * span * tangents[index])
+                + t * t * ((3 - 2 * t) * heights[index + 1] - remaining * span * tangents[index + 1]);
+        }
     }
 
     protected override void OnRender(DrawingContext dc)

@@ -180,17 +180,16 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void HistoryMiniatureCurvesThroughGradualChangesAndKeepsLargeDropsSteep()
+    public void HistoryMiniatureSoftensSmallReboundsAndKeepsTheLatestReading()
     {
         SessionTrayTests.RunSta(() =>
         {
             var chart = new HistoryMiniature();
-            chart.Update([
-                new(Now, 90, null, null, null, null),
-                new(Now.AddMinutes(45), 90, null, null, null, null),
-                new(Now.AddHours(1), 70, null, null, null, null),
-                new(Now.AddMinutes(90), 10, null, null, null, null)
-            ], Now, Now.AddHours(2), point => point.G5);
+            double[] times = [0, .08, .23, .36, .40, .455, .49, .53, .59, .66, .71, .76, .86, .94, 1];
+            int[] readings = [92, 92, 88, 85, 76, 72, 81, 73, 71, 66, 64, 42, 37, 33, 33];
+            var history = times.Select((time, i) => new HistoryPoint(Now.AddHours(time), readings[i], null, null, null, null))
+                .ToArray();
+            chart.Update(history, Now, Now.AddHours(1), point => point.G5);
             chart.Measure(new Size(86, 19));
             chart.Arrange(new Rect(0, 0, 86, 19));
             var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
@@ -198,12 +197,12 @@ public sealed class SessionPopupTests
             var pixels = new byte[86 * 19 * 4];
             bitmap.CopyPixels(pixels, 86 * 4, 0);
 
-            Assert.True(Alpha(35, 4) > 0);
-            Assert.Equal(0, Alpha(48, 11));
-            Assert.True(Alpha(57, 11) > 0);
-            Assert.Equal(0, Alpha(64, 11));
-            Assert.InRange(Alpha(12, 2), 1, 254);
-            Assert.True(Alpha(70, 16) > 0);
+            Assert.True(Alpha(42, 6) > Alpha(42, 5)); // The brief rebound is softened.
+            Assert.Equal(0, Alpha(53, 12));
+            Assert.Contains(Enumerable.Range(59, 7), x => Alpha(x, 12) > 0); // The larger drop stays local.
+            Assert.Equal(0, Alpha(70, 12));
+            Assert.InRange(Alpha(8, 2), 1, 254);
+            Assert.Equal(255, Alpha(82, 16));
             byte Alpha(int x, int y) => pixels[(y * 86 + x) * 4 + 3];
         });
     }

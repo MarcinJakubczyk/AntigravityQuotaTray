@@ -425,6 +425,60 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     }
 
     [Fact]
+    public void CodexSideConversationDoesNotCountAsActiveUntilRealWorkStarts()
+    {
+        var parent = Rollout("parent");
+        var fork = Rollout("side");
+        var old = Now.AddHours(-2);
+        Append(parent,
+            Codex(old, "session_meta", new { id = "parent-id" }),
+            Event(old, new { type = "user_message", message = "Original prompt" }),
+            Event(old.AddSeconds(1), new { type = "task_complete" }));
+        Append(fork,
+            Codex(Now, "session_meta", new { id = "side-id", forked_from_id = "parent-id" }),
+            Event(Now, new
+            {
+                type = "thread_settings_applied",
+                thread_settings = new { model = "gpt-6.2-astra", reasoning_effort = "medium" }
+            }),
+            UserItem(Now, "<turn_aborted>\nThe previous turn was interrupted.\n</turn_aborted>"),
+            Event(Now, new { type = "turn_aborted" }),
+            UserItem(Now, "Side conversation boundary.\n\nEverything before this boundary is inherited history from the parent thread."));
+
+        var reader = new CodexRolloutReader(CodexRoot);
+        using var monitor = Monitor(new ManualClock(Now.AddSeconds(5)), reader);
+        var idle = Assert.Single(reader.ReadSessions(), log => log.Id == "side-id");
+        Assert.Equal(default, idle.LastActivityUtc);
+        Assert.Equal(SessionRunState.Idle, idle.RunState);
+        Assert.Empty(idle.Prompts);
+        Assert.Equal("gpt-6.2-astra", idle.CurrentModel);
+        Assert.Equal("medium", idle.CurrentEffort);
+        Assert.Empty(Rows(monitor.Refresh()));
+
+        var start = Now.AddSeconds(1);
+        Append(fork,
+            Event(start, new { type = "task_started" }),
+            Codex(start, "turn_context", new { model = "gpt-6.2-sol", effort = "high" }),
+            UserItem(start, "A new message"));
+        var activeRows = Rows(monitor.Refresh());
+        Assert.Equal(new[] { "parent-id", "side-id" }, activeRows.Select(row => row.Session.Id));
+        var active = activeRows[1].Session;
+        Assert.True(active.IsRunning);
+        Assert.Equal("gpt-6.2-sol", active.Log.CurrentModel);
+        Assert.Equal("high", active.Log.CurrentEffort);
+        Assert.Equal("A new message", Assert.Single(active.Log.Prompts).Text);
+
+        Append(fork, Event(start.AddSeconds(1), new { type = "turn_aborted" }));
+        Assert.False(Rows(monitor.Refresh())[1].Session.IsRunning);
+
+        static IReadOnlyList<SessionTreeEntry> Rows(SessionMonitorSnapshot snapshot) =>
+            SessionPopupState.Sessions(snapshot, new(false, true), null, SessionWindow.Last30Minutes).InPeriod;
+
+        static string UserItem(DateTimeOffset time, string text) => Codex(time, "response_item",
+            new { type = "message", role = "user", content = new[] { new { text } } });
+    }
+
+    [Fact]
     public void CodexMarksExecAndSubagentRolloutsAsNonInteractive()
     {
         var execRollout = Rollout("exec-worker");
