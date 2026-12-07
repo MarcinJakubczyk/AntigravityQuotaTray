@@ -343,6 +343,12 @@ public sealed class AgyQuotaFetcher
             StandardErrorEncoding = Encoding.UTF8
         };
 
+        if (string.Equals(Path.GetFileName(fileName), "agy.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            // The CLI's periodic updater can launch a separate Windows Terminal during a quota poll.
+            psi.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+        }
+
         using var process = new Process { StartInfo = psi };
         process.Start();
         process.StandardInput.Close();
