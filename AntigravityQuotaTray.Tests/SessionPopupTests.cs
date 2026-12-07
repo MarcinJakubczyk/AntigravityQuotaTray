@@ -25,6 +25,66 @@ public sealed class SessionPopupTests
     public void MiddleClickTargetsTheRegisteredApp(AiProvider provider, string id, string expected) =>
         Assert.Equal(expected, new SessionKey(provider, id).AppTarget);
 
+    [Fact]
+    public void AntigravityActivationPrefersMatchingWindowAndFallsBackToProtocolOnlyWhenHidden()
+    {
+        var first = new AppWindow(101, 1000, "Other chat - Antigravity", false);
+        var truncated = new AppWindow(202, 1000, "Home controls - ani…", true);
+        nint? focused = null;
+        string? launched = null;
+
+        SessionAppActivator.Activate(
+            new SessionKey(AiProvider.Antigravity, "chat-1"),
+            "Home controls - animation",
+            () => [first, truncated],
+            window => { focused = window.Handle; return true; },
+            uri => launched = uri);
+
+        Assert.Equal(202, focused);
+        Assert.Null(launched);
+
+        focused = null;
+        string? switchedTo = null;
+        SessionAppActivator.Activate(
+            new SessionKey(AiProvider.Antigravity, "chat-2"),
+            "Unmatched session",
+            () => [first, truncated],
+            window => { focused = window.Handle; return true; },
+            uri => launched = uri,
+            (_, title) => switchedTo = title);
+
+        Assert.Equal(101, focused);
+        Assert.Equal("Unmatched session", switchedTo);
+        Assert.Null(launched);
+
+        Assert.Equal(2, SessionAppActivator.SidebarNameMatchRank("Poprawki Do Streszczenia TLDR", "Poprawki Do Streszczenia TLDR"));
+        Assert.Equal(1, SessionAppActivator.SidebarNameMatchRank("Poprawki Do Streszczenia TLDR 5m", "Poprawki Do Streszczenia TLDR"));
+        Assert.Equal(1, SessionAppActivator.SidebarNameMatchRank("Poprawki Do Streszczenia…", "Poprawki Do Streszczenia TLDR"));
+        Assert.Equal(0, SessionAppActivator.SidebarNameMatchRank("Inna sesja", "Poprawki Do Streszczenia TLDR"));
+
+        focused = null;
+        SessionAppActivator.Activate(
+            new SessionKey(AiProvider.Antigravity, "chat-3"),
+            "Any session",
+            () => [],
+            window => { focused = window.Handle; return true; },
+            uri => launched = uri);
+
+        Assert.Null(focused);
+        Assert.Equal("antigravity://focus", launched);
+
+        launched = null;
+        SessionAppActivator.Activate(
+            new SessionKey(AiProvider.Codex, "00112233-4455-6677-8899-aabbccddeeff"),
+            "Codex session",
+            () => [first],
+            window => { focused = window.Handle; return true; },
+            uri => launched = uri);
+
+        Assert.Null(focused);
+        Assert.Equal("codex://threads/00112233-4455-6677-8899-aabbccddeeff", launched);
+    }
+
     [Theory]
     [InlineData(AiProvider.Codex)]
     [InlineData(AiProvider.Antigravity)]

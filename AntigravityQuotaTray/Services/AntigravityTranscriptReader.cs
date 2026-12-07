@@ -9,6 +9,8 @@ namespace AntigravityQuotaTray.Services;
 
 public sealed partial class AntigravityTranscriptReader(string? antigravityDirectory = null) : ISessionTelemetrySource
 {
+    // Antigravity flushes chunks/transcript_full a few milliseconds after transcript.jsonl for the same turn.
+    private static readonly TimeSpan IdleStreamFlushGrace = TimeSpan.FromSeconds(2);
     private readonly Dictionary<string, SessionLogReader.Cursor> _cursors = new(StringComparer.OrdinalIgnoreCase);
 
     public AiProvider Provider => AiProvider.Antigravity;
@@ -53,7 +55,8 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         }
 
         if (streamActivity > session.LastActivityUtc &&
-            (session.RunState != SessionRunState.Idle || !file.Exists || streamActivity > file.LastWriteTimeUtc))
+            (session.RunState != SessionRunState.Idle || !file.Exists ||
+             streamActivity - file.LastWriteTimeUtc > IdleStreamFlushGrace))
         {
             session = session with
             {

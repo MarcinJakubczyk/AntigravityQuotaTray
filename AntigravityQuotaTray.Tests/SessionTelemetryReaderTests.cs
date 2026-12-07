@@ -96,9 +96,15 @@ public sealed class SessionTelemetryReaderTests : IDisposable
 
         Append(path, Agy("PLANNER_RESPONSE", Now.AddMinutes(6), "answer"));
         File.SetLastWriteTimeUtc(path, Now.AddMinutes(6).AddSeconds(1).UtcDateTime);
-        File.SetLastWriteTimeUtc(chunk, Now.AddMinutes(6).AddMilliseconds(100).UtcDateTime);
+        // Antigravity flushes chunks/transcript_full a few milliseconds after transcript.jsonl for the same turn.
+        File.SetLastWriteTimeUtc(chunk, Now.AddMinutes(6).AddSeconds(1).AddMilliseconds(20).UtcDateTime);
         clock.Now = Now.AddMinutes(6).AddSeconds(2);
         Assert.False(Assert.Single(monitor.Refresh().Sessions).IsRunning);
+
+        // Genuinely newer stream activity after the flush grace window marks the session active again.
+        File.SetLastWriteTimeUtc(chunk, Now.AddMinutes(6).AddSeconds(5).UtcDateTime);
+        clock.Now = Now.AddMinutes(6).AddSeconds(6);
+        Assert.True(Assert.Single(monitor.Refresh().Sessions).IsRunning);
     }
 
     [Fact]

@@ -615,8 +615,7 @@ public partial class SessionPopupWindow : Window
             e.Handled = true;
             try
             {
-                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                    key.AppTarget) { UseShellExecute = true });
+                SessionAppActivator.Activate(key, row.Name.Text);
             }
             catch (Win32Exception error)
             {
