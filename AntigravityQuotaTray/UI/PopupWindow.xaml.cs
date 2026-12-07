@@ -328,7 +328,7 @@ public partial class PopupWindow : Window
             var creditsRange = _settings.CreditsChartRangeHours ?? antigravityRange;
             var creditsCutoff = now.AddHours(-creditsRange);
             var credits = history.Where(p => p.T >= creditsCutoff && p.T <= now && p.Cr.HasValue).ToArray();
-            CreditsMini.Update(credits, creditsCutoff, now, p => p.Cr);
+            CreditsMini.Update(credits, creditsCutoff, now, p => p.Cr, autoScale: true);
             UpdateCreditsChart(credits, creditsRange, language, _modelEvents.Where(e => e.TimestampUtc >= creditsCutoff).ToArray());
         }
 

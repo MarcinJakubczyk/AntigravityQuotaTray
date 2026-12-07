@@ -8,6 +8,8 @@ public sealed class HistoryMiniature : FrameworkElement
 {
     private const double PlotStart = 4;
     private const double PlotEnd = 82;
+    private const double PlotTop = 3;
+    private const double PlotBottom = 16;
     private const double SmoothingSigma = (PlotEnd - PlotStart) * 0.039;
     private const int SamplesPerSigma = 8;
     private const int KernelRadius = 3 * SamplesPerSigma;
@@ -28,16 +30,21 @@ public sealed class HistoryMiniature : FrameworkElement
     }
 
     internal void Update(IReadOnlyList<HistoryPoint> points, DateTimeOffset start, DateTimeOffset end,
-        Func<HistoryPoint, int?> primary, Func<HistoryPoint, int?>? weekly = null)
+        Func<HistoryPoint, int?> primary, Func<HistoryPoint, int?>? weekly = null, bool autoScale = false)
     {
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
         {
             var first = Samples(primary);
             var second = weekly is null ? [] : Samples(weekly);
-            var values = first.Concat(second).Select(p => p.Value).DefaultIfEmpty();
-            double low = values.Min();
-            double high = values.Max();
+            double low = 0;
+            double high = 100;
+            if (autoScale)
+            {
+                var values = first.Concat(second).Select(p => p.Value).DefaultIfEmpty();
+                low = values.Min();
+                high = values.Max();
+            }
             var hasData = Draw(first, weekly is null ? Brushes.Goldenrod : Brushes.DeepSkyBlue);
             if (weekly != null)
                 hasData |= Draw(second, Brushes.MediumAquamarine);
@@ -70,7 +77,10 @@ public sealed class HistoryMiniature : FrameworkElement
                     return false;
 
                 var coordinates = samples.Select(sample => sample.X).ToList();
-                var heights = samples.Select(sample => high == low ? 9.5 : 16 - 13 * (sample.Value - low) / (high - low)).ToList();
+                var heights = samples.Select(sample => high == low
+                    ? (PlotTop + PlotBottom) / 2
+                    : PlotBottom - (PlotBottom - PlotTop) * Math.Clamp((sample.Value - low) / (high - low), 0, 1))
+                    .ToList();
                 var last = new Point(PlotEnd, heights[^1]);
                 if (coordinates[^1] < PlotEnd)
                 {
