@@ -617,6 +617,154 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         new(sources, History, clock);
 
     private string Transcript(string name) => MakePath(AntigravityRoot, "brain", name, ".system_generated", "logs", "transcript.jsonl");
+    [Fact]
+    public void AntigravitySideChatLinksToParentFromConversationDbAndNestsAsFork()
+    {
+        var parentId = "af6617d9-f224-4bbc-980a-d9d0305dfec3";
+        var sideChatId = "368ee911-9112-4346-b384-a6b376c1fc64";
+        var selfRefId = "c1c08d00-f9ee-4422-b63a-b87a96bc4490";
+
+        Append(Transcript(parentId),
+            Agy("USER_INPUT", Now.AddMinutes(-25), "<USER_REQUEST>\nPlan B-09\n</USER_REQUEST>"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-25), fresh: 2000, cache: 120000, output: 1000, model: "gemini-4-carbon-medium"));
+        Append(Transcript(sideChatId),
+            Agy("USER_INPUT", Now.AddMinutes(-1), "<USER_REQUEST>\n@[Quote] Explain GPU worker\n</USER_REQUEST>"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-1), fresh: 138000, cache: 0, output: 1400, model: "gemini-4-neon-medium"));
+        Append(Transcript(selfRefId),
+            Agy("USER_INPUT", Now.AddMinutes(-2), "<USER_REQUEST>\nNormal chat\n</USER_REQUEST>"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-2), fresh: 500, output: 200));
+
+        WriteConversationDb(sideChatId, BuildParentRefProtobuf("1908cf18-14dd-4842-a8f6-15e46c6518e5", 48, parentId));
+        WriteConversationDb(selfRefId, BuildParentRefProtobuf("00f90f75-9f9a-496c-bf13-10bea1604d6f", 0, selfRefId));
+
+        using var monitor = Monitor(new ManualClock(Now), new AntigravityTranscriptReader(AntigravityRoot));
+        var snapshot = monitor.Refresh();
+
+        var sideChat = Assert.Single(snapshot.Sessions, s => s.Id == sideChatId);
+        Assert.False(sideChat.Log.IsSubagent);
+        Assert.False(sideChat.Log.IsNonInteractive);
+        Assert.Equal(parentId, sideChat.Log.ParentSessionId);
+
+        var selfRef = Assert.Single(snapshot.Sessions, s => s.Id == selfRefId);
+        Assert.Null(selfRef.Log.ParentSessionId);
+
+        var tree = SessionPopupState.Sessions(snapshot, new(true, false), null, SessionWindow.Last15Minutes);
+        var parentRow = Assert.Single(tree, row => row.Session.Id == parentId);
+        var sideRow = Assert.Single(tree, row => row.Session.Id == sideChatId);
+        Assert.Null(parentRow.Parent);
+        Assert.Equal(SessionKey.From(parentRow.Session), sideRow.Parent);
+    }
+
+    [Fact]
+    public void AntigravityConversationDbReaderHandlesProtobufEdgeCases()
+    {
+        var valid = BuildParentRefProtobuf("1908cf18-14dd-4842-a8f6-15e46c6518e5", 48, "af6617d9-f224-4bbc-980a-d9d0305dfec3");
+        Assert.Equal("af6617d9-f224-4bbc-980a-d9d0305dfec3", AntigravityConversationDbReader.TryParseParentCascadeId(valid));
+        Assert.Null(AntigravityConversationDbReader.TryParseParentCascadeId([]));
+        Assert.Null(AntigravityConversationDbReader.TryParseParentCascadeId([0xFF, 0xFF]));
+    }
+
+    private void WriteConversationDb(string sessionId, byte[] parentRefBlob)
+    {
+        const int pageSize = 4096;
+        var db = new byte[pageSize * 2];
+        System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0").CopyTo(db, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(db.AsSpan(16, 2), pageSize);
+        db[18] = 1;
+        db[19] = 1;
+
+        // Page 1: sqlite_master leaf table with 1 row pointing parent_references to rootpage 2.
+        var masterPayload = BuildSqliteRecord(
+            ("table", true), ("parent_references", true), ("parent_references", true), (2, false),
+            ("CREATE TABLE parent_references (idx integer, data blob)", true));
+        WriteLeafPage(db.AsSpan(0, pageSize), headerOffset: 100, rowId: 1, payload: masterPayload);
+
+        // Page 2: parent_references leaf table with 1 row (idx=0, data=parentRefBlob).
+        var refPayload = BuildSqliteRecord((0, false), (parentRefBlob, false));
+        WriteLeafPage(db.AsSpan(pageSize, pageSize), headerOffset: 0, rowId: 0, payload: refPayload);
+
+        var path = MakePath(AntigravityRoot, "conversations", sessionId + ".db");
+        File.WriteAllBytes(path, db);
+    }
+
+    private static void WriteLeafPage(Span<byte> page, int headerOffset, int rowId, byte[] payload)
+    {
+        var cell = new List<byte>();
+        WriteSqliteVarint(cell, payload.Length);
+        WriteSqliteVarint(cell, rowId);
+        cell.AddRange(payload);
+
+        var cellOffset = page.Length - cell.Count;
+        cell.CopyTo(page[cellOffset..]);
+
+        page[headerOffset] = 0x0D; // leaf table B-tree page
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(page.Slice(headerOffset + 3, 2), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(page.Slice(headerOffset + 5, 2), (ushort)cellOffset);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(page.Slice(headerOffset + 8, 2), (ushort)cellOffset);
+    }
+
+    private static byte[] BuildSqliteRecord(params (object Value, bool IsText)[] columns)
+    {
+        var serials = new List<byte>();
+        var body = new List<byte>();
+        foreach (var (value, isText) in columns)
+        {
+            switch (value)
+            {
+                case string text when isText:
+                    var textBytes = System.Text.Encoding.UTF8.GetBytes(text);
+                    WriteSqliteVarint(serials, textBytes.Length * 2 + 13);
+                    body.AddRange(textBytes);
+                    break;
+                case byte[] blob:
+                    WriteSqliteVarint(serials, blob.Length * 2 + 12);
+                    body.AddRange(blob);
+                    break;
+                case int intVal:
+                    WriteSqliteVarint(serials, 1);
+                    body.Add((byte)intVal);
+                    break;
+            }
+        }
+
+        var headerSize = 1 + serials.Count;
+        var record = new List<byte>(headerSize + body.Count);
+        WriteSqliteVarint(record, headerSize);
+        record.AddRange(serials);
+        record.AddRange(body);
+        return [.. record];
+    }
+
+    private static void WriteSqliteVarint(List<byte> output, int value)
+    {
+        if (value < 0x80)
+        {
+            output.Add((byte)value);
+            return;
+        }
+
+        output.Add((byte)(((value >> 7) & 0x7F) | 0x80));
+        output.Add((byte)(value & 0x7F));
+    }
+
+    private static byte[] BuildParentRefProtobuf(string parentTrajectoryId, int stepIndex, string parentCascadeId)
+    {
+        var bytes = new List<byte>();
+        var trajBytes = System.Text.Encoding.UTF8.GetBytes(parentTrajectoryId);
+        bytes.Add(0x0A); // field 1, length-delimited
+        bytes.Add((byte)trajBytes.Length);
+        bytes.AddRange(trajBytes);
+        bytes.Add(0x10); // field 2, varint
+        bytes.Add((byte)stepIndex);
+        bytes.Add(0x18); // field 3, varint
+        bytes.Add(0x04);
+        var cascadeBytes = System.Text.Encoding.UTF8.GetBytes(parentCascadeId);
+        bytes.Add(0x32); // field 6, length-delimited
+        bytes.Add((byte)cascadeBytes.Length);
+        bytes.AddRange(cascadeBytes);
+        return [.. bytes];
+    }
+
     private string Rollout(string name) => MakePath(CodexRoot, "sessions", "2026", "11", "27", $"rollout-{name}.jsonl");
 
     private static string MakePath(params string[] segments)

@@ -12,6 +12,10 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
     // Antigravity flushes chunks/transcript_full a few milliseconds after transcript.jsonl for the same turn.
     private static readonly TimeSpan IdleStreamFlushGrace = TimeSpan.FromSeconds(2);
     private readonly Dictionary<string, SessionLogReader.Cursor> _cursors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ParentRefCacheEntry> _parentRefCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly record struct ParentRefCacheEntry(
+        long DbLength, DateTime DbWriteUtc, long WalLength, DateTime WalWriteUtc, string? ParentId);
 
     public AiProvider Provider => AiProvider.Antigravity;
     public string WatchRoot { get; } = Path.GetFullPath(antigravityDirectory ?? Path.Combine(
@@ -77,9 +81,54 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             titledByAnnotation.Add(id);
         }
 
-        return title is null && !archived
+        var parentId = session.ParentSessionId;
+        if (parentId is null && !session.IsSubagent)
+        {
+            parentId = ReadForkParentId(id);
+        }
+
+        return title is null && !archived && parentId is null
             ? session
-            : session with { Title = title ?? session.Title, IsArchived = archived };
+            : session with
+            {
+                Title = title ?? session.Title,
+                IsArchived = archived,
+                ParentSessionId = parentId ?? session.ParentSessionId
+            };
+    }
+
+    private string? ReadForkParentId(string sessionId)
+    {
+        var dbPath = Path.Combine(WatchRoot, "conversations", sessionId + ".db");
+        var dbFile = new FileInfo(dbPath);
+        if (!dbFile.Exists)
+        {
+            return null;
+        }
+
+        var walFile = new FileInfo(dbPath + "-wal");
+        var dbLen = dbFile.Length;
+        var dbWrite = dbFile.LastWriteTimeUtc;
+        var walLen = walFile.Exists ? walFile.Length : -1L;
+        var walWrite = walFile.Exists ? walFile.LastWriteTimeUtc : default;
+
+        lock (_parentRefCache)
+        {
+            if (_parentRefCache.TryGetValue(sessionId, out var cached) &&
+                cached.DbLength == dbLen && cached.DbWriteUtc == dbWrite &&
+                cached.WalLength == walLen && cached.WalWriteUtc == walWrite)
+            {
+                return cached.ParentId;
+            }
+        }
+
+        var parentId = AntigravityConversationDbReader.TryReadParentSessionId(dbPath, sessionId);
+        lock (_parentRefCache)
+        {
+            _parentRefCache[sessionId] = new ParentRefCacheEntry(dbLen, dbWrite, walLen, walWrite, parentId);
+        }
+
+        return parentId;
     }
 
     private IReadOnlyList<SessionTelemetryLog> EnrichSubagents(IReadOnlyList<SessionTelemetryLog> sessions,
