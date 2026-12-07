@@ -20,11 +20,16 @@ internal sealed class SessionLogBuilder
     internal string? Effort { get; set; }
     internal bool IsNonInteractive { get; set; }
     internal bool IsSubagent { get; set; }
+    internal bool HasUserInput { get; set; }
     internal string? ParentSessionId { get; set; }
+    internal List<SubagentInvocation> SubagentInvocations { get; } = [];
+    internal List<string> SpawnedSubagentIds { get; } = [];
     internal DateTimeOffset LastActivity { get; private set; }
     internal SessionRunState State { get; private set; }
     internal SessionTokenUsage? CodexLastTotal { get; set; }
     internal long? CodexLastTotalCount { get; set; }
+
+    internal readonly record struct SubagentInvocation(string? Role, string? TypeName, string? Prompt);
 
     private readonly List<string> _pendingTools = [];
     private readonly HashSet<string> _pendingToolResults = new(StringComparer.Ordinal);

@@ -522,6 +522,97 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.False(Assert.Single(logs, l => l.Id == "cli-id").IsNonInteractive);
     }
 
+    [Fact]
+    public void AntigravityLinksSubagentsToParentAndUsesRoleOrPromptTitle()
+    {
+        const string parentId = "3013bc5e-d326-4754-b85b-4d5121accfff";
+        const string childOneId = "a9c6d218-43f3-4dc4-9496-c1bd632a42b4";
+        const string childTwoId = "f221a3ce-bc07-405b-8554-7a27fbc7469d";
+        const string orphanChildId = "263b4369-512b-49ef-8dad-4ac0c41a945a";
+
+        var parentTranscript = Transcript(parentId);
+        var childOneTranscript = Transcript(childOneId);
+        var childTwoTranscript = Transcript(childTwoId);
+        var orphanTranscript = Transcript(orphanChildId);
+        File.WriteAllText(MakePath(AntigravityRoot, "annotations", parentId + ".pbtxt"), "title: \"Start Performing Backlog Tasks\"\n");
+
+        Append(parentTranscript,
+            Agy("USER_INPUT", Now, "<USER_REQUEST>\nRun backlog\n</USER_REQUEST>"),
+            Agy("PLANNER_RESPONSE", Now.AddSeconds(1), model: "gemini-4-neon-medium", fresh: 200, output: 50, calls:
+            [
+                new
+                {
+                    name = "invoke_subagent",
+                    args = new
+                    {
+                        Role = "\"B-01 Cursor Trail Worker\"",
+                        TypeName = "\"self\"",
+                        Prompt = "\"Implement B-01 cursor trail in ScrabbleBoardView.\""
+                    }
+                },
+                new
+                {
+                    name = "invoke_subagent",
+                    args = new
+                    {
+                        Role = "\"Sunny Beach Backdrop Artist\"",
+                        TypeName = "\"image-generator\"",
+                        Prompt = "\"Generate sunny daytime beach backdrop image.\""
+                    }
+                }
+            ]),
+            // Reverse creation order to verify prompt-based matching beats positional order.
+            Agy("GENERIC", Now.AddSeconds(2), $"Created the following subagent:\n{{\n  \"conversationId\":  \"{childTwoId}\"\n}}"),
+            Agy("GENERIC", Now.AddSeconds(3), $"Created the following subagent:\n{{\n  \"conversationId\":  \"{childOneId}\"\n}}"),
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(10),
+                $"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-27T12:00:10Z sender={childOneId} priority=MESSAGE_PRIORITY_HIGH content=STATUS: DONE\n</SYSTEM_MESSAGE>"));
+
+        Append(childOneTranscript,
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(3), "<SYSTEM_MESSAGE>\nSessionStart hook reminder\n</SYSTEM_MESSAGE>"),
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(4),
+                $"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-27T12:00:04Z sender={parentId} priority=MESSAGE_PRIORITY_HIGH content=Implement B-01 cursor trail in ScrabbleBoardView.\n</SYSTEM_MESSAGE>"),
+            Agy("PLANNER_RESPONSE", Now.AddSeconds(5), model: "gemini-4-neon-medium", fresh: 100, output: 30),
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(6),
+                $"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-27T12:00:06Z sender={childOneId}/task-18 priority=MESSAGE_PRIORITY_HIGH content=Task finished\n</SYSTEM_MESSAGE>"));
+
+        Append(childTwoTranscript,
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(4),
+                $"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-27T12:00:04Z sender={parentId} priority=MESSAGE_PRIORITY_HIGH content=Generate sunny daytime beach backdrop image.\n</SYSTEM_MESSAGE>"),
+            Agy("PLANNER_RESPONSE", Now.AddSeconds(5), model: "gemini-4-neon-medium", fresh: 100, output: 30));
+
+        Append(orphanTranscript,
+            Agy("SYSTEM_MESSAGE", Now.AddSeconds(4),
+                "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-27T12:00:04Z sender=missing-parent-id priority=MESSAGE_PRIORITY_HIGH content=Read-only audit of repository layout\n</SYSTEM_MESSAGE>"),
+            Agy("PLANNER_RESPONSE", Now.AddSeconds(5), model: "gemini-4-neon-medium", fresh: 100, output: 30));
+
+        var logs = new AntigravityTranscriptReader(AntigravityRoot).ReadSessions();
+
+        var parent = Assert.Single(logs, l => l.Id == parentId);
+        Assert.False(parent.IsSubagent);
+        Assert.False(parent.IsNonInteractive);
+        Assert.Null(parent.ParentSessionId);
+        Assert.Equal("Start Performing Backlog Tasks", parent.Title);
+
+        var childOne = Assert.Single(logs, l => l.Id == childOneId);
+        Assert.True(childOne.IsSubagent);
+        Assert.True(childOne.IsNonInteractive);
+        Assert.Equal(parentId, childOne.ParentSessionId);
+        Assert.Equal("B-01 Cursor Trail Worker", childOne.Title);
+        Assert.Equal("Implement B-01 cursor trail in ScrabbleBoardView.", Assert.Single(childOne.Prompts).Text);
+
+        var childTwo = Assert.Single(logs, l => l.Id == childTwoId);
+        Assert.True(childTwo.IsSubagent);
+        Assert.True(childTwo.IsNonInteractive);
+        Assert.Equal(parentId, childTwo.ParentSessionId);
+        Assert.Equal("Sunny Beach Backdrop Artist", childTwo.Title);
+
+        var orphan = Assert.Single(logs, l => l.Id == orphanChildId);
+        Assert.True(orphan.IsSubagent);
+        Assert.True(orphan.IsNonInteractive);
+        Assert.Equal("missing-parent-id", orphan.ParentSessionId);
+        Assert.Equal("Read-only audit of repository layout", orphan.Title);
+    }
+
     private SessionMonitorService Monitor(ManualClock clock, params ISessionTelemetrySource[] sources) =>
         new(sources, History, clock);
 

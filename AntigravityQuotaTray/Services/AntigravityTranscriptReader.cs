@@ -17,8 +17,13 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
     public string WatchRoot { get; } = Path.GetFullPath(antigravityDirectory ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity"));
 
-    public IReadOnlyList<SessionTelemetryLog> ReadSessions() =>
-        SessionLogReader.Read(FindTranscripts, _cursors, Project, Parse);
+    public IReadOnlyList<SessionTelemetryLog> ReadSessions()
+    {
+        var titledByAnnotation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sessions = SessionLogReader.Read(FindTranscripts, _cursors,
+            (file, cursor) => Project(file, cursor, titledByAnnotation), Parse);
+        return EnrichSubagents(sessions, titledByAnnotation);
+    }
 
     private FileInfo[] FindTranscripts()
     {
@@ -38,7 +43,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             .ToArray();
     }
 
-    private SessionTelemetryLog? Project(FileInfo file, SessionLogReader.Cursor cursor)
+    private SessionTelemetryLog? Project(FileInfo file, SessionLogReader.Cursor cursor, HashSet<string> titledByAnnotation)
     {
         var logs = file.Directory!;
         var id = logs.Parent!.Parent!.Name;
@@ -67,9 +72,158 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
 
         var annotation = Path.Combine(WatchRoot, "annotations", id + ".pbtxt");
         var (title, archived) = ReadAnnotation(annotation);
+        if (title is not null)
+        {
+            titledByAnnotation.Add(id);
+        }
+
         return title is null && !archived
             ? session
             : session with { Title = title ?? session.Title, IsArchived = archived };
+    }
+
+    private IReadOnlyList<SessionTelemetryLog> EnrichSubagents(IReadOnlyList<SessionTelemetryLog> sessions,
+        HashSet<string> titledByAnnotation)
+    {
+        var invocationsByParent = new Dictionary<string, IReadOnlyList<SessionLogBuilder.SubagentInvocation>>(StringComparer.OrdinalIgnoreCase);
+        var spawnedBy = new Dictionary<string, (string ParentId, int SpawnIndex)>(StringComparer.OrdinalIgnoreCase);
+
+        lock (_cursors)
+        {
+            foreach (var cursor in _cursors.Values)
+            {
+                var parentId = cursor.Snapshot?.Id;
+                if (string.IsNullOrWhiteSpace(parentId))
+                {
+                    continue;
+                }
+
+                if (cursor.Builder.SubagentInvocations.Count > 0)
+                {
+                    invocationsByParent[parentId] = cursor.Builder.SubagentInvocations.ToArray();
+                }
+
+                for (var i = 0; i < cursor.Builder.SpawnedSubagentIds.Count; i++)
+                {
+                    var childId = cursor.Builder.SpawnedSubagentIds[i];
+                    if (!string.Equals(childId, parentId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        spawnedBy.TryAdd(childId, (parentId, i));
+                    }
+                }
+            }
+        }
+
+        if (invocationsByParent.Count == 0 && spawnedBy.Count == 0)
+        {
+            return sessions;
+        }
+
+        List<SessionTelemetryLog>? updated = null;
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            var session = sessions[i];
+            var hasSpawn = spawnedBy.TryGetValue(session.Id, out var spawn);
+            var parentId = session.ParentSessionId ?? (hasSpawn ? spawn.ParentId : null);
+            var isSubagent = session.IsSubagent || hasSpawn;
+            if (!isSubagent)
+            {
+                continue;
+            }
+
+            var resolvedTitle = session.Title;
+            if (!titledByAnnotation.Contains(session.Id) &&
+                parentId is not null &&
+                invocationsByParent.TryGetValue(parentId, out var invocations) &&
+                invocations.Count > 0)
+            {
+                var invocation = MatchInvocation(session, invocations, hasSpawn ? spawn.SpawnIndex : null);
+                if (invocation is { } matched)
+                {
+                    var roleTitle = SessionLogBuilder.CleanTitle(matched.Role);
+                    if (roleTitle is not null)
+                    {
+                        resolvedTitle = roleTitle;
+                    }
+                    else if (string.Equals(resolvedTitle, session.Id, StringComparison.OrdinalIgnoreCase) &&
+                             SessionLogBuilder.CleanTitle(matched.TypeName) is { } typeTitle)
+                    {
+                        resolvedTitle = typeTitle;
+                    }
+                }
+            }
+
+            if (session.IsSubagent && session.IsNonInteractive &&
+                string.Equals(session.ParentSessionId, parentId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(session.Title, resolvedTitle, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            updated ??= [.. sessions];
+            updated[i] = session with
+            {
+                Title = resolvedTitle,
+                IsSubagent = true,
+                IsNonInteractive = true,
+                ParentSessionId = parentId
+            };
+        }
+
+        return updated?.AsReadOnly() ?? sessions;
+    }
+
+    private static SessionLogBuilder.SubagentInvocation? MatchInvocation(SessionTelemetryLog session,
+        IReadOnlyList<SessionLogBuilder.SubagentInvocation> invocations, int? spawnIndex)
+    {
+        var childPrompt = NormalizePromptForMatch(session.Prompts.FirstOrDefault()?.Text);
+        if (childPrompt.Length > 0)
+        {
+            foreach (var invocation in invocations)
+            {
+                var parentPrompt = NormalizePromptForMatch(invocation.Prompt);
+                if (PromptsMatch(childPrompt, parentPrompt))
+                {
+                    return invocation;
+                }
+            }
+        }
+
+        if (spawnIndex is int index && index >= 0 && index < invocations.Count)
+        {
+            return invocations[index];
+        }
+
+        return invocations.Count == 1 ? invocations[0] : null;
+    }
+
+    private static string NormalizePromptForMatch(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var collapsed = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return collapsed.TrimEnd('.', '…').Trim();
+    }
+
+    private static bool PromptsMatch(string childPrompt, string parentPrompt)
+    {
+        if (childPrompt.Length == 0 || parentPrompt.Length == 0)
+        {
+            return false;
+        }
+
+        if (string.Equals(childPrompt, parentPrompt, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var minLength = Math.Min(childPrompt.Length, parentPrompt.Length);
+        return minLength >= 20 &&
+            (childPrompt.StartsWith(parentPrompt, StringComparison.Ordinal) ||
+             parentPrompt.StartsWith(childPrompt, StringComparison.Ordinal));
     }
 
     private static DateTimeOffset StreamActivity(string path)
@@ -94,6 +248,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         switch (type)
         {
             case "USER_INPUT":
+                log.HasUserInput = true;
                 var prompt = SessionLogReader.Content(record.Property("content")) ?? record.Text("text") ?? "";
                 log.ChangeModel(record.Text("model"));
                 log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
@@ -116,9 +271,35 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                     log.Compact(timestamp);
                 }
                 break;
+            case "SYSTEM_MESSAGE":
+                var systemContent = SessionLogReader.Content(record.Property("content")) ?? record.Text("text");
+                if (TryParseAgentMessage(systemContent, out var sender, out var agentPrompt))
+                {
+                    if (!log.HasUserInput && log.ParentSessionId is null)
+                    {
+                        log.IsSubagent = true;
+                        log.IsNonInteractive = true;
+                        log.ParentSessionId = sender;
+                        log.StartPrompt(agentPrompt, timestamp);
+                    }
+                    else if (log.IsSubagent && string.Equals(log.ParentSessionId, sender, StringComparison.OrdinalIgnoreCase))
+                    {
+                        log.StartPrompt(agentPrompt, timestamp);
+                    }
+                }
+                break;
             case "GENERIC":
                 log.Think(timestamp);
                 log.RecordCommand(timestamp, Command(record));
+                if (record.Text("content") is { } genericContent &&
+                    CreatedSubagentPattern().Match(genericContent) is { Success: true } createdSubagent)
+                {
+                    var childId = createdSubagent.Groups["id"].Value.Trim();
+                    if (childId.Length > 0 && !log.SpawnedSubagentIds.Contains(childId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        log.SpawnedSubagentIds.Add(childId);
+                    }
+                }
                 if (record.Text("subtype") is "compact" or "context_compacted")
                 {
                     log.Compact(timestamp);
@@ -136,9 +317,15 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                     foreach (var call in calls.EnumerateArray())
                     {
                         var function = call.Property("function");
-                        tools.Add(call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ??
-                            SessionLogReader.Content(call) ?? "tool");
+                        var toolName = call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ??
+                            SessionLogReader.Content(call) ?? "tool";
+                        tools.Add(toolName);
                         log.RecordCommand(timestamp, Command(call) ?? Command(function));
+                        if (string.Equals(toolName, "invoke_subagent", StringComparison.OrdinalIgnoreCase) &&
+                            TryParseSubagentInvocation(call, function) is { } invocation)
+                        {
+                            log.SubagentInvocations.Add(invocation);
+                        }
                     }
                 }
                 log.AddTurn(timestamp, usage, tools.AsReadOnly(), hasThinking: !string.IsNullOrWhiteSpace(record.Text("thinking")));
@@ -296,7 +483,117 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             _ => -1
         };
 
+    private static bool TryParseAgentMessage(string? content, out string sender, out string message)
+    {
+        sender = string.Empty;
+        message = string.Empty;
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return false;
+        }
+
+        var match = AgentMessagePattern().Match(content);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var parsedSender = match.Groups["sender"].Value.Trim();
+        if (parsedSender.Length == 0 || parsedSender.Contains('/'))
+        {
+            return false;
+        }
+
+        var body = match.Groups["content"].Value;
+        const string closingTag = "</SYSTEM_MESSAGE>";
+        var closingIndex = body.LastIndexOf(closingTag, StringComparison.OrdinalIgnoreCase);
+        if (closingIndex >= 0 && string.IsNullOrWhiteSpace(body[(closingIndex + closingTag.Length)..]))
+        {
+            body = body[..closingIndex];
+        }
+
+        sender = parsedSender;
+        message = body.Trim();
+        return true;
+    }
+
+    private static SessionLogBuilder.SubagentInvocation? TryParseSubagentInvocation(JsonElement call, JsonElement function)
+    {
+        var args = call.Property("args");
+        if (args.ValueKind == JsonValueKind.Undefined)
+        {
+            args = call.Property("arguments");
+        }
+
+        if (args.ValueKind == JsonValueKind.Undefined)
+        {
+            args = function.Property("arguments");
+        }
+
+        if (args.ValueKind == JsonValueKind.String)
+        {
+            var raw = args.GetString();
+            if (!string.IsNullOrWhiteSpace(raw) && raw.TrimStart().StartsWith('{'))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(raw);
+                    return ReadSubagentInvocation(doc.RootElement);
+                }
+                catch (JsonException)
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        return args.ValueKind == JsonValueKind.Object ? ReadSubagentInvocation(args) : null;
+    }
+
+    private static SessionLogBuilder.SubagentInvocation? ReadSubagentInvocation(JsonElement args)
+    {
+        var role = UnwrapJsonString(args.Text("Role") ?? args.Text("role"));
+        var typeName = UnwrapJsonString(args.Text("TypeName") ?? args.Text("type_name") ?? args.Text("typeName"));
+        var prompt = UnwrapJsonString(args.Text("Prompt") ?? args.Text("prompt"));
+        return string.IsNullOrWhiteSpace(role) && string.IsNullOrWhiteSpace(typeName) && string.IsNullOrWhiteSpace(prompt)
+            ? null
+            : new SessionLogBuilder.SubagentInvocation(role, typeName, prompt);
+    }
+
+    private static string? UnwrapJsonString(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<string>(trimmed);
+            }
+            catch (JsonException)
+            {
+                // Fall back to the raw value if it is not a valid JSON string literal.
+            }
+        }
+
+        return raw;
+    }
+
     [GeneratedRegex("""(?<comment>\#[^\r\n]*|//[^\r\n]*)|(?<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|[A-Za-z_][A-Za-z_0-9]*|[^\s]""",
         RegexOptions.CultureInvariant)]
     private static partial Regex AnnotationTokens();
+
+    [GeneratedRegex(@"\[Message\]\s+timestamp=\S+\s+sender=(?<sender>\S+)\s+(?:priority=\S+\s+)?content=(?<content>.*)",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex AgentMessagePattern();
+
+    [GeneratedRegex(@"Created the following subagent:\s*\{[^{}]*""conversationId""\s*:\s*""(?<id>[^""]+)""",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex CreatedSubagentPattern();
 }
