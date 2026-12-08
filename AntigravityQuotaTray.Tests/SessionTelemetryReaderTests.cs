@@ -664,6 +664,96 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.Null(AntigravityConversationDbReader.TryParseParentCascadeId([0xFF, 0xFF]));
     }
 
+    [Fact]
+    public void AntigravitySideQuestionsInheritParentArchiveStatusAndTitles()
+    {
+        const string parentId = "11bbf443-b631-4449-bf93-aefa6d15c7b3";
+        const string untitledSideId = "11901362-c154-4ec9-97a6-15e7bac6b9e1";
+        const string titledSideId = "22901362-c154-4ec9-97a6-15e7bac6b9e2";
+
+        Append(Transcript(parentId),
+            Agy("USER_INPUT", Now.AddMinutes(-5), "Main chat prompt"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-4), "Main reply", "gemini-4-neon-medium", 500, 0, 100));
+        Append(Transcript(untitledSideId),
+            Agy("USER_INPUT", Now.AddMinutes(-2), "Raw side question prompt"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-1), "Side reply", "gemini-4-neon-medium", 300, 0, 80));
+        Append(Transcript(titledSideId),
+            Agy("USER_INPUT", Now.AddMinutes(-2), "Another side prompt"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-1), "Another reply", "gemini-4-neon-medium", 300, 0, 80));
+
+        var parentAnnotation = MakePath(AntigravityRoot, "annotations", parentId + ".pbtxt");
+        File.WriteAllText(parentAnnotation, $$"""
+            title:"Managing Side Chats and Models"
+            side_question_cascade_ids:"{{untitledSideId}}"
+            side_question_cascade_ids:"{{titledSideId}}"
+            side_question_titles:{key:"{{untitledSideId}}" value:"AI Mention Chat References Explained"}
+            side_question_titles:{key:"{{titledSideId}}" value:"Ignored Parent Side Title"}
+            plan_execute:true
+            """);
+        File.WriteAllText(MakePath(AntigravityRoot, "annotations", untitledSideId + ".pbtxt"), "plan_execute:true");
+        File.WriteAllText(MakePath(AntigravityRoot, "annotations", titledSideId + ".pbtxt"), "title:\"Custom Side Title\" plan_execute:true");
+
+        using var monitor = Monitor(new ManualClock(Now), new AntigravityTranscriptReader(AntigravityRoot));
+        var active = monitor.Refresh();
+
+        var untitledSide = Assert.Single(active.Sessions, s => s.Id == untitledSideId);
+        Assert.Equal("AI Mention Chat References Explained", untitledSide.Title);
+        Assert.Equal(parentId, untitledSide.Log.ParentSessionId);
+        Assert.False(untitledSide.Log.IsArchived);
+
+        var titledSide = Assert.Single(active.Sessions, s => s.Id == titledSideId);
+        Assert.Equal("Custom Side Title", titledSide.Title);
+        Assert.Equal(parentId, titledSide.Log.ParentSessionId);
+        Assert.False(titledSide.Log.IsArchived);
+
+        var activeTree = SessionPopupState.Sessions(active, new(true, false), null, SessionWindow.Last15Minutes);
+        var parentRow = Assert.Single(activeTree, row => row.Session.Id == parentId);
+        Assert.Equal(SessionKey.From(parentRow.Session), Assert.Single(activeTree, row => row.Session.Id == untitledSideId).Parent);
+        Assert.Equal(SessionKey.From(parentRow.Session), Assert.Single(activeTree, row => row.Session.Id == titledSideId).Parent);
+
+        File.WriteAllText(parentAnnotation, $$"""
+            title:"Managing Side Chats and Models"
+            archived:true
+            side_question_cascade_ids:"{{untitledSideId}}"
+            side_question_cascade_ids:"{{titledSideId}}"
+            side_question_titles:{key:"{{untitledSideId}}" value:"AI Mention Chat References Explained"}
+            plan_execute:true
+            """);
+
+        var archived = monitor.Refresh();
+        Assert.True(Assert.Single(archived.Sessions, s => s.Id == parentId).Log.IsArchived);
+        Assert.True(Assert.Single(archived.Sessions, s => s.Id == untitledSideId).Log.IsArchived);
+        Assert.True(Assert.Single(archived.Sessions, s => s.Id == titledSideId).Log.IsArchived);
+        Assert.Empty(SessionPopupState.Sessions(archived, new(true, false), null, SessionWindow.Last15Minutes));
+    }
+
+    [Fact]
+    public void AntigravitySideQuestionInheritsArchiveEvenWhenParentTranscriptIsMissing()
+    {
+        const string parentId = "33bbf443-b631-4449-bf93-aefa6d15c7b3";
+        const string sideId = "44901362-c154-4ec9-97a6-15e7bac6b9e4";
+
+        Append(Transcript(sideId),
+            Agy("USER_INPUT", Now.AddMinutes(-2), "Orphan side prompt"),
+            Agy("PLANNER_RESPONSE", Now.AddMinutes(-1), "Reply", "gemini-4-neon-medium", 300, 0, 80));
+        WriteConversationDb(sideId, BuildParentRefProtobuf("17ab9ab7-389e-4e1a-a4b2-7568b39f1122", 12, parentId));
+        File.WriteAllText(MakePath(AntigravityRoot, "annotations", parentId + ".pbtxt"), $$"""
+            title:"Archived Parent Without Transcript"
+            archived:true
+            side_question_cascade_ids:"{{sideId}}"
+            side_question_titles:{key:"{{sideId}}" value:"Side Chat Title From Parent"}
+            """);
+        File.WriteAllText(MakePath(AntigravityRoot, "annotations", sideId + ".pbtxt"), "plan_execute:true");
+
+        using var monitor = Monitor(new ManualClock(Now), new AntigravityTranscriptReader(AntigravityRoot));
+        var snapshot = monitor.Refresh();
+
+        var side = Assert.Single(snapshot.Sessions, s => s.Id == sideId);
+        Assert.True(side.Log.IsArchived);
+        Assert.Equal("Side Chat Title From Parent", side.Title);
+        Assert.Empty(SessionPopupState.Sessions(snapshot, new(true, false), null, SessionWindow.Last15Minutes));
+    }
+
     private void WriteConversationDb(string sessionId, byte[] parentRefBlob)
     {
         const int pageSize = 4096;

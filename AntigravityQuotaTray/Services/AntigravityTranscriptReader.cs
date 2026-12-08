@@ -17,6 +17,14 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
     private readonly record struct ParentRefCacheEntry(
         long DbLength, DateTime DbWriteUtc, long WalLength, DateTime WalWriteUtc, string? ParentId);
 
+    private readonly record struct AnnotationMetadata(
+        string? Title,
+        bool Archived,
+        IReadOnlyList<string>? SideQuestionIds,
+        IReadOnlyDictionary<string, string>? SideQuestionTitles);
+
+    private readonly record struct SideQuestionMetadata(string ParentId, bool ParentArchived, string? Title);
+
     public AiProvider Provider => AiProvider.Antigravity;
     public string WatchRoot { get; } = Path.GetFullPath(antigravityDirectory ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity"));
@@ -24,9 +32,11 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
     public IReadOnlyList<SessionTelemetryLog> ReadSessions()
     {
         var titledByAnnotation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenAnnotations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sideQuestions = new Dictionary<string, SideQuestionMetadata>(StringComparer.OrdinalIgnoreCase);
         var sessions = SessionLogReader.Read(FindTranscripts, _cursors,
-            (file, cursor) => Project(file, cursor, titledByAnnotation), Parse);
-        return EnrichSubagents(sessions, titledByAnnotation);
+            (file, cursor) => Project(file, cursor, titledByAnnotation, seenAnnotations, sideQuestions), Parse);
+        return EnrichRelatedSessions(sessions, titledByAnnotation, seenAnnotations, sideQuestions);
     }
 
     private FileInfo[] FindTranscripts()
@@ -47,7 +57,9 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             .ToArray();
     }
 
-    private SessionTelemetryLog? Project(FileInfo file, SessionLogReader.Cursor cursor, HashSet<string> titledByAnnotation)
+    private SessionTelemetryLog? Project(FileInfo file, SessionLogReader.Cursor cursor,
+        HashSet<string> titledByAnnotation, HashSet<string> seenAnnotations,
+        Dictionary<string, SideQuestionMetadata> sideQuestions)
     {
         var logs = file.Directory!;
         var id = logs.Parent!.Parent!.Name;
@@ -74,9 +86,11 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             };
         }
 
-        var annotation = Path.Combine(WatchRoot, "annotations", id + ".pbtxt");
-        var (title, archived) = ReadAnnotation(annotation);
-        if (title is not null)
+        var annotationPath = Path.Combine(WatchRoot, "annotations", id + ".pbtxt");
+        var annotation = ReadAnnotation(annotationPath);
+        seenAnnotations.Add(id);
+        RegisterSideQuestions(id, annotation, sideQuestions);
+        if (annotation.Title is not null)
         {
             titledByAnnotation.Add(id);
         }
@@ -87,14 +101,64 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             parentId = ReadForkParentId(id);
         }
 
-        return title is null && !archived && parentId is null
+        return annotation.Title is null && !annotation.Archived && parentId is null
             ? session
             : session with
             {
-                Title = title ?? session.Title,
-                IsArchived = archived,
+                Title = annotation.Title ?? session.Title,
+                IsArchived = annotation.Archived,
                 ParentSessionId = parentId ?? session.ParentSessionId
             };
+    }
+
+    private static void RegisterSideQuestions(string parentId, AnnotationMetadata annotation,
+        Dictionary<string, SideQuestionMetadata> sideQuestions)
+    {
+        if (annotation.SideQuestionIds is not null)
+        {
+            foreach (var childId in annotation.SideQuestionIds)
+            {
+                if (string.IsNullOrWhiteSpace(childId) ||
+                    string.Equals(childId, parentId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string? sideTitle = null;
+                annotation.SideQuestionTitles?.TryGetValue(childId, out sideTitle);
+                MergeSideQuestion(sideQuestions, childId, parentId, annotation.Archived, sideTitle);
+            }
+        }
+
+        if (annotation.SideQuestionTitles is not null)
+        {
+            foreach (var (childId, sideTitle) in annotation.SideQuestionTitles)
+            {
+                if (string.IsNullOrWhiteSpace(childId) ||
+                    string.Equals(childId, parentId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                MergeSideQuestion(sideQuestions, childId, parentId, annotation.Archived, sideTitle);
+            }
+        }
+    }
+
+    private static void MergeSideQuestion(Dictionary<string, SideQuestionMetadata> sideQuestions,
+        string childId, string parentId, bool parentArchived, string? title)
+    {
+        if (sideQuestions.TryGetValue(childId, out var existing))
+        {
+            sideQuestions[childId] = existing with
+            {
+                ParentArchived = existing.ParentArchived || parentArchived,
+                Title = existing.Title ?? title
+            };
+            return;
+        }
+
+        sideQuestions[childId] = new SideQuestionMetadata(parentId, parentArchived, title);
     }
 
     private string? ReadForkParentId(string sessionId)
@@ -131,9 +195,20 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         return parentId;
     }
 
-    private IReadOnlyList<SessionTelemetryLog> EnrichSubagents(IReadOnlyList<SessionTelemetryLog> sessions,
-        HashSet<string> titledByAnnotation)
+    private IReadOnlyList<SessionTelemetryLog> EnrichRelatedSessions(IReadOnlyList<SessionTelemetryLog> sessions,
+        HashSet<string> titledByAnnotation, HashSet<string> seenAnnotations,
+        Dictionary<string, SideQuestionMetadata> sideQuestions)
     {
+        foreach (var session in sessions)
+        {
+            if (session.ParentSessionId is { } parentId && !session.IsSubagent &&
+                !sideQuestions.ContainsKey(session.Id) && seenAnnotations.Add(parentId))
+            {
+                var parentAnnotation = ReadAnnotation(Path.Combine(WatchRoot, "annotations", parentId + ".pbtxt"));
+                RegisterSideQuestions(parentId, parentAnnotation, sideQuestions);
+            }
+        }
+
         var invocationsByParent = new Dictionary<string, IReadOnlyList<SessionLogBuilder.SubagentInvocation>>(StringComparer.OrdinalIgnoreCase);
         var spawnedBy = new Dictionary<string, (string ParentId, int SpawnIndex)>(StringComparer.OrdinalIgnoreCase);
 
@@ -163,7 +238,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             }
         }
 
-        if (invocationsByParent.Count == 0 && spawnedBy.Count == 0)
+        if (invocationsByParent.Count == 0 && spawnedBy.Count == 0 && sideQuestions.Count == 0)
         {
             return sessions;
         }
@@ -173,14 +248,36 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         {
             var session = sessions[i];
             var hasSpawn = spawnedBy.TryGetValue(session.Id, out var spawn);
-            var parentId = session.ParentSessionId ?? (hasSpawn ? spawn.ParentId : null);
+            var hasSideQuestion = sideQuestions.TryGetValue(session.Id, out var sideQuestion);
+            var parentId = session.ParentSessionId ?? (hasSpawn ? spawn.ParentId : hasSideQuestion ? sideQuestion.ParentId : null);
             var isSubagent = session.IsSubagent || hasSpawn;
+            var isArchived = session.IsArchived || (hasSideQuestion && IsSideQuestionAncestorArchived(session.Id, sideQuestions));
+            var resolvedTitle = session.Title;
+
             if (!isSubagent)
             {
+                if (hasSideQuestion && !titledByAnnotation.Contains(session.Id) && sideQuestion.Title is not null)
+                {
+                    resolvedTitle = sideQuestion.Title;
+                }
+
+                if (session.IsArchived == isArchived &&
+                    string.Equals(session.ParentSessionId, parentId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(session.Title, resolvedTitle, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                updated ??= [.. sessions];
+                updated[i] = session with
+                {
+                    Title = resolvedTitle,
+                    IsArchived = isArchived,
+                    ParentSessionId = parentId
+                };
                 continue;
             }
 
-            var resolvedTitle = session.Title;
             if (!titledByAnnotation.Contains(session.Id) &&
                 parentId is not null &&
                 invocationsByParent.TryGetValue(parentId, out var invocations) &&
@@ -203,6 +300,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             }
 
             if (session.IsSubagent && session.IsNonInteractive &&
+                session.IsArchived == isArchived &&
                 string.Equals(session.ParentSessionId, parentId, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(session.Title, resolvedTitle, StringComparison.Ordinal))
             {
@@ -213,6 +311,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             updated[i] = session with
             {
                 Title = resolvedTitle,
+                IsArchived = isArchived,
                 IsSubagent = true,
                 IsNonInteractive = true,
                 ParentSessionId = parentId
@@ -220,6 +319,30 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         }
 
         return updated?.AsReadOnly() ?? sessions;
+    }
+
+    private static bool IsSideQuestionAncestorArchived(string sessionId,
+        Dictionary<string, SideQuestionMetadata> sideQuestions)
+    {
+        HashSet<string>? visited = null;
+        var current = sessionId;
+        while (sideQuestions.TryGetValue(current, out var info))
+        {
+            if (info.ParentArchived)
+            {
+                return true;
+            }
+
+            visited ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sessionId };
+            if (!visited.Add(info.ParentId))
+            {
+                break;
+            }
+
+            current = info.ParentId;
+        }
+
+        return false;
     }
 
     private static SessionLogBuilder.SubagentInvocation? MatchInvocation(SessionTelemetryLog session,
@@ -395,7 +518,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
         SessionToolCommand.Read(value.Property("input")) ?? SessionToolCommand.Read(value.Property("args")) ??
         SessionToolCommand.Read(value.Property("parameters"));
 
-    private static (string? Title, bool Archived) ReadAnnotation(string path)
+    private static AnnotationMetadata ReadAnnotation(string path)
     {
         if (!File.Exists(path))
         {
@@ -409,39 +532,137 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             var tokens = AnnotationTokens().Matches(reader.ReadToEnd()).Where(match => !match.Groups["comment"].Success).ToArray();
             string? title = null;
             var archived = false;
+            List<string>? sideQuestionIds = null;
+            Dictionary<string, string>? sideQuestionTitles = null;
             var depth = 0;
             for (var i = 0; i < tokens.Length; i++)
             {
                 var field = tokens[i].Value;
                 if (field is "{" or "<" or "[")
+                {
                     depth++;
-                else if (field is "}" or ">" or "]")
+                    continue;
+                }
+
+                if (field is "}" or ">" or "]")
+                {
                     depth--;
+                    continue;
+                }
+
+                if (depth != 0)
+                {
+                    continue;
+                }
+
+                if (field == "side_question_titles")
+                {
+                    var openIndex = i + 1;
+                    if (openIndex < tokens.Length && tokens[openIndex].Value == ":")
+                    {
+                        openIndex++;
+                    }
+
+                    if (openIndex < tokens.Length && tokens[openIndex].Value is "{" or "<")
+                    {
+                        string? key = null;
+                        string? value = null;
+                        var blockDepth = 1;
+                        var j = openIndex + 1;
+                        while (j < tokens.Length && blockDepth > 0)
+                        {
+                            var inner = tokens[j].Value;
+                            if (inner is "{" or "<" or "[")
+                            {
+                                blockDepth++;
+                                j++;
+                                continue;
+                            }
+
+                            if (inner is "}" or ">" or "]")
+                            {
+                                blockDepth--;
+                                j++;
+                                continue;
+                            }
+
+                            if (blockDepth == 1 && j + 2 < tokens.Length && tokens[j + 1].Value == ":" &&
+                                tokens[j + 2].Groups["quoted"].Success)
+                            {
+                                var next = j + 2;
+                                var decoded = ReadQuotedValue(tokens, ref next);
+                                if (inner == "key")
+                                {
+                                    key = decoded.Trim();
+                                }
+                                else if (inner == "value")
+                                {
+                                    value = SessionLogBuilder.CleanTitle(decoded);
+                                }
+
+                                j = next;
+                                continue;
+                            }
+
+                            j++;
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(key) && value is not null)
+                        {
+                            sideQuestionTitles ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                            sideQuestionTitles[key] = value;
+                        }
+
+                        i = j - 1;
+                        continue;
+                    }
+                }
 
                 if (i + 2 >= tokens.Length || tokens[i + 1].Value != ":")
+                {
                     continue;
+                }
 
-                if (depth == 0 && field == "archived")
+                if (field == "archived")
+                {
                     archived = tokens[i + 2].Value == "true";
-
-                if (title is not null || field != "title" || !tokens[i + 2].Groups["quoted"].Success)
-                {
-                    continue;
                 }
-
-                using var bytes = new MemoryStream();
-                for (var j = i + 2; j < tokens.Length && tokens[j].Groups["quoted"].Success; j++)
+                else if (field == "title" && title is null && tokens[i + 2].Groups["quoted"].Success)
                 {
-                    DecodeQuoted(tokens[j].Value, bytes);
+                    var next = i + 2;
+                    title = SessionLogBuilder.CleanTitle(ReadQuotedValue(tokens, ref next));
+                    i = next - 1;
                 }
+                else if (field == "side_question_cascade_ids" && tokens[i + 2].Groups["quoted"].Success)
+                {
+                    var next = i + 2;
+                    var childId = ReadQuotedValue(tokens, ref next).Trim();
+                    if (childId.Length > 0)
+                    {
+                        sideQuestionIds ??= [];
+                        sideQuestionIds.Add(childId);
+                    }
 
-                title = SessionLogBuilder.CleanTitle(Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length));
+                    i = next - 1;
+                }
             }
 
-            return (title, archived);
+            return new AnnotationMetadata(title, archived, sideQuestionIds, sideQuestionTitles);
         }
         catch (IOException) { return default; }
         catch (UnauthorizedAccessException) { return default; }
+    }
+
+    private static string ReadQuotedValue(Match[] tokens, ref int index)
+    {
+        using var bytes = new MemoryStream();
+        while (index < tokens.Length && tokens[index].Groups["quoted"].Success)
+        {
+            DecodeQuoted(tokens[index].Value, bytes);
+            index++;
+        }
+
+        return Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length);
     }
 
     private static void DecodeQuoted(string token, Stream output)
