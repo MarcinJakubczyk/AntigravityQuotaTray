@@ -304,10 +304,10 @@ public sealed class SessionPopupTests
         {
             var chart = new HistoryMiniature();
             double[] times = [0, .08, .23, .36, .40, .455, .49, .53, .59, .66, .71, .76, .86, .94, 1];
-            int[] readings = [92, 92, 88, 85, 76, 72, 81, 73, 71, 66, 64, 42, 37, 33, 33];
-            var history = times.Select((time, i) => new HistoryPoint(Now.AddHours(time), null, null, null, null, readings[i] + 1_000))
+            int[] readings = [100, 100, 93, 88, 73, 66, 81, 68, 64, 56, 53, 15, 7, 0, 0];
+            var history = times.Select((time, i) => new HistoryPoint(Now.AddHours(time), readings[i], null, null, null, null))
                 .ToArray();
-            chart.Update(history, Now, Now.AddHours(1), point => point.Cr, autoScale: true);
+            chart.Update(history, Now, Now.AddHours(1), point => point.G5);
             chart.Measure(new Size(86, 19));
             chart.Arrange(new Rect(0, 0, 86, 19));
             var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
@@ -342,6 +342,35 @@ public sealed class SessionPopupTests
                 new(end, latest, null, null, null, null)
             ];
             chart.Update(history, Now, end, point => point.G5);
+            chart.Measure(new Size(86, 19));
+            chart.Arrange(new Rect(0, 0, 86, 19));
+            var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(chart);
+            var pixel = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(82, row, 1, 1), pixel, 4, 0);
+
+            Assert.Equal(255, pixel[3]);
+        });
+    }
+
+    [Theory]
+    [InlineData(2000, 1980, 3)]
+    [InlineData(2000, 2000, 3)]
+    [InlineData(2000, 1000, 10)]
+    [InlineData(2000, 0, 16)]
+    [InlineData(0, 0, 16)]
+    public void HistoryMiniaturePlacesPrepaidCreditsOnZeroBasedScale(int opening, int latest, int row)
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var chart = new HistoryMiniature();
+            var end = Now.AddHours(1);
+            HistoryPoint[] history =
+            [
+                new(Now, null, null, null, null, opening),
+                new(end, null, null, null, null, latest)
+            ];
+            chart.Update(history, Now, end, point => point.Cr, autoScale: true);
             chart.Measure(new Size(86, 19));
             chart.Arrange(new Rect(0, 0, 86, 19));
             var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);

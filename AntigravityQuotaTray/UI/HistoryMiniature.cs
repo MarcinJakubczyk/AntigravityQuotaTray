@@ -41,9 +41,8 @@ public sealed class HistoryMiniature : FrameworkElement
             double high = 100;
             if (autoScale)
             {
-                var values = first.Concat(second).Select(p => p.Value).DefaultIfEmpty();
-                low = values.Min();
-                high = values.Max();
+                var max = first.Concat(second).Select(p => p.Value).DefaultIfEmpty(0).Max();
+                high = Math.Max(10, max);
             }
             var hasData = Draw(first, weekly is null ? Brushes.Goldenrod : Brushes.DeepSkyBlue);
             if (weekly != null)
