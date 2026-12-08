@@ -114,22 +114,66 @@ internal static class SessionPopupState
             }
         }
 
+        var branchActivity = new Dictionary<SessionKey, (bool IsRunning, DateTimeOffset LastActivityUtc)>();
+        var visiting = new HashSet<SessionKey>();
+
         var result = new List<SessionTreeEntry>();
         var roots = eligible.Where(session => !session.Log.IsSubagent &&
             (ParentKey(session) is not { } parent || !byId.ContainsKey(parent))).ToArray();
         var placed = new HashSet<SessionKey>();
-        foreach (var root in roots.Where(session => visible.Contains(Key(session.Provider, session.Id))))
+        foreach (var root in roots
+            .Where(session => visible.Contains(Key(session.Provider, session.Id)))
+            .OrderByDescending(session => BranchActivity(Key(session.Provider, session.Id)).IsRunning)
+            .ThenByDescending(session => BranchActivity(Key(session.Provider, session.Id)).LastActivityUtc))
         {
             AddBranch(root, null);
         }
 
         // An interactive branch still belongs in the list if its ancestors cannot be displayed.
-        foreach (var session in eligible.Where(session => !session.Log.IsSubagent && visible.Contains(Key(session.Provider, session.Id))))
+        foreach (var session in eligible
+            .Where(session => !session.Log.IsSubagent && visible.Contains(Key(session.Provider, session.Id)))
+            .OrderByDescending(session => BranchActivity(Key(session.Provider, session.Id)).IsRunning)
+            .ThenByDescending(session => BranchActivity(Key(session.Provider, session.Id)).LastActivityUtc))
         {
             AddBranch(session, null);
         }
 
         return result;
+
+        (bool IsRunning, DateTimeOffset LastActivityUtc) BranchActivity(SessionKey key)
+        {
+            if (branchActivity.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var session = byId[key];
+            var isRunning = session.IsRunning;
+            var latest = session.LastActivityUtc;
+            if (!visiting.Add(key))
+            {
+                return (isRunning, latest);
+            }
+
+            foreach (var child in children[key])
+            {
+                var childKey = Key(child.Provider, child.Id);
+                if (!visible.Contains(childKey))
+                {
+                    continue;
+                }
+
+                var childActivity = BranchActivity(childKey);
+                isRunning |= childActivity.IsRunning;
+                if (childActivity.LastActivityUtc > latest)
+                {
+                    latest = childActivity.LastActivityUtc;
+                }
+            }
+
+            visiting.Remove(key);
+            return branchActivity[key] = (isRunning, latest);
+        }
 
         void AddBranch(ConversationSession session, SessionKey? parent)
         {
@@ -140,7 +184,10 @@ internal static class SessionPopupState
             }
 
             result.Add(new SessionTreeEntry(session, parent));
-            foreach (var child in children[key].Where(child => visible.Contains(Key(child.Provider, child.Id))))
+            foreach (var child in children[key]
+                .Where(child => visible.Contains(Key(child.Provider, child.Id)))
+                .OrderByDescending(child => BranchActivity(Key(child.Provider, child.Id)).IsRunning)
+                .ThenByDescending(child => BranchActivity(Key(child.Provider, child.Id)).LastActivityUtc))
             {
                 AddBranch(child, SessionKey.From(session));
             }

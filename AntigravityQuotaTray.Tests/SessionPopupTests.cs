@@ -407,11 +407,38 @@ public sealed class SessionPopupTests
         Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes));
         var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last10Minutes);
         Assert.Equal([new(source, null), new(fork, SessionKey.From(source))], entries);
-        Assert.Equal([other, source, fork], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
+        Assert.Equal([source, fork, other], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
             .Select(entry => entry.Session));
         var withoutParent = snapshot with { Sessions = [fork] };
         Assert.Equal(new SessionTreeEntry(fork, null),
             Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes)));
+    }
+
+    [Fact]
+    public void ActiveForkPromotesEntireBranchAboveNewerStandaloneSessions()
+    {
+        var oldParent = Session(AiProvider.Antigravity, "old-parent", Now.AddHours(-5));
+        var runningFork = Session(AiProvider.Antigravity, "running-fork", Now.AddMinutes(-2));
+        runningFork = runningFork with
+        {
+            RunState = SessionRunState.Thinking,
+            Log = runningFork.Log with
+            {
+                ParentSessionId = "old-parent",
+                RunState = SessionRunState.Thinking
+            }
+        };
+        var newerStandalone = Session(AiProvider.Antigravity, "newer-standalone", Now.AddMinutes(-1));
+        var snapshot = new SessionMonitorSnapshot(Now, [newerStandalone, oldParent, runningFork],
+            new Dictionary<AiProvider, QuotaCapacityEstimate>());
+
+        var entries = SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last30Minutes);
+
+        Assert.Equal([oldParent, runningFork, newerStandalone], entries.Select(entry => entry.Session));
+        Assert.Equal(SessionPopupState.MinimumRowOpacity,
+            SessionPopupState.RowOpacity(SessionPopupState.RowActivity(oldParent), Now));
+        Assert.Equal(1,
+            SessionPopupState.RowOpacity(SessionPopupState.RowActivity(runningFork), Now));
     }
 
     [Fact]
@@ -436,7 +463,7 @@ public sealed class SessionPopupTests
                 var rootHeader = Assert.IsType<ToggleButton>(root.Children[0]);
                 var branch = Assert.IsType<StackPanel>(((Border)root.Children[1]).Child);
                 Assert.Equal(2, branch.Children.Count);
-                var parent = Assert.IsType<StackPanel>(branch.Children[1]);
+                var parent = Assert.IsType<StackPanel>(branch.Children[0]);
                 var childBranch = Assert.IsType<StackPanel>(((Border)parent.Children[1]).Child);
                 Assert.Single(childBranch.Children);
                 var child = Assert.IsType<StackPanel>(childBranch.Children[0]);
