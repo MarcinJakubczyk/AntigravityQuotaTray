@@ -23,6 +23,16 @@ public readonly record struct SessionTokenUsage(long Fresh, long Cache, long Out
 
 public readonly record struct QuotaCost(double FiveHourPercent, double WeeklyPercent);
 
+public readonly record struct PrepaidCreditCost(
+    double Credits,
+    double ObservedCredits = 0,
+    double ObservedWeight = 0,
+    double CreditWeight = 0)
+{
+    public bool HasUsage => Credits > 0;
+    public bool IsFullyObserved => ObservedCredits > 0 && ObservedWeight >= CreditWeight - 1e-8;
+}
+
 internal readonly record struct QuotaWeights(double FiveHour, double Weekly);
 
 public sealed record QuotaCapacityEstimate(
@@ -30,9 +40,14 @@ public sealed record QuotaCapacityEstimate(
     double Estimated5hPoolWeightedTokens,
     double EstimatedWeeklyPoolWeightedTokens,
     int FiveHourSampleCount = 0,
-    int WeeklySampleCount = 0)
+    int WeeklySampleCount = 0,
+    double EstimatedWeightedTokensPerCredit = 5_000,
+    int CreditSampleCount = 0)
 {
     public double FiveHourWindowsPerWeek => EstimatedWeeklyPoolWeightedTokens / Estimated5hPoolWeightedTokens;
+
+    public double EstimateCredits(double weightedTokens) =>
+        EstimatedWeightedTokensPerCredit > 0 ? weightedTokens / EstimatedWeightedTokensPerCredit : 0;
 
     public double Estimate5hPercent(SessionTokenUsage tokens, string? model) =>
         Estimate(WeightTokens(Provider, tokens, model)).FiveHourPercent;
@@ -127,6 +142,7 @@ public sealed record UserPromptReceipt(
     internal double ObservedFiveHourWeight { get; init; }
     internal double ObservedWeeklyWeight { get; init; }
     internal QuotaWeights? QuotaWeights { get; init; }
+    internal PrepaidCreditCost PrepaidCredits { get; init; }
 }
 
 public sealed record ConversationSession(
@@ -151,6 +167,7 @@ public sealed record ConversationSession(
     public IReadOnlyList<SessionTurn> Turns => Log.Turns;
     public DateTimeOffset LastActivityUtc => Log.LastActivityUtc;
     internal QuotaWeights? QuotaWeights { get; init; }
+    internal PrepaidCreditCost PrepaidCredits { get; init; }
 }
 
 public sealed record SessionAdvice(

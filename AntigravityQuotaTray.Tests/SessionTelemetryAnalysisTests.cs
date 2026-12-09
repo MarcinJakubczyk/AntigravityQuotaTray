@@ -299,6 +299,80 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.DoesNotContain(Evaluate(Project(log, Now.AddMinutes(3))), entry => entry.Kind == SessionAdviceKind.ToolLoop);
     }
 
+    [Fact]
+    public void AntigravityCalibratesAndAttributesPrepaidCreditsWhenFamilyExhausted()
+    {
+        var prompt = new SessionPrompt(0, "Credit work", Now.AddMinutes(-4), Now.AddMinutes(-2));
+        var geminiLog = Log(AiProvider.Antigravity, [Turn(-3, 20_000, model: "gemini-3-pro-high", index: 0)], [prompt]) with
+        {
+            Id = "agy-gemini"
+        };
+        var claudeLog = Log(AiProvider.Antigravity, [Turn(-3, 10_000, model: "claude-sonnet", index: 0)], [prompt]) with
+        {
+            Id = "agy-claude"
+        };
+        var codexLog = Log(AiProvider.Codex, [Turn(-3, 10_000, model: "gpt-5.1-codex", index: 0)], [prompt]) with
+        {
+            Id = "codex-1"
+        };
+        var points = new HistoryPoint[]
+        {
+            new(Now.AddMinutes(-5), 98, 0, 100, 50, 1000),
+            new(Now.AddMinutes(-1), 98, 0, 100, 50, 995)
+        };
+
+        var calibration = QuotaCapacityCalibrator.Analyze([geminiLog, claudeLog, codexLog], points, Now);
+        var capacity = calibration.Capacities[AiProvider.Antigravity];
+        Assert.Equal(1, capacity.CreditSampleCount);
+        Assert.Equal(4_000, capacity.EstimatedWeightedTokensPerCredit, 5);
+
+        var geminiSession = SessionReceiptBuilder.Build(geminiLog, calibration, [], Now);
+        Assert.True(geminiSession.PrepaidCredits.HasUsage);
+        Assert.Equal(5, geminiSession.PrepaidCredits.Credits, 5);
+        Assert.True(geminiSession.PrepaidCredits.IsFullyObserved);
+        Assert.Equal(5, geminiSession.Receipts[0].PrepaidCredits.Credits, 5);
+
+        var claudeSession = SessionReceiptBuilder.Build(claudeLog, calibration, [], Now);
+        Assert.False(claudeSession.PrepaidCredits.HasUsage);
+
+        var codexSession = SessionReceiptBuilder.Build(codexLog, calibration, [], Now);
+        Assert.False(codexSession.PrepaidCredits.HasUsage);
+    }
+
+    [Fact]
+    public void AntigravityPrepaidCreditCalibrationIgnoresTopUpsAndEstimatesLiveTail()
+    {
+        var prompts = new[]
+        {
+            new SessionPrompt(0, "Before topup", Now.AddMinutes(-6), Now.AddMinutes(-5)),
+            new SessionPrompt(1, "Observed drop", Now.AddMinutes(-4), Now.AddMinutes(-3)),
+            new SessionPrompt(2, "Live tail", Now.AddMinutes(-2), Now.AddMinutes(-1))
+        };
+        var log = Log(AiProvider.Antigravity,
+        [
+            Turn(-5, 10_000, model: "gemini-3-pro-high", index: 0),
+            Turn(-3, 8_000, model: "gemini-3-pro-high", index: 1),
+            Turn(-1, 4_000, model: "gemini-3-pro-high", index: 2)
+        ], prompts);
+        var points = new HistoryPoint[]
+        {
+            new(Now.AddMinutes(-6), 98, 0, 100, 50, 100),
+            new(Now.AddMinutes(-4), 98, 0, 100, 50, 150),
+            new(Now.AddMinutes(-2), 98, 0, 100, 50, 148)
+        };
+
+        var calibration = QuotaCapacityCalibrator.Analyze([log], points, Now);
+        var session = SessionReceiptBuilder.Build(log, calibration, [], Now);
+
+        Assert.False(session.Receipts[0].PrepaidCredits.HasUsage);
+        Assert.Equal(2, session.Receipts[1].PrepaidCredits.Credits, 5);
+        Assert.True(session.Receipts[1].PrepaidCredits.IsFullyObserved);
+        Assert.Equal(1, session.Receipts[2].PrepaidCredits.Credits, 5);
+        Assert.False(session.Receipts[2].PrepaidCredits.IsFullyObserved);
+        Assert.Equal(3, session.PrepaidCredits.Credits, 5);
+        Assert.False(session.PrepaidCredits.IsFullyObserved);
+    }
+
     private static ConversationSession Project(SessionTelemetryLog log, DateTimeOffset? now = null) =>
         SessionReceiptBuilder.Build(log, QuotaCapacityCalibrator.Analyze([], []), [], now ?? Now);
 

@@ -1020,6 +1020,89 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void PrepaidCreditsRenderAsCurrencyInPlAndUsdAndKeepQuotaPercentOtherwise()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var baseSession = Session(AiProvider.Antigravity, "agy-prepaid", Now);
+            var prepaid = new PrepaidCreditCost(10, 10, 50_000, 50_000);
+            var prepaidSession = baseSession with
+            {
+                PrepaidCredits = prepaid,
+                Receipts = [baseSession.Receipts[0] with { PrepaidCredits = prepaid }]
+            };
+            var normalSession = Session(AiProvider.Antigravity, "agy-normal", Now.AddSeconds(-10));
+            var codexSession = Session(AiProvider.Codex, "codex-normal", Now.AddSeconds(-20));
+            var quota = new QuotaSnapshot(
+                Now.AddMinutes(-1),
+                new QuotaBucket("Gemini", "subscription", "5h", 0.9, 90, QuotaStatus.Ok, Now.AddHours(4)),
+                new QuotaBucket("Gemini", "subscription", "weekly", 0.0, 0, QuotaStatus.Low, Now.AddDays(3)),
+                new QuotaBucket("Claude", "subscription", "5h", 1.0, 100, QuotaStatus.Ok, Now.AddHours(4)),
+                new QuotaBucket("Claude", "subscription", "weekly", 0.5, 50, QuotaStatus.Ok, Now.AddDays(3)),
+                500,
+                true,
+                null)
+            {
+                Codex5h = new QuotaBucket("Codex", "subscription", "5h", 0.8, 80, QuotaStatus.Ok, Now.AddHours(4))
+            };
+
+            var popup = new SessionPopupWindow(AppLanguage.Pl);
+            try
+            {
+                popup.ApplySettings(new AppSettings());
+                popup.UpdateView(
+                    new(Now, [prepaidSession, normalSession, codexSession], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both,
+                    AppStrings.Polish,
+                    quota);
+
+                var row0 = (StackPanel)popup.Accordion.Children[0];
+                var row1 = (StackPanel)popup.Accordion.Children[1];
+                var row2 = (StackPanel)popup.Accordion.Children[2];
+                var header0 = (ToggleButton)row0.Children[0];
+                var cost0 = ((DockPanel)header0.Content).Children.OfType<TextBlock>().First();
+                var cost1 = ((DockPanel)((ToggleButton)row1.Children[0]).Content).Children.OfType<TextBlock>().First();
+                var cost2 = ((DockPanel)((ToggleButton)row2.Children[0]).Content).Children.OfType<TextBlock>().First();
+
+                Assert.Equal("~0,49 zł", cost0.Text);
+                Assert.NotNull(cost0.ToolTip);
+                Assert.Contains("% 5h", cost1.Text);
+                Assert.Contains("% 5h", cost2.Text);
+
+                Click(header0);
+                var detailTexts = VisibleDetails(popup, 0).OfType<TextBlock>().Select(tb => tb.Text).ToArray();
+                Assert.Contains("~0,49 zł", detailTexts);
+
+                popup.UpdateView(
+                    new(Now, [prepaidSession, normalSession, codexSession], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both,
+                    AppStrings.English,
+                    quota);
+                Assert.Equal("~$0.10", cost0.Text);
+                Assert.Contains("% 5h", cost1.Text);
+
+                // Live fallback before history.jsonl records a Cr drop when Gemini quota is exhausted and credits are enabled.
+                var liveGemini = Session(AiProvider.Antigravity, "agy-live", Now) with
+                {
+                    Log = baseSession.Log with { Id = "agy-live", Title = "agy-live", CurrentModel = "gemini-3-pro-high" }
+                };
+                popup.UpdateView(
+                    new(Now, [liveGemini], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both,
+                    AppStrings.English,
+                    quota);
+                var liveRow = (StackPanel)popup.Accordion.Children[0];
+                var liveCost = ((DockPanel)((ToggleButton)liveRow.Children[0]).Content).Children.OfType<TextBlock>().First();
+                Assert.StartsWith("~$", liveCost.Text);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
     private static ConversationSession Session(AiProvider provider, string id, DateTimeOffset timestamp)
     {
         var model = provider == AiProvider.Antigravity ? "claude-opus" : "gpt-5.1-codex";

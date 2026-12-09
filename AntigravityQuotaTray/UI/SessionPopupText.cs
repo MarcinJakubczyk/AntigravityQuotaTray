@@ -60,6 +60,50 @@ internal static class SessionPopupText
         return fiveHour.Length == 0 ? weekly : compact || weekly.Length == 0 ? fiveHour : $"{fiveHour} / {weekly}";
     }
 
+    internal const double UsdPerCredit = 0.01;
+    internal const double PlnPerCredit = 0.049;
+
+    public static string PrepaidMoney(double credits, StringBundle strings, string prefix = "~")
+    {
+        var culture = Culture(strings);
+        var polish = strings.NumberLocale == "pl-PL";
+        var amount = credits * (polish ? PlnPerCredit : UsdPerCredit);
+        if (polish)
+        {
+            return amount is > 0 and < 0.01
+                ? $"{prefix}<{0.01.ToString("0.00", culture)} zł"
+                : $"{prefix}{amount.ToString("0.00", culture)} zł";
+        }
+
+        return amount is > 0 and < 0.01
+            ? $"{prefix}<${0.01.ToString("0.00", culture)}"
+            : $"{prefix}${amount.ToString("0.00", culture)}";
+    }
+
+    public static string PrepaidCreditsLabel(double credits, StringBundle strings, bool observed)
+    {
+        var culture = Culture(strings);
+        var formatted = credits is > 0 and < 1
+            ? "<1"
+            : credits.ToString(credits < 10 ? "0.#" : "N0", culture);
+        var prefix = observed ? "" : "~";
+        return strings.NumberLocale == "pl-PL"
+            ? $"{prefix}{formatted} kr."
+            : $"{prefix}{formatted} credits";
+    }
+
+    public static string PrepaidTooltip(PrepaidCreditCost cost, StringBundle strings)
+    {
+        var creditsLabel = PrepaidCreditsLabel(cost.Credits, strings, cost.IsFullyObserved);
+        return strings.NumberLocale == "pl-PL"
+            ? (cost.IsFullyObserved
+                ? $"Zaobserwowane zużycie kredytów przedpłaconych ({creditsLabel})"
+                : $"Szacowane zużycie kredytów przedpłaconych ({creditsLabel})")
+            : (cost.IsFullyObserved
+                ? $"Observed prepaid AI credits cost ({creditsLabel})"
+                : $"Estimated prepaid AI credits cost ({creditsLabel})");
+    }
+
     public static string Evidence(StringBundle strings, double observed, double total) => observed <= 0
         ? strings.Analytics.Estimated
         : observed >= total - 1e-8 ? strings.Analytics.Observed

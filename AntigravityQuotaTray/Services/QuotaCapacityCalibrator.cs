@@ -23,13 +23,15 @@ public sealed class QuotaCapacityCalibrator
         var weighted = logs.SelectMany(session =>
         {
             var promptIndices = session.Prompts.Select(prompt => prompt.Index).ToHashSet();
-            return session.Turns.Select(turn => new WeightedTurn(session.Provider, turn,
+            return session.Turns.Select(turn => new WeightedTurn(session.Provider, session.Id, turn,
                 QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model),
                 turn.PromptIndex is { } index && promptIndices.Contains(index)
                     ? new ReceiptKey(session.Provider, session.Id, index) : null));
         })
             .Where(turn => turn.Weight > 0).OrderBy(turn => turn.Turn.TimestampUtc).ToArray();
         var observations = new Dictionary<ReceiptKey, ObservedCost>();
+        var creditObservations = new Dictionary<ReceiptKey, ObservedCreditCost>();
+        var unattributedSessionCredits = new Dictionary<string, ObservedCreditCost>(StringComparer.OrdinalIgnoreCase);
         var capacities = new Dictionary<AiProvider, QuotaCapacityEstimate>();
         var codex = new CodexAttribution(default, default);
         foreach (var provider in Enum.GetValues<AiProvider>())
@@ -37,10 +39,12 @@ public sealed class QuotaCapacityCalibrator
             var providerTurns = weighted.Where(turn => turn.Provider == provider).ToArray();
             var fiveHour = new List<double>();
             var weekly = new List<double>();
+            var creditRates = new List<double>();
             var basis = StartingPool(provider);
             if (provider == AiProvider.Antigravity)
             {
                 AddHistorySamples(points, providerTurns, fiveHour, weekly, observations);
+                AddCreditSamples(points, providerTurns, creditRates, creditObservations, unattributedSessionCredits);
             }
             else
             {
@@ -60,11 +64,15 @@ public sealed class QuotaCapacityCalibrator
 
             capacities[provider] = new QuotaCapacityEstimate(provider,
                 Median(fiveHour, basis.Estimated5hPoolWeightedTokens),
-                Median(weekly, basis.EstimatedWeeklyPoolWeightedTokens), fiveHour.Count, weekly.Count);
+                Median(weekly, basis.EstimatedWeeklyPoolWeightedTokens),
+                fiveHour.Count,
+                weekly.Count,
+                Median(creditRates, basis.EstimatedWeightedTokensPerCredit),
+                creditRates.Count);
         }
 
         return new Calibration(new System.Collections.ObjectModel.ReadOnlyDictionary<AiProvider, QuotaCapacityEstimate>(capacities),
-            observations, codex);
+            observations, codex, creditObservations, unattributedSessionCredits);
     }
 
     private static WindowAttribution AnalyzeCodexWindow(SessionQuotaReading[] readings,
@@ -123,6 +131,143 @@ public sealed class QuotaCapacityCalibrator
     internal static bool IsClaude(string? model) =>
         ModelNameFormatter.Parse(model).FamilyKey.StartsWith("claude-", StringComparison.Ordinal) ||
         model?.StartsWith("claude", StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static bool IsFamilyExhausted(HistoryPoint point, bool isClaude) =>
+        isClaude ? (point.C5 == 0 || point.Cw == 0) : (point.G5 == 0 || point.Gw == 0);
+
+    internal static bool IsFamilyExhausted(QuotaSnapshot snapshot, bool isClaude) =>
+        isClaude
+            ? (snapshot.Claude5h?.RemainingPercent == 0 || snapshot.ClaudeWeekly?.RemainingPercent == 0)
+            : (snapshot.Gemini5h?.RemainingPercent == 0 || snapshot.GeminiWeekly?.RemainingPercent == 0);
+
+    private static void AddCreditSamples(
+        HistoryPoint[] history,
+        WeightedTurn[] turns,
+        List<double> creditRates,
+        Dictionary<ReceiptKey, ObservedCreditCost> promptCredits,
+        Dictionary<string, ObservedCreditCost> unattributedCredits)
+    {
+        HistoryPoint? anchor = null;
+        var first = 0;
+        var last = 0;
+        foreach (var end in history.Where(p => p.Cr.HasValue).OrderBy(p => p.T).DistinctBy(p => p.T))
+        {
+            while (last < turns.Length && turns[last].Turn.TimestampUtc <= end.T)
+            {
+                last++;
+            }
+
+            if (anchor is null || end.Cr!.Value > anchor.Cr!.Value || end.T - anchor.T >= TimeSpan.FromHours(5))
+            {
+                anchor = end;
+                first = last;
+                continue;
+            }
+
+            var drop = anchor.Cr!.Value - end.Cr!.Value;
+            if (drop <= 0)
+            {
+                if (first == last)
+                {
+                    anchor = end;
+                }
+
+                continue;
+            }
+
+            var intervalTurns = turns[first..last];
+            var exhaustedTurns = intervalTurns.Where(t =>
+            {
+                var isClaude = IsClaude(t.Turn.Model);
+                return IsFamilyExhausted(anchor, isClaude) || IsFamilyExhausted(end, isClaude);
+            }).ToArray();
+            var creditTurns = exhaustedTurns.Length > 0 ? exhaustedTurns : intervalTurns;
+            var totalWeight = creditTurns.Sum(t => t.Weight);
+            if (totalWeight > 0)
+            {
+                creditRates.Add(totalWeight / drop);
+                var singleKey = creditTurns[0].Receipt;
+                if (singleKey is { } key && creditTurns.All(t => t.Receipt == key))
+                {
+                    var existing = promptCredits.GetValueOrDefault(key);
+                    promptCredits[key] = existing with
+                    {
+                        Credits = existing.Credits + drop,
+                        ObservedCredits = existing.ObservedCredits + drop,
+                        ObservedWeight = existing.ObservedWeight + totalWeight,
+                        AttributedWeight = existing.AttributedWeight + totalWeight
+                    };
+                }
+                else
+                {
+                    foreach (var group in creditTurns.GroupBy(t => t.Receipt))
+                    {
+                        if (group.Key is { } receiptKey)
+                        {
+                            var w = group.Sum(x => x.Weight);
+                            var share = drop * (w / totalWeight);
+                            var existing = promptCredits.GetValueOrDefault(receiptKey);
+                            promptCredits[receiptKey] = existing with
+                            {
+                                Credits = existing.Credits + share,
+                                AttributedWeight = existing.AttributedWeight + w
+                            };
+                        }
+                        else
+                        {
+                            foreach (var sessionGroup in group.GroupBy(x => x.SessionId, StringComparer.OrdinalIgnoreCase))
+                            {
+                                var w = sessionGroup.Sum(x => x.Weight);
+                                var share = drop * (w / totalWeight);
+                                var existing = unattributedCredits.GetValueOrDefault(sessionGroup.Key);
+                                unattributedCredits[sessionGroup.Key] = existing with
+                                {
+                                    Credits = existing.Credits + share,
+                                    AttributedWeight = existing.AttributedWeight + w
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+
+            anchor = end;
+            first = last;
+        }
+
+        if (first >= turns.Length || history.Length == 0)
+        {
+            return;
+        }
+
+        var orderedHistory = history.OrderBy(p => p.T).ToArray();
+        var latestCrPoint = orderedHistory.LastOrDefault(p => p.Cr.HasValue);
+        if (latestCrPoint is not { Cr: > 0 })
+        {
+            return;
+        }
+
+        for (var i = first; i < turns.Length; i++)
+        {
+            var turn = turns[i];
+            var point = orderedHistory.LastOrDefault(p => p.T <= turn.Turn.TimestampUtc) ?? orderedHistory[^1];
+            if (!IsFamilyExhausted(point, IsClaude(turn.Turn.Model)) || (point.Cr ?? latestCrPoint.Cr) <= 0)
+            {
+                continue;
+            }
+
+            if (turn.Receipt is { } key)
+            {
+                var existing = promptCredits.GetValueOrDefault(key);
+                promptCredits[key] = existing with { UnobservedWeight = existing.UnobservedWeight + turn.Weight };
+            }
+            else
+            {
+                var existing = unattributedCredits.GetValueOrDefault(turn.SessionId);
+                unattributedCredits[turn.SessionId] = existing with { UnobservedWeight = existing.UnobservedWeight + turn.Weight };
+            }
+        }
+    }
 
     private static SamplePoint? ToPoint(DateTimeOffset time, int? remaining, DateTimeOffset? reset) =>
         remaining is >= 0 and <= 100 ? new SamplePoint(time, remaining.Value, reset) : null;
@@ -213,7 +358,7 @@ public sealed class QuotaCapacityCalibrator
     }
 
     private readonly record struct SamplePoint(DateTimeOffset Timestamp, double Remaining, DateTimeOffset? Reset);
-    private sealed record WeightedTurn(AiProvider Provider, SessionTurn Turn, double Weight, ReceiptKey? Receipt);
+    private sealed record WeightedTurn(AiProvider Provider, string SessionId, SessionTurn Turn, double Weight, ReceiptKey? Receipt);
 
     internal readonly record struct ReceiptKey(AiProvider Provider, string SessionId, int PromptIndex);
     internal readonly record struct ObservedCost(double FiveHourPercent, double FiveHourWeight,
@@ -222,6 +367,20 @@ public sealed class QuotaCapacityCalibrator
         internal QuotaCost Combine(double weight, QuotaCapacityEstimate estimate) => new(
             FiveHourPercent + estimate.Estimate(Math.Max(0, weight - FiveHourWeight)).FiveHourPercent,
             WeeklyPercent + estimate.Estimate(Math.Max(0, weight - WeeklyWeight)).WeeklyPercent);
+    }
+
+    internal readonly record struct ObservedCreditCost(
+        double Credits,
+        double ObservedCredits,
+        double ObservedWeight,
+        double AttributedWeight,
+        double UnobservedWeight)
+    {
+        internal PrepaidCreditCost Combine(QuotaCapacityEstimate estimate) => new(
+            Credits + estimate.EstimateCredits(UnobservedWeight),
+            ObservedCredits,
+            ObservedWeight,
+            AttributedWeight + UnobservedWeight);
     }
 
     internal readonly record struct WindowAttribution(DateTimeOffset From, DateTimeOffset Through, double PercentPerWeight)
@@ -250,6 +409,8 @@ public sealed class QuotaCapacityCalibrator
     }
 
     internal sealed record Calibration(IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> Capacities,
-        Dictionary<ReceiptKey, ObservedCost> Observations, CodexAttribution Codex);
+        Dictionary<ReceiptKey, ObservedCost> Observations, CodexAttribution Codex,
+        IReadOnlyDictionary<ReceiptKey, ObservedCreditCost> CreditObservations,
+        IReadOnlyDictionary<string, ObservedCreditCost> UnattributedSessionCredits);
 }
 

@@ -16,6 +16,9 @@ internal static class SessionReceiptBuilder
         var unattributed = log.Turns.Where(turn => turn.PromptIndex is not { } index || !promptIndices.Contains(index));
         var sessionCost = isCodex ? calibration.Codex.Cost(calibration.Codex.Weights(unattributed), default) :
             estimate.Estimate(Sum(unattributed, log.Provider).Weight);
+        var sessionPrepaid = !isCodex && calibration.UnattributedSessionCredits.TryGetValue(log.Id, out var unattributedCredits)
+            ? unattributedCredits.Combine(estimate)
+            : default;
         var receipts = new List<UserPromptReceipt>(log.Prompts.Count);
 
         foreach (var prompt in log.Prompts)
@@ -25,15 +28,27 @@ internal static class SessionReceiptBuilder
             var observed = calibration.Observations.GetValueOrDefault(new ReceiptKey(log.Provider, log.Id, prompt.Index));
             QuotaWeights? quotaWeights = isCodex ? calibration.Codex.Weights(turns) : null;
             var cost = quotaWeights is { } scoped ? calibration.Codex.Cost(scoped, observed) : observed.Combine(weight, estimate);
+            var prepaid = !isCodex && calibration.CreditObservations.TryGetValue(new ReceiptKey(log.Provider, log.Id, prompt.Index), out var observedCredits)
+                ? observedCredits.Combine(estimate)
+                : default;
             sessionCost = new QuotaCost(sessionCost.FiveHourPercent + cost.FiveHourPercent,
                 sessionCost.WeeklyPercent + cost.WeeklyPercent);
+            if (prepaid.HasUsage)
+            {
+                sessionPrepaid = new PrepaidCreditCost(
+                    sessionPrepaid.Credits + prepaid.Credits,
+                    sessionPrepaid.ObservedCredits + prepaid.ObservedCredits,
+                    sessionPrepaid.ObservedWeight + prepaid.ObservedWeight,
+                    sessionPrepaid.CreditWeight + prepaid.CreditWeight);
+            }
             receipts.Add(new UserPromptReceipt(prompt, turns.Length, tokens, weight, cost, observed.FiveHourWeight > 0,
                 observed.WeeklyWeight > 0, sessionWeight == 0 ? 0 : weight / sessionWeight,
                 Tags(turns, tokens, cost, prompt.CompletedUtc.HasValue), Summaries(log, links, prompt.Index))
             {
                 ObservedFiveHourWeight = observed.FiveHourWeight,
                 ObservedWeeklyWeight = observed.WeeklyWeight,
-                QuotaWeights = quotaWeights
+                QuotaWeights = quotaWeights,
+                PrepaidCredits = prepaid
             });
         }
 
@@ -41,7 +56,8 @@ internal static class SessionReceiptBuilder
         return new ConversationSession(log, SessionAnalysisRules.RunState(log, now), warmth, ttl, log.ContextTokens,
             sessionTokens, sessionWeight, sessionCost, receipts.AsReadOnly(), Summaries(log, links))
         {
-            QuotaWeights = isCodex ? calibration.Codex.Weights(log.Turns) : null
+            QuotaWeights = isCodex ? calibration.Codex.Weights(log.Turns) : null,
+            PrepaidCredits = sessionPrepaid
         };
     }
 

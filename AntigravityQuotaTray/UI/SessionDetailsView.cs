@@ -48,7 +48,8 @@ internal sealed class SessionDetailsView : StackPanel
     {
         var previous = _previous;
         var dataChanged = !ReferenceEquals(previous?.Log, session.Log) || !ReferenceEquals(previous?.Receipts, session.Receipts) ||
-            previous?.Tokens != session.Tokens || previous?.Cost != session.Cost || _capacity != capacity || _strings != strings || _windows != windows;
+            previous?.Tokens != session.Tokens || previous?.Cost != session.Cost || previous?.PrepaidCredits != session.PrepaidCredits ||
+            _capacity != capacity || _strings != strings || _windows != windows;
         var adviceChanged = dataChanged || previous?.RunState != session.RunState || previous?.CacheWarmth != session.CacheWarmth ||
             previous?.CacheTtl.HasValue != session.CacheTtl.HasValue;
         var labels = strings.Analytics;
@@ -146,10 +147,17 @@ internal sealed class SessionDetailsView : StackPanel
         var primary = windows.HasFlag(QuotaWindows.FiveHour) ? QuotaWindows.FiveHour : QuotaWindows.Weekly;
         var coverage = primary == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight;
         var mainObserved = coverage > 0 && coverage >= SessionPopupText.Weight(receipt.QuotaWeights, primary, receipt.WeightedTokens) - 1e-8;
-        var cost = Heading(!showsQuota
-            ? $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok"
-            : SessionPopupText.Cost(receipt.Cost, strings, windows, compact: true, prefix: mainObserved ? "" : "~"));
-        cost.Foreground = showsQuota ? Fresh : Muted;
+        var hasPrepaid = receipt.PrepaidCredits.HasUsage;
+        var cost = Heading(hasPrepaid
+            ? SessionPopupText.PrepaidMoney(receipt.PrepaidCredits.Credits, strings)
+            : !showsQuota
+                ? $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok"
+                : SessionPopupText.Cost(receipt.Cost, strings, windows, compact: true, prefix: mainObserved ? "" : "~"));
+        cost.Foreground = hasPrepaid || showsQuota ? Fresh : Muted;
+        if (hasPrepaid)
+        {
+            cost.ToolTip = SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(receipt.PrepaidCredits, strings));
+        }
         cost.Margin = new Thickness(7, 0, 0, 0);
         DockPanel.SetDock(cost, Dock.Right);
         summary.Children.Add(cost);
@@ -264,6 +272,13 @@ internal sealed class SessionDetailsView : StackPanel
             var evidence = observed <= 0 && hasObservation ? labels.Observed :
                 SessionPopupText.Evidence(strings, observed, SessionPopupText.Weight(receipt.QuotaWeights, window, receipt.WeightedTokens));
             detailsPanel.Children.Add(Caption($"{SessionPopupText.Cost(receipt.Cost, strings, window)} · {evidence}"));
+        }
+
+        if (hasPrepaid)
+        {
+            var prepaidEvidence = receipt.PrepaidCredits.IsFullyObserved ? labels.Observed : labels.Estimated;
+            detailsPanel.Children.Add(Caption(
+                $"{SessionPopupText.PrepaidMoney(receipt.PrepaidCredits.Credits, strings)} ({SessionPopupText.PrepaidCreditsLabel(receipt.PrepaidCredits.Credits, strings, receipt.PrepaidCredits.IsFullyObserved)}) · {prepaidEvidence}"));
         }
 
         if (receipt.Tags.Contains(PromptCostTag.ToolLoop))

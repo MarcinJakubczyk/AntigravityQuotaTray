@@ -352,6 +352,8 @@ public partial class SessionPopupWindow : Window
             pools.Add($"100% 5h ≈ {capacity.Estimated5hPoolWeightedTokens.ToString("N0", culture)} ({capacity.FiveHourSampleCount})");
         if (windows.HasFlag(QuotaWindows.Weekly))
             pools.Add($"100% {labels.Weekly} ≈ {capacity.EstimatedWeeklyPoolWeightedTokens.ToString("N0", culture)} ({capacity.WeeklySampleCount})");
+        if (key == AiProvider.Antigravity && capacity.CreditSampleCount > 0)
+            pools.Add($"1 cr ≈ {capacity.EstimatedWeightedTokensPerCredit.ToString("N0", culture)} ({capacity.CreditSampleCount})");
         PoolText.Text = $"{SessionPopupText.Provider(key)} · {labels.WeightedTokens}\n" + string.Join("\n", pools);
     }
 
@@ -774,9 +776,20 @@ public partial class SessionPopupWindow : Window
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
-        var windows = SessionPopupText.ChargedWindows(Windows(session.Provider), session.QuotaWeights);
-        row.Cost.Text = SessionPopupText.Cost(session.Cost, _strings, windows, compact: true, prefix: "~");
-        row.Cost.Visibility = windows == QuotaWindows.None ? Visibility.Collapsed : Visibility.Visible;
+        var prepaid = ResolvePrepaidCredits(session);
+        if (prepaid.HasUsage)
+        {
+            row.Cost.Text = SessionPopupText.PrepaidMoney(prepaid.Credits, _strings);
+            row.Cost.ToolTip = SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings));
+            row.Cost.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            var windows = SessionPopupText.ChargedWindows(Windows(session.Provider), session.QuotaWeights);
+            row.Cost.Text = SessionPopupText.Cost(session.Cost, _strings, windows, compact: true, prefix: "~");
+            row.Cost.ToolTip = null;
+            row.Cost.Visibility = windows == QuotaWindows.None ? Visibility.Collapsed : Visibility.Visible;
+        }
         row.Context.Text = SessionTrayState.FormatContext(session.ContextTokens);
         var polish = _strings.NumberLocale == "pl-PL";
         row.Context.Foreground = ContextColor(session.ContextTokens);
@@ -791,6 +804,33 @@ public partial class SessionPopupWindow : Window
         row.Name.Text = session.Title;
         AutomationProperties.SetName(row.Header, $"{identity} · " +
             $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
+    }
+
+    private PrepaidCreditCost ResolvePrepaidCredits(ConversationSession session)
+    {
+        if (session.Provider != AiProvider.Antigravity)
+        {
+            return default;
+        }
+
+        if (session.PrepaidCredits.HasUsage)
+        {
+            return session.PrepaidCredits;
+        }
+
+        if (_quota is { UseAiCreditsEnabled: true, RemainingCredits: > 0 } &&
+            QuotaCapacityCalibrator.IsFamilyExhausted(_quota, QuotaCapacityCalibrator.IsClaude(session.Log.CurrentModel)) &&
+            session.WeightedTokens > 0 &&
+            session.LastActivityUtc >= _quota.TimestampUtc)
+        {
+            var credits = SessionPopupState.Capacity(_snapshot, AiProvider.Antigravity).EstimateCredits(session.WeightedTokens);
+            if (credits > 0)
+            {
+                return new PrepaidCreditCost(credits);
+            }
+        }
+
+        return default;
     }
 
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
