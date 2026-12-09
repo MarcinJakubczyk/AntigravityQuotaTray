@@ -12,6 +12,7 @@ internal sealed class SessionModelBadge : FrameworkElement
     private TileBrush? _symbol;
     private int _level;
     internal Brush? Backdrop { get; private set; }
+    internal string Description { get; private set; } = "";
 
     internal void Update(SessionTelemetryLog log, AppSettings settings, SessionIconLibrary icons, bool polish)
     {
@@ -44,10 +45,8 @@ internal sealed class SessionModelBadge : FrameworkElement
                 .Replace("Gpt ", "GPT-", StringComparison.OrdinalIgnoreCase);
         }
         var budget = effort == "xhigh" ? "Extra High" : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(effort ?? missing);
-        ToolTip = $"{title}\n{label} · {budget}";
-
         var custom = icons.Model(family);
-        ToolTip += "\n" + icons.SourceLabel(custom != null, polish);
+        Description = $"{title}\n{label} · {budget}\n{icons.SourceLabel(custom != null, polish)}";
         var symbol = custom ?? Symbol(family);
         var opacity = settings.ShowSessionModelBackground ? settings.SessionModelOpacity / 100.0 : 0;
         if (_symbol != symbol || (Backdrop?.Opacity ?? 0) != opacity)

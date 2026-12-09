@@ -158,10 +158,12 @@ public sealed class SessionPopupTests
                 Show("gemini-4-carbon-medium", null);
                 var header = (ToggleButton)((StackPanel)popup.Accordion.Children[0]).Children[0];
                 Assert.Equal(0.30, ((Brush)header.Tag).Opacity);
-                Assert.Contains("Medium", header.ToolTip.ToString());
+                Assert.Null(header.ToolTip);
+                Assert.Contains("Medium", AutomationProperties.GetName(header));
                 Show("gemini-4-neon", "high");
-                Assert.Contains("Gemini 4 Neon", header.ToolTip.ToString());
-                Assert.Contains("High", header.ToolTip.ToString());
+                Assert.Null(header.ToolTip);
+                Assert.Contains("Gemini 4 Neon", AutomationProperties.GetName(header));
+                Assert.Contains("High", AutomationProperties.GetName(header));
                 popup.BackdropSlider.Value = 47;
                 Assert.Equal(0.47, ((Brush)header.Tag).Opacity);
                 popup.ModelBackdropCheck.IsChecked = false;
@@ -785,18 +787,28 @@ public sealed class SessionPopupTests
             var session = Session(AiProvider.Codex, "receipt", Now);
             var source = session.Receipts[0];
             var longPrompt = "First line\r\n\r\n" + new string('a', 188) + "🔥 and more";
+            var turns = new[]
+            {
+                session.Turns[0] with { ToolCalls = ["shell", "read_file"] },
+                session.Turns[0] with { ToolCalls = ["shell"] }
+            };
             var receipt = SessionDetailsView.RenderReceipt(
-                source with { Prompt = source.Prompt with { Text = longPrompt } }, AppStrings.English);
-            var tip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(receipt.ToolTip).Content);
-            Assert.Equal(TextWrapping.Wrap, tip.TextWrapping);
-            Assert.True(tip.MaxWidth < 436);
-            Assert.Equal("First line " + new string('a', 188) + "…", tip.Text.Split('\n')[0]);
-            Assert.Contains("Measured quota usage", tip.Text);
-            Assert.Contains("Estimated quota usage", tip.Text);
+                source with { Prompt = source.Prompt with { Text = longPrompt } }, AppStrings.English, turns: turns);
+            Assert.Null(receipt.ToolTip);
+            var details = Assert.Single(Descendants(receipt).OfType<StackPanel>(),
+                panel => panel.Visibility == Visibility.Collapsed);
+            ClickChart(receipt);
+            Assert.Equal(Visibility.Visible, details.Visibility);
+            var detailTexts = Descendants(details).OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.Contains("shell ×2", detailTexts);
+            Assert.Contains("read_file", detailTexts);
+            Assert.Contains("First line " + new string('a', 188) + "…", detailTexts);
+            Assert.Contains(detailTexts, text => text.Contains("Measured quota usage"));
+            Assert.Contains(detailTexts, text => text.Contains("Estimated quota usage"));
             Assert.Contains(Descendants(receipt).OfType<TextBlock>(), block => block.Text == "Model switch");
             var localTime = source.Prompt.StartedUtc.ToLocalTime();
             Assert.Contains(Descendants(receipt).OfType<TextBlock>(), block => block.Text == $"{localTime:HH:mm} · Steps: 1");
-            Assert.Contains($"Sent · {localTime.ToString("g", SessionPopupText.Culture(AppStrings.English))}", tip.Text);
+            Assert.Contains($"Sent · {localTime.ToString("g", SessionPopupText.Culture(AppStrings.English))}", detailTexts);
         });
     }
 
@@ -815,16 +827,20 @@ public sealed class SessionPopupTests
                 QuotaWeights = new(0, 0)
             };
             var fallback = SessionDetailsView.RenderReceipt(source, AppStrings.English, QuotaWindows.Weekly);
+            Assert.Null(fallback.ToolTip);
             var total = Assert.Single(Descendants(fallback).OfType<TextBlock>(), block => block.Text == "265K tok");
             Assert.Same(SessionChartDrawing.Muted, total.Foreground);
-            var fallbackTip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(fallback.ToolTip).Content);
-            Assert.Contains("265,100 total tokens", fallbackTip.Text);
-            Assert.Contains("latest reading", fallbackTip.Text);
             var badge = Assert.Single(Descendants(fallback).OfType<Border>(),
                 border => border.Child is TextBlock { Text: "Tool loop" });
-            var badgeTip = Assert.IsType<TextBlock>(Assert.IsType<ToolTip>(badge.ToolTip).Content);
-            Assert.Contains("16 steps", badgeTip.Text);
-            Assert.Contains("Usage is shown separately", badgeTip.Text);
+            Assert.Null(badge.ToolTip);
+            var details = Assert.Single(Descendants(fallback).OfType<StackPanel>(),
+                panel => panel.Visibility == Visibility.Collapsed);
+            ClickChart(fallback);
+            Assert.Equal(Visibility.Visible, details.Visibility);
+            var detailText = string.Join("\n", Descendants(details).OfType<TextBlock>().Select(block => block.Text));
+            Assert.Contains("265,100 total tokens", detailText);
+            Assert.Contains("latest reading", detailText);
+            Assert.Contains("16 steps", detailText);
 
             var scoped = SessionDetailsView.RenderReceipt(
                 source with { QuotaWeights = new(0, 265_100), Cost = new(0, 0.001) }, AppStrings.English, QuotaWindows.Weekly);
@@ -933,6 +949,69 @@ public sealed class SessionPopupTests
                 Click((Button)popup.ProviderFilters.Children[1]); // Antigravity only
                 var agySlice = Assert.Single(popup.WasteChart.Slices);
                 Assert.Contains("Żonglowanie modelami", agySlice.Label);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
+    [Fact]
+    public void SessionMonitorReplacesTooltipsWithInlineReadoutsExceptThreeDotsMenuAndSettings()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var session = Session(AiProvider.Antigravity, "chat", Now);
+            var timeline = new SessionTimelineChartControl();
+            timeline.Update(session, QuotaCapacityCalibrator.StartingPool(AiProvider.Antigravity), AppStrings.Polish);
+            var timelineEvents = new List<string?>();
+            timeline.HoveredTextChanged += timelineEvents.Add;
+            timeline.ShowTurn(0);
+            timeline.ShowTurn(-1);
+            Assert.Equal(2, timelineEvents.Count);
+            Assert.Contains("Narzędzia: shell", timelineEvents[0]);
+            Assert.Null(timelineEvents[1]);
+
+            var calculator = new WasteBreakdownCalculator();
+            var waste = new WasteBreakdownChartControl();
+            waste.Update(calculator.Calculate([session.Log], WasteWindow.Last24Hours, Now, new Dictionary<AiProvider, QuotaCapacityEstimate>()), false, AppStrings.Polish);
+            var wasteEvents = new List<string?>();
+            waste.HoveredAdviceChanged += wasteEvents.Add;
+            waste.ShowSlice(0);
+            waste.ShowSlice(-1);
+            Assert.Equal(2, wasteEvents.Count);
+            Assert.NotNull(wasteEvents[0]);
+            Assert.Null(wasteEvents[1]);
+
+            var popup = new SessionPopupWindow(AppLanguage.Pl);
+            try
+            {
+                popup.ApplySettings(new AppSettings());
+                popup.UpdateView(new(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>()), Both, AppStrings.Polish);
+
+                Assert.NotNull(popup.StatsButton.ToolTip);
+                Assert.NotNull(popup.SettingsButton.ToolTip);
+                Assert.NotNull(popup.FiltersButton.ToolTip);
+                Assert.NotNull(popup.DetailsButton.ToolTip);
+                Assert.NotNull(popup.RefreshButton.ToolTip);
+                Assert.NotNull(popup.PinButton.ToolTip);
+
+                Assert.NotNull(popup.EnableLiveHudCheck.ToolTip);
+                Assert.NotNull(popup.ResetIconFolder.ToolTip);
+                Assert.NotNull(popup.HeavyPromptThresholdInput.ToolTip);
+                Assert.NotNull(popup.IconFolderPath.ToolTip);
+
+                Assert.Null(popup.HeaderActionsToggle.ToolTip);
+                Assert.Null(popup.DragHeader.ToolTip);
+                Assert.Null(popup.PoolCard.ToolTip);
+                Assert.Null(popup.StatusText.ToolTip);
+
+                var rowContainer = (StackPanel)popup.Accordion.Children[0];
+                foreach (var element in Descendants(rowContainer).OfType<FrameworkElement>())
+                {
+                    Assert.Null(element.ToolTip);
+                }
             }
             finally
             {

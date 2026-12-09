@@ -65,6 +65,7 @@
                         <StackPanel>
                             <StackPanel x:Name="WasteFilters" Orientation="Horizontal" Margin="0,0,0,6" />
                             <ui:WasteBreakdownChartControl x:Name="WasteChart" />
+                            <TextBlock x:Name="WasteReadout" FontSize="10.5" Foreground="#A1A1AA" TextWrapping="Wrap" MinHeight="28" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
                         <TextBlock x:Name="UsageText" FontSize="11" TextWrapping="Wrap" Foreground="#A1A1AA" Margin="0,0,0,6" />

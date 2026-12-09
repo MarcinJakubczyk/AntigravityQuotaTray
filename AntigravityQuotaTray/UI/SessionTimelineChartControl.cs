@@ -23,8 +23,6 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     private static readonly Pen CursorPen = SessionChartDrawing.Pen(Muted, 1, DashStyles.Dot);
     private IReadOnlyList<Brush> _modelColors = [];
 
-    private readonly TextBlock _tipBody = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 290 };
-    private readonly ToolTip _tooltip = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse };
     private IReadOnlyList<SessionTurn> _turns = [];
     private IReadOnlyList<bool> _loops = [];
     private AiProvider _provider;
@@ -41,10 +39,11 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         Height = 138;
         Focusable = true;
         Cursor = System.Windows.Input.Cursors.Hand;
-        _tooltip.PlacementTarget = this;
-        _tooltip.Content = _tipBody;
         Unloaded += (_, _) => ShowTurn(-1);
     }
+
+    internal event Action<string?>? HoveredTextChanged;
+    internal string? HoveredText => _hovered >= 0 && _hovered < _turns.Count ? TipText(_hovered) : null;
 
     internal SessionTimelineMode Mode { get; private set; }
 
@@ -90,7 +89,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         AutomationProperties.SetHelpText(this, _strings.Analytics.SwitchView);
         if (_hovered >= 0)
         {
-            _tipBody.Text = TipText(_hovered);
+            HoveredTextChanged?.Invoke(HoveredText);
         }
 
         InvalidateVisual();
@@ -315,7 +314,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         }
     }
 
-    private void ShowTurn(int index)
+    internal void ShowTurn(int index)
     {
         if (_hovered == index)
         {
@@ -323,12 +322,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         }
 
         _hovered = index;
-        _tooltip.IsOpen = false;
-        if (index >= 0)
-        {
-            _tipBody.Text = TipText(index);
-            _tooltip.IsOpen = true;
-        }
+        HoveredTextChanged?.Invoke(HoveredText);
         InvalidateVisual();
     }
 }

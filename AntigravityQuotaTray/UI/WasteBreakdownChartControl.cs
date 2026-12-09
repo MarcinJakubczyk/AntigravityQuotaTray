@@ -22,7 +22,6 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
     private const double Thickness = 15;
     private static readonly Pen TrackPen = SessionChartDrawing.Pen(Track, Thickness);
     private static readonly string[] WeightRanges = ["<50k", "50–100k", "100–250k", ">250k"];
-    private readonly ToolTip _tooltip = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse };
     private WasteBreakdown? _breakdown;
     private StringBundle _strings = AppStrings.English;
     private bool _showProviders;
@@ -35,9 +34,12 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
     {
         Cursor = System.Windows.Input.Cursors.Hand;
         Focusable = true;
-        _tooltip.PlacementTarget = this;
         Unloaded += (_, _) => ShowSlice(-1);
     }
+
+    internal event Action<string?>? HoveredAdviceChanged;
+    internal string? HoveredAdvice => _hovered >= 0 && _hovered < _slices.Count
+        ? $"{_slices[_hovered].Label} — {_slices[_hovered].Advice}" : null;
 
     internal WasteChartMode Mode { get; private set; }
     internal IReadOnlyList<WasteChartSlice> Slices => _slices;
@@ -244,7 +246,7 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
         }
     }
 
-    private void ShowSlice(int index)
+    internal void ShowSlice(int index)
     {
         if (_hovered == index)
         {
@@ -252,18 +254,7 @@ public sealed class WasteBreakdownChartControl : FrameworkElement
         }
 
         _hovered = index;
-        _tooltip.IsOpen = false;
-        if (index >= 0)
-        {
-            var slice = _slices[index];
-            _tooltip.Content = new TextBlock
-            {
-                Text = $"{slice.Label} · {SessionPopupText.Share(slice.Share, _strings)}\n{string.Join("\n", slice.Costs)}\n{slice.Advice}",
-                TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 300
-            };
-            _tooltip.IsOpen = true;
-        }
+        HoveredAdviceChanged?.Invoke(HoveredAdvice);
         InvalidateVisual();
     }
 

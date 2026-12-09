@@ -73,6 +73,7 @@ public partial class SessionPopupWindow : Window
         _strings = AppStrings.For(language);
         InitializeComponent();
         PopupHeaderActions.Attach(this, HeaderActionsToggle, HeaderActions);
+        WasteChart.HoveredAdviceChanged += UpdateWasteReadout;
         _saveBackdrop.Tick += (_, _) =>
         {
             _saveBackdrop.Stop();
@@ -182,7 +183,7 @@ public partial class SessionPopupWindow : Window
     private void ApplyLanguage()
     {
         Title = TitleText.Text = _strings.SessionTitle;
-        SetLabel(HeaderActionsToggle, _strings.SessionHeaderActions);
+        AutomationProperties.SetName(HeaderActionsToggle, _strings.SessionHeaderActions);
         SetLabel(PinButton, _strings.PinTooltip);
         SetLabel(RefreshButton, _strings.RefreshTooltip);
         SetLabel(SettingsButton, _strings.SessionSettings);
@@ -222,9 +223,9 @@ public partial class SessionPopupWindow : Window
         ToolLoopHudCheck.Content = _strings.ToolLoopHudLabel;
         CacheBustHudCheck.Content = _strings.CacheBustHudLabel;
         CacheTtlHudCheck.Content = _strings.CacheTtlHudLabel;
-        DragHeader.ToolTip = _strings.HeaderDragTooltip;
         PoolTitle.Text = _strings.Analytics.StartingPool;
         WasteToggle.Content = _strings.Analytics.Waste;
+        UpdateWasteReadout(WasteChart.HoveredAdvice);
         foreach (var row in _rows)
         {
             row.Details = null;
@@ -303,7 +304,6 @@ public partial class SessionPopupWindow : Window
         StatusDot.Fill = current is null ? Muted : current.IsRunning ? Cache : WarmthColor(current.CacheWarmth);
         StatusText.Text = current is null ? "" :
             $"{SessionTrayState.Status(current, _strings)} · {SessionPopupText.Model(current.Provider, current.Log.CurrentModel, _strings)}";
-        StatusText.ToolTip = StatusText.Text;
         ProviderFilters.Visibility = HasBothProviders ? Visibility.Visible : Visibility.Collapsed;
 
         if (ShowDiagnostics)
@@ -353,19 +353,6 @@ public partial class SessionPopupWindow : Window
         if (windows.HasFlag(QuotaWindows.Weekly))
             pools.Add($"100% {labels.Weekly} ≈ {capacity.EstimatedWeeklyPoolWeightedTokens.ToString("N0", culture)} ({capacity.WeeklySampleCount})");
         PoolText.Text = $"{SessionPopupText.Provider(key)} · {labels.WeightedTokens}\n" + string.Join("\n", pools);
-        var models = available.Where(session => session.Provider == key).Select(session => session.Log.CurrentModel)
-            .Where(model => !string.IsNullOrWhiteSpace(model)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (models.Length == 0)
-        {
-            models = key == AiProvider.Codex ? [null, "GPT mini"] : [null, "Gemini Flash", "Claude Opus"];
-        }
-
-        var lines = models.Select(model =>
-        {
-            var name = model is null ? labels.DefaultModel : SessionPopupText.Model(key, model, _strings);
-            return $"{name} · {SessionPopupText.Cost(capacity.Estimate(QuotaCapacityEstimate.WeightTokens(key, new(100_000, 0, 0), model)), _strings, windows)}";
-        }).Distinct();
-        PoolCard.ToolTip = labels.Reference + "\n" + string.Join("\n", lines);
     }
 
     private void RenderWaste()
@@ -399,6 +386,22 @@ public partial class SessionPopupWindow : Window
         }
 
         WasteChart.Update(_waste, HasBothProviders && _provider is null, _strings, Windows);
+        UpdateWasteReadout(WasteChart.HoveredAdvice);
+    }
+
+    private void UpdateWasteReadout(string? text)
+    {
+        if (text is not null)
+        {
+            WasteReadout.Text = text;
+            WasteReadout.Foreground = Text;
+            return;
+        }
+
+        WasteReadout.Text = Polish
+            ? "Najedź na wycinek po wskazówkę · kliknij, aby zmienić widok"
+            : "Hover a slice for advice · click to switch view";
+        WasteReadout.Foreground = Muted;
     }
 
     private void RenderAccordion(IReadOnlyList<SessionTreeEntry> sessions)
@@ -581,7 +584,6 @@ public partial class SessionPopupWindow : Window
         var providerIcon = new Image
         {
             Source = _icons.Provider(key.Provider),
-            ToolTip = SessionPopupText.Provider(key.Provider),
             VerticalAlignment = VerticalAlignment.Center
         };
         var relationIcon = new Path
@@ -617,11 +619,10 @@ public partial class SessionPopupWindow : Window
             {
                 SessionAppActivator.Activate(key, row.Name.Text);
             }
-            catch (Win32Exception error)
+            catch (Win32Exception)
             {
                 StatusText.Text = _strings.NumberLocale == "pl-PL"
                     ? "Nie udało się otworzyć aplikacji." : "Could not open the app.";
-                StatusText.ToolTip = error.Message;
             }
         };
         header.Click += (_, _) =>
@@ -762,7 +763,6 @@ public partial class SessionPopupWindow : Window
         var provider = SessionPopupText.Provider(row.Key.Provider, compact: true);
         AutomationProperties.SetName(row.ProviderIcon, provider);
         row.Header.Tag = row.Badge.Backdrop;
-        row.ProviderIcon.ToolTip = $"{provider} · {_icons.SourceLabel(row.ProviderIcon.Source is BitmapSource, Polish)}\n{row.Badge.ToolTip}";
     }
 
     private void RenderHeader(SessionRow row, ConversationSession session)
@@ -774,43 +774,21 @@ public partial class SessionPopupWindow : Window
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
-        row.Status.ToolTip = status + "\n" + _strings.DescribeCacheState(session.CacheWarmth);
-        var resume = SessionPopupText.Cost(SessionCostAdvisor.ResumeCost(session,
-            SessionPopupState.Capacity(_snapshot, session.Provider)), _strings, Windows(session.Provider));
-        if (session.ContextTokens > 0 && resume.Length > 0)
-            row.Status.ToolTip += "\n" + SessionPopupText.Format(_strings, _strings.Analytics.Resume, resume);
         var windows = SessionPopupText.ChargedWindows(Windows(session.Provider), session.QuotaWeights);
         row.Cost.Text = SessionPopupText.Cost(session.Cost, _strings, windows, compact: true, prefix: "~");
         row.Cost.Visibility = windows == QuotaWindows.None ? Visibility.Collapsed : Visibility.Visible;
-        var costs = SessionPopupText.IndividualWindows(windows).Select(window =>
-        {
-            var observed = session.Receipts.Sum(receipt =>
-                window == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight);
-            return $"{SessionPopupText.Cost(session.Cost, _strings, window)} · " +
-                SessionPopupText.Evidence(_strings, observed, SessionPopupText.Weight(session.QuotaWeights, window, session.WeightedTokens));
-        });
-        row.Cost.ToolTip = windows == QuotaWindows.None ? null :
-            $"{SessionPopupText.Scope(_strings, request: false, currentWindow: session.QuotaWeights.HasValue)}\n{string.Join("\n", costs)}";
         row.Context.Text = SessionTrayState.FormatContext(session.ContextTokens);
-        var threshold = SessionAnalysisRules.HeavyContextThreshold;
         var polish = _strings.NumberLocale == "pl-PL";
         row.Context.Foreground = ContextColor(session.ContextTokens);
-        var contextLabel = $"{_strings.Analytics.Context} · {SessionPopupText.Number(session.ContextTokens, _strings)} tok";
-        var thresholdLabel = SessionPopupText.Number(threshold, _strings);
-        var contextHint = polish ? $"Próg sugestii kompaktowania · {thresholdLabel} tok" :
-            $"Compaction suggestion threshold · {thresholdLabel} tok";
-        row.Context.ToolTip = SessionPopupText.Tooltip($"{contextLabel}\n{contextHint}");
         var relation = session.Log.IsSubagent ? (polish ? "Podagent" : "Subagent") :
             session.Log.ParentSessionId is not null ? (polish ? "Odgałęzienie" : "Fork") : null;
         row.RelationIcon.Data = session.Log.IsSubagent ? SubagentIcon : ForkIcon;
-        row.RelationIcon.ToolTip = relation;
         row.RelationIcon.Visibility = relation is null ? Visibility.Collapsed : Visibility.Visible;
         var identity = SessionPopupText.Provider(session.Provider) + (relation is null ? "" : $" · {relation}");
         row.Log = session.Log;
         UpdateBadge(row);
-        var model = row.Badge.ToolTip;
+        var model = row.Badge.Description;
         row.Name.Text = session.Title;
-        row.Header.ToolTip = $"{row.Name.Text}\n{identity} · {model}\n{status}\n{row.Cost.ToolTip}";
         AutomationProperties.SetName(row.Header, $"{identity} · " +
             $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
     }
