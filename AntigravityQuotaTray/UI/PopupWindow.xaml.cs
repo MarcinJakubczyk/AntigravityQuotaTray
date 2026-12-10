@@ -330,7 +330,8 @@ public partial class PopupWindow : Window
             var history = _historyPoints.Where(p => p.HasAntigravityData).ToArray();
             var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
             AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now);
-            GeminiMini.Update(history, antigravityCutoff, now, p => p.G5, p => p.Gw);
+            GeminiMini.Update(history, antigravityCutoff, now, p => p.G5, p => p.Gw,
+                primaryReset: p => p.Gemini5hResetUtc, weeklyReset: p => p.GeminiWeeklyResetUtc);
             var creditsRange = _settings.CreditsChartRangeHours ?? antigravityRange;
             var creditsCutoff = now.AddHours(-creditsRange);
             var credits = history.Where(p => p.T >= creditsCutoff && p.T <= now && p.Cr.HasValue).ToArray();
@@ -351,7 +352,8 @@ public partial class PopupWindow : Window
                 .Where(p => p.HasCodexData)
                 .ToArray();
             var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
-            CodexMini.Update(history, codexCutoff, now, p => p.Codex5hPercent, p => p.CodexWeeklyPercent);
+            CodexMini.Update(history, codexCutoff, now, p => p.Codex5hPercent, p => p.CodexWeeklyPercent,
+                primaryReset: p => p.Codex5hResetUtc, weeklyReset: p => p.CodexWeeklyResetUtc);
             CodexHistoryChart.SetData(history, codexRange, false, language, events, now);
         }
 

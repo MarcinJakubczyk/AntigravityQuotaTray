@@ -328,6 +328,42 @@ public sealed class SessionPopupTests
     }
 
     [Theory]
+    [InlineData(false, 62)]
+    [InlineData(true, 43)]
+    public void HistoryMiniatureKeepsQuotaResetVerticalAcrossSparseReadings(bool hasResetTime, int resetX)
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var chart = new HistoryMiniature();
+            var end = Now.AddHours(1);
+            HistoryPoint[] history =
+            [
+                new(Now.AddMinutes(-5), null, 8, null, null, null)
+                {
+                    GeminiWeeklyResetUtc = hasResetTime ? Now.AddMinutes(30) : null
+                },
+                new(Now.AddMinutes(45), null, hasResetTime ? 85 : 100, null, null, null)
+            ];
+            chart.Update(history, Now, end, point => point.G5, point => point.Gw,
+                weeklyReset: point => point.GeminiWeeklyResetUtc);
+            chart.Measure(new Size(86, 19));
+            chart.Arrange(new Rect(0, 0, 86, 19));
+            var bitmap = new RenderTargetBitmap(86, 19, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(chart);
+            var pixels = new byte[86 * 19 * 4];
+            bitmap.CopyPixels(pixels, 86 * 4, 0);
+
+            Assert.All(Enumerable.Range(5, 76).Where(x => Math.Abs(x - resetX) > 1),
+                x => Assert.Equal(0, Alpha(x, 9)));
+            Assert.Contains(Enumerable.Range(resetX - 1, 3), x => Alpha(x, 9) > 0);
+            Assert.Contains(new[] { 14, 15, 16 }, y => Alpha(resetX - 5, y) > 0);
+            int resetRow = hasResetTime ? 5 : 3;
+            Assert.Contains(Enumerable.Range(resetRow - 1, 3), y => Alpha(resetX + 5, y) is > 0 and < 255);
+            byte Alpha(int x, int y) => pixels[(y * 86 + x) * 4 + 3];
+        });
+    }
+
+    [Theory]
     [InlineData(100, 99, 3)]
     [InlineData(70, 70, 7)]
     [InlineData(1, 0, 16)]
