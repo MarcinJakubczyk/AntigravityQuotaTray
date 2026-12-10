@@ -123,13 +123,6 @@ internal static class SessionTrayState
         return 0;
     }
 
-    public static string ModelName(ConversationSession session)
-    {
-        var model = session.Log.CurrentModel;
-        return string.IsNullOrWhiteSpace(model) ? session.Provider.ToString() :
-            session.Provider == AiProvider.Codex ? model : ModelNameFormatter.Parse(model).DisplayName;
-    }
-
     public static string Status(ConversationSession session, StringBundle strings)
     {
         if (session.IsRunning)
@@ -153,46 +146,6 @@ internal static class SessionTrayState
 
     public static string EstimatedCost(ConversationSession session, StringBundle strings) =>
         "~" + strings.FormatSessionFiveHourCost(session.Cost.FiveHourPercent);
-
-    public static string BuildTooltip(ConversationSession? session, StringBundle strings, QuotaWindows windows = QuotaWindows.Both,
-        bool exactContext = false)
-    {
-        const int maxLength = 63;
-        if (session is null)
-        {
-            return strings.SessionTitle;
-        }
-
-        var status = Status(session, strings);
-        var context = exactContext ? SessionPopupText.Number(session.ContextTokens, strings) : FormatContext(session.ContextTokens);
-        if (session.IsRunning)
-        {
-            var suffix = $" · {context} ctx · Cache {GetCachePercent(session)}%";
-            var model = ModelName(session);
-            var budget = maxLength - status.Length - suffix.Length - 3;
-            if (budget < 2)
-            {
-                return $"{status}{suffix}"[..Math.Min(maxLength, status.Length + suffix.Length)];
-            }
-            if (model.Length > budget)
-            {
-                var end = budget - 1;
-                if (char.IsHighSurrogate(model[end - 1]))
-                {
-                    end--;
-                }
-
-                model = model[..end] + "…";
-            }
-
-            return $"{status} ({model}){suffix}";
-        }
-
-        var cost = SessionPopupText.Cost(session.Cost, strings, SessionPopupText.ChargedWindows(windows, session.QuotaWeights),
-            compact: true, prefix: "~");
-        var summary = $"{status} · {context} ctx";
-        return cost.Length > 0 && summary.Length + cost.Length + 3 <= maxLength ? $"{summary} · {cost}" : summary;
-    }
 
     private static Color GetActivityColor(ConversationSession session)
     {

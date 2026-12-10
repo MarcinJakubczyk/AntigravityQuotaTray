@@ -104,15 +104,14 @@ public sealed class TrayManager : IDisposable
         _menu.Items.Add(_exitMenuItem);
 
         _currentIcon = TrayIconRenderer.RenderGeminiIcon(null, initialSettings.TrayIconStyle);
-        _notifyIcon = CreateNotifyIcon(_currentIcon, TrayIconRenderer.BuildTooltipText(null, initialSettings.Language));
+        _notifyIcon = CreateNotifyIcon(_currentIcon);
     }
 
-    private NotifyIcon CreateNotifyIcon(Icon icon, string tooltip)
+    private NotifyIcon CreateNotifyIcon(Icon icon)
     {
         var notifyIcon = new NotifyIcon
         {
             Icon = icon,
-            Text = tooltip,
             ContextMenuStrip = _menu,
             Visible = true
         };
@@ -135,23 +134,20 @@ public sealed class TrayManager : IDisposable
         var oldIcon = _currentIcon;
         _currentIcon = newIcon;
         _notifyIcon.Icon = newIcon;
-        _notifyIcon.Text = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language, source);
         oldIcon?.Dispose();
 
         if (providers.HasSeparateCodexTrayIcon(settings))
         {
             const PrimaryQuotaSource codex = PrimaryQuotaSource.OpenAiCodex;
             var icon = TrayIconRenderer.RenderIcon(snapshot, settings.TrayIconStyle, codex);
-            var tooltip = TrayIconRenderer.BuildTooltipText(snapshot, settings.Language, codex);
             if (_codexNotifyIcon is null)
             {
-                _codexNotifyIcon = CreateNotifyIcon(icon, tooltip);
+                _codexNotifyIcon = CreateNotifyIcon(icon);
             }
             else
             {
                 var previous = _codexNotifyIcon.Icon;
                 _codexNotifyIcon.Icon = icon;
-                _codexNotifyIcon.Text = tooltip;
                 previous?.Dispose();
             }
         }

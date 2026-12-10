@@ -193,12 +193,6 @@ internal sealed class SessionTrayManager : IDisposable
             _iconKey = key;
         }
 
-        var tooltip = SessionTrayState.BuildTooltip(_session, AppStrings.For(_settings.Language), _session is null ? QuotaWindows.None : SessionPopupText.Windows(_quota, _session.Provider), exactContext: true);
-        if (_notifyIcon.Text != tooltip)
-        {
-            _notifyIcon.Text = tooltip;
-        }
-
         _notifyIcon.Visible = true;
         if (key.IsRunning)
         {

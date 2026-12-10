@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -178,23 +179,45 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void TooltipsIncludeCacheCountdownCostAndLimitLongModelNames()
+    public void TrayIconsHaveNoTooltipsBeforeOrAfterRefresh()
     {
-        var session = CreateSession();
-        var idle = SessionTrayState.BuildTooltip(session, AppStrings.Polish);
-        Assert.Contains("3:40", idle);
-        Assert.Contains("108k ctx", idle);
-        Assert.Contains("14,2% 5h", idle);
-
-        var running = session with
+        RunSta(() =>
         {
-            RunState = SessionRunState.Thinking,
-            Log = session.Log with { Provider = AiProvider.Codex, CurrentModel = string.Concat(Enumerable.Repeat("📌", 30)) }
-        };
-        var tooltip = SessionTrayState.BuildTooltip(running, AppStrings.English);
-        Assert.InRange(tooltip.Length, 1, 63);
-        Assert.Contains("…", tooltip);
-        Assert.Contains("Cache 82%", tooltip);
+            var settings = new AppSettings { ShowCodexTrayIcon = true, ShowSessionMonitorIcon = true };
+            var quotaPopup = new PopupWindow(settings);
+            var sessionPopup = new SessionPopupWindow(settings.Language);
+            using var quotaTray = new TrayManager(quotaPopup, settings);
+            using var sessionTray = new SessionTrayManager(sessionPopup, settings, new TrayPopupCoordinator());
+            try
+            {
+                var primary = GetTrayIcon(quotaTray, "_notifyIcon");
+                var monitor = GetTrayIcon(sessionTray, "_notifyIcon");
+                Assert.Empty(primary.Text);
+                Assert.Empty(monitor.Text);
+
+                var providers = new ProviderAvailability(true, true);
+                quotaTray.UpdateDisplay(null, settings, providers);
+                var codex = GetTrayIcon(quotaTray, "_codexNotifyIcon");
+                Assert.Empty(codex.Text);
+
+                quotaTray.UpdateDisplay(null, settings, providers);
+                sessionTray.UpdateSnapshot(Snapshot(CreateSession()));
+                Assert.All(new[] { primary, codex, monitor }, icon =>
+                {
+                    Assert.True(icon.Visible);
+                    Assert.Empty(icon.Text);
+                });
+            }
+            finally
+            {
+                sessionPopup.CloseForShutdown();
+                quotaPopup.Close();
+            }
+        });
+
+        static System.Windows.Forms.NotifyIcon GetTrayIcon(object manager, string field) =>
+            Assert.IsType<System.Windows.Forms.NotifyIcon>(manager.GetType()
+                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(manager));
     }
 
     [Theory]
