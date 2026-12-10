@@ -41,7 +41,7 @@ internal static class SessionPopupText
 
     public static string Share(double fraction, StringBundle strings) => Percent(100 * fraction, strings);
 
-    public static string FiveHour(double amount, StringBundle strings) => $"{Percent(amount, strings)} 5h";
+    public static string FiveHour(double amount, StringBundle strings) => $"{QuotaPercent(amount, strings)} 5h";
 
     public static QuotaWindows Windows(QuotaSnapshot? snapshot, AiProvider provider)
     {
@@ -56,7 +56,7 @@ internal static class SessionPopupText
     {
         var fiveHour = windows.HasFlag(QuotaWindows.FiveHour) ? prefix + FiveHour(cost.FiveHourPercent, strings) : "";
         var weekly = windows.HasFlag(QuotaWindows.Weekly)
-            ? $"{prefix}{Percent(cost.WeeklyPercent, strings)} {strings.Analytics.Weekly}" : "";
+            ? $"{prefix}{QuotaPercent(cost.WeeklyPercent, strings)} {strings.Analytics.Weekly}" : "";
         return fiveHour.Length == 0 ? weekly : compact || weekly.Length == 0 ? fiveHour : $"{fiveHour} / {weekly}";
     }
 
@@ -144,6 +144,24 @@ internal static class SessionPopupText
     internal static string Percent(double amount, StringBundle strings) => amount is > 0 and < 0.01
         ? "<" + 0.01.ToString("0.00", Culture(strings)) + "%"
         : amount.ToString(amount is > 0 and < 0.1 ? "0.##" : "0.#", Culture(strings)) + "%";
+
+    private static string QuotaPercent(double amount, StringBundle strings)
+    {
+        var culture = Culture(strings);
+        const double minimumPercent = 0.001;
+        if (amount is > 0 and < minimumPercent)
+        {
+            return "<" + minimumPercent.ToString("0.000", culture) + "%";
+        }
+
+        var format = amount switch
+        {
+            > 0 and < 0.1 => "0.###",
+            >= 0.1 and < 1 => "0.##",
+            _ => "0.#"
+        };
+        return amount.ToString(format, culture) + "%";
+    }
 
     public static CultureInfo Culture(StringBundle strings) => CultureInfo.GetCultureInfo(strings.NumberLocale);
 

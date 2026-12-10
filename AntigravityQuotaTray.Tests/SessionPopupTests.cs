@@ -880,7 +880,7 @@ public sealed class SessionPopupTests
 
             var scoped = SessionDetailsView.RenderReceipt(
                 source with { QuotaWeights = new(0, 265_100), Cost = new(0, 0.001) }, AppStrings.English, QuotaWindows.Weekly);
-            var share = Assert.Single(Descendants(scoped).OfType<TextBlock>(), block => block.Text.StartsWith("~<0.01%"));
+            var share = Assert.Single(Descendants(scoped).OfType<TextBlock>(), block => block.Text.StartsWith("~0.001%"));
             Assert.Same(SessionChartDrawing.Fresh, share.Foreground);
         });
     }
@@ -891,6 +891,24 @@ public sealed class SessionPopupTests
         Assert.Same(SessionChartDrawing.Output, SessionPopupWindow.ContextColor(79_999));
         Assert.Same(SessionChartDrawing.Fresh, SessionPopupWindow.ContextColor(80_000));
         Assert.NotSame(SessionChartDrawing.Fresh, SessionPopupWindow.ContextColor(100_000));
+    }
+
+    [Theory]
+    [InlineData(0, "0%", "0%")]
+    [InlineData(0.0009, "<0.001%", "<0,001%")]
+    [InlineData(0.001, "0.001%", "0,001%")]
+    [InlineData(0.0126, "0.013%", "0,013%")]
+    [InlineData(0.1, "0.1%", "0,1%")]
+    [InlineData(0.1234, "0.12%", "0,12%")]
+    [InlineData(1, "1%", "1%")]
+    [InlineData(1.2345, "1.2%", "1,2%")]
+    public void SessionQuotaLabelsUseAdaptivePrecision(double amount, string english, string polish)
+    {
+        var cost = new QuotaCost(amount, amount);
+        Assert.Equal($"~{english} 5h",
+            SessionPopupText.Cost(cost, AppStrings.English, QuotaWindows.FiveHour, compact: true, prefix: "~"));
+        Assert.Equal($"~{polish} tyg.",
+            SessionPopupText.Cost(cost, AppStrings.Polish, QuotaWindows.Weekly, compact: true, prefix: "~"));
     }
 
     [Fact]
