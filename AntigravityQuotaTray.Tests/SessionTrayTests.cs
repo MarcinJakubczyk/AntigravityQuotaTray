@@ -1107,6 +1107,47 @@ public sealed class SessionTrayTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopupDragHitTestAcceptsEmptySpaceBelowContent(bool sessionMonitor)
+    {
+        RunSta(() =>
+        {
+            Window popup = sessionMonitor ? new SessionPopupWindow(AppLanguage.En) : new PopupWindow(new AppSettings());
+            try
+            {
+                var frame = (Border)popup.Content;
+                var body = (ScrollViewer)popup.FindName("BodyScrollViewer");
+                popup.ShowActivated = false;
+                popup.Left = -3000;
+                popup.SizeToContent = System.Windows.SizeToContent.Manual;
+                popup.Width = 460;
+                popup.Height = 960;
+                popup.Show();
+                popup.UpdateLayout();
+
+                var belowContent = body.TranslatePoint(new System.Windows.Point(body.ActualWidth / 2, body.ActualHeight - 20), frame);
+                var source = frame.InputHitTest(belowContent);
+                Assert.NotNull(source);
+                Assert.True(PopupBackgroundDrag.IsBackground(frame, body, source), $"Hit {source.GetType().Name}");
+
+                var toggle = (ToggleButton)popup.FindName("HeaderActionsToggle");
+                var overToggle = toggle.TranslatePoint(new System.Windows.Point(toggle.ActualWidth / 2, toggle.ActualHeight / 2), frame);
+                Assert.False(PopupBackgroundDrag.IsBackground(frame, body, frame.InputHitTest(overToggle)));
+                var scrollbar = Assert.IsType<ScrollBar>(body.Template.FindName("PART_VerticalScrollBar", body));
+                Assert.False(PopupBackgroundDrag.IsBackground(frame, body, scrollbar));
+            }
+            finally
+            {
+                if (popup is SessionPopupWindow session)
+                    session.CloseForShutdown();
+                else
+                    popup.Close();
+            }
+        });
+    }
+
     private static void PressKey(Window window, Key key)
     {
         var input = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,

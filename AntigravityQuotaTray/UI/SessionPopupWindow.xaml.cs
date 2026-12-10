@@ -83,6 +83,7 @@ public partial class SessionPopupWindow : Window
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
         _ = new PopupResize(this, () => _settingsPane.MinimumResizeWidth, BeginManualResize,
             widthChanged => Resized?.Invoke(widthChanged), () => Dragged?.Invoke());
+        _ = new PopupBackgroundDrag(this, BodyScrollViewer, SettingsPanel, MovePopup);
         _iconRefresh.Tick += (_, _) => RefreshIcons();
         Closed += (_, _) => _iconRefresh.Stop();
         _rowFadeTimer.Tick += (_, _) => UpdateRowFades(DateTimeOffset.UtcNow);
@@ -885,6 +886,11 @@ public partial class SessionPopupWindow : Window
             return;
         }
 
+        MovePopup();
+    }
+
+    private void MovePopup()
+    {
         if (PopupPresentation.IsActive(this))
             return;
 
