@@ -18,6 +18,10 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
   <img src="docs/tray-number.png" alt="Quota tray icon (5h number + weekly bar)" />
 </p>
 
+<p align="center">
+  <img src="docs/session-cache-ring.png" alt="Idle Session Monitor ring at 5:30, 2:45, 0:30, and after cache expiry" />
+</p>
+
 ## Usage statistics
 
 Open the session monitor, expand **⋮** and select the bar chart. **Esc** or the back arrow returns to the monitor. The full-screen ranking and area map share the same top five chats and expandable remainder. Select a day to filter the week, select it again to clear the filter, or use the arrows to browse recorded reset windows. Select a chat for its activity and linked conversations.
@@ -49,7 +53,8 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
 - **Animated Session Monitor Tray Icon**
   - Optional system tray icon with 3 selectable styles: **Context fill ring**, **Context number + cache bar**, and **Recent turn cost bars**.
   - When two or more sessions are running, the icon shows their count in the center and uses the context color of the running session with the largest context.
-  - The context fill and context number use the same colors as the session list: blue below 80,000 tokens, amber from 80,000, and rose from 100,000. The fill rises with the token count up to 100,000. The rim animates while an agent is thinking or running tools (`⚡`), shifts from warm amber fire (`🔥`) to icy blue (`❄️`) as the 5-minute Prompt Cache cools down, and stays completely static in idle (0% CPU).
+  - The context fill and context number use the same colors as the session list: blue below 80,000 tokens, amber from 80,000, and rose from 100,000. The fill rises with the token count up to 100,000. The rim animates while an agent is thinking or running tools.
+  - When no session is running, the **Context fill ring** counts down the estimated 5 minutes 30 seconds of prompt cache lifetime for the most recently active session with time remaining. The amber arc shortens as time passes, turns violet as the cache cools, and disappears at expiry, leaving a dim ring and an ice marker.
   - Both popups stay within the monitor's working area as their content changes. They follow the tray anchor until dragged. If resizing moves an unpinned popup away from the pointer, it stays open briefly so the pointer can catch up.
   - Drag either popup by its header or by empty space in the window, including below the list.
   - Drag either popup past the edge of the screen and it snaps back with a small margin. If the other popup is pinned at that edge, the dragged popup stacks above it and matches its width. When there is too little space above, it looks for room beside or below the pinned popup.

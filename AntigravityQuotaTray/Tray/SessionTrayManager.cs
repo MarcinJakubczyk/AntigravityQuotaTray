@@ -109,7 +109,6 @@ internal sealed class SessionTrayManager : IDisposable
         }
 
         _snapshot = snapshot;
-        SelectSession();
         UpdateDisplay();
     }
 
@@ -121,7 +120,6 @@ internal sealed class SessionTrayManager : IDisposable
         {
             _providers = providers;
             _quota = quota;
-            SelectSession();
             UpdateDisplay();
         }
     }
@@ -148,7 +146,8 @@ internal sealed class SessionTrayManager : IDisposable
 
     private void SelectSession() => (_session, _activeCount) = _snapshot is { } snapshot
         ? SessionTrayState.SelectIconSession(snapshot.Sessions
-            .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray())
+            .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray(),
+            _settings.SessionIconStyle)
         : (null, 0);
 
     private ProviderAvailability ActiveProviders => _providers ?? new(
@@ -174,6 +173,7 @@ internal sealed class SessionTrayManager : IDisposable
             return;
         }
 
+        SelectSession();
         var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session, _activeCount);
         if (!key.IsRunning)
         {

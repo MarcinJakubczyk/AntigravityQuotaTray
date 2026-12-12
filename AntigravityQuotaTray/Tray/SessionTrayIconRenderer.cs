@@ -83,7 +83,20 @@ internal static class SessionTrayIconRenderer
             graphics.Restore(state);
         }
 
-        graphics.DrawEllipse(ring, RingBounds);
+        if (key.IsRunning || key.CacheTtlPercent == 100)
+        {
+            graphics.DrawEllipse(ring, RingBounds);
+        }
+        else
+        {
+            using var track = new Pen(Color.FromArgb(65, 75, 96), ring.Width);
+            graphics.DrawEllipse(track, RingBounds);
+            if (key.CacheTtlPercent > 0)
+            {
+                graphics.DrawArc(ring, RingBounds, -90f, 3.6f * key.CacheTtlPercent);
+            }
+        }
+
         if (key.IsRunning)
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);

@@ -80,9 +80,8 @@ public sealed class SessionTrayTests
         var phases = new[] { Now, Now.AddMinutes(4).AddSeconds(1), Now.AddMinutes(5).AddSeconds(31) };
         var colors = phases.Select(time =>
         {
-            var (warmth, _) = SessionAnalysisRules.Cache(session.Log, time);
             using var icon = SessionTrayIconRenderer.Render(
-                SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session with { CacheWarmth = warmth }));
+                SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, time)));
             using var bitmap = icon.ToBitmap();
             return (Ring: bitmap.GetPixel(16, 3), Accent: bitmap.GetPixel(16, 1));
         }).ToArray();
@@ -91,6 +90,35 @@ public sealed class SessionTrayTests
         Assert.True(colors[1].Ring.B > colors[1].Ring.R);
         Assert.True(colors[2].Ring.B > colors[2].Ring.R);
         Assert.True(colors[2].Accent.A > colors[1].Accent.A);
+    }
+
+    [Fact]
+    public void IdleRingLosesItsColoredArcAsCacheExpires()
+    {
+        var session = CreateSession();
+        var lifetime = SessionAnalysisRules.CacheLifetime;
+        var full = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now));
+        var half = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now + lifetime / 2));
+        var expired = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now + lifetime));
+
+        Assert.Equal(100, full.CacheTtlPercent);
+        Assert.Equal(50, half.CacheTtlPercent);
+        Assert.Equal(0, expired.CacheTtlPercent);
+
+        using var fullIcon = SessionTrayIconRenderer.Render(full);
+        using var halfIcon = SessionTrayIconRenderer.Render(half);
+        using var expiredIcon = SessionTrayIconRenderer.Render(expired);
+        using var fullPixels = fullIcon.ToBitmap();
+        using var halfPixels = halfIcon.ToBitmap();
+        using var expiredPixels = expiredIcon.ToBitmap();
+        Assert.Equal(fullPixels.GetPixel(28, 16), halfPixels.GetPixel(28, 16));
+        Assert.Equal(expiredPixels.GetPixel(3, 16), halfPixels.GetPixel(3, 16));
+        Assert.NotEqual(fullPixels.GetPixel(3, 16), halfPixels.GetPixel(3, 16));
+        Assert.NotEqual(expiredPixels.GetPixel(28, 16), halfPixels.GetPixel(28, 16));
+
+        var running = session with { RunState = SessionRunState.Thinking };
+        Assert.Equal(SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, running),
+            SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, running with { CacheTtl = TimeSpan.Zero }));
     }
 
     [Fact]
@@ -124,7 +152,7 @@ public sealed class SessionTrayTests
             ContextTokens = 105_000
         };
         var idle = CreateSession() with { ContextTokens = 200_000 };
-        var (session, count) = SessionTrayState.SelectIconSession([recent, idle, heavy]);
+        var (session, count) = SessionTrayState.SelectIconSession([recent, idle, heavy], SessionIconStyle.ContextFireIceRing);
         Assert.Same(heavy, session);
         Assert.Equal(2, count);
         var expected = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, heavy).ContextColor;
@@ -141,8 +169,18 @@ public sealed class SessionTrayTests
             Assert.NotEqual(PixelHash(two), PixelHash(three));
         }
 
-        Assert.Equal((recent, 1), SessionTrayState.SelectIconSession([idle, recent]));
-        Assert.Equal((idle, 0), SessionTrayState.SelectIconSession([idle]));
+        Assert.Equal((recent, 1), SessionTrayState.SelectIconSession([idle, recent], SessionIconStyle.ContextFireIceRing));
+        Assert.Equal((idle, 0), SessionTrayState.SelectIconSession([idle], SessionIconStyle.ContextFireIceRing));
+    }
+
+    [Fact]
+    public void IdleRingPrefersAnUnexpiredCacheWhenTheLatestSessionHasNoCountdown()
+    {
+        var latest = CreateSession() with { CacheTtl = null };
+        var cached = CreateSession(now: Now.AddMinutes(-1), provider: AiProvider.Codex);
+
+        Assert.Equal((cached, 0), SessionTrayState.SelectIconSession([latest, cached], SessionIconStyle.ContextFireIceRing));
+        Assert.Equal((latest, 0), SessionTrayState.SelectIconSession([latest, cached], SessionIconStyle.ContextNumberWithCacheBar));
     }
 
     [Fact]
