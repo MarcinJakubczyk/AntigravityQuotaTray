@@ -261,6 +261,98 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
+    public void ForegroundSessionTakesPriorityOverRunningAndRecentSessions()
+    {
+        var running = CreateSession(Now) with
+        {
+            RunState = SessionRunState.Thinking,
+            ContextTokens = 140_000
+        };
+        running = running with { Log = running.Log with { Id = "running", Title = "Background agent" } };
+
+        var focused = CreateSession(Now.AddHours(-2), AiProvider.Codex) with
+        {
+            CacheWarmth = CacheWarmthState.Cold,
+            CacheTtl = TimeSpan.Zero,
+            ContextTokens = 45_000
+        };
+        focused = focused with { Log = focused.Log with { Id = "focused", Title = "Focused chat" } };
+
+        var snapshot = new SessionMonitorSnapshot(Now, [running, focused],
+            new Dictionary<AiProvider, QuotaCapacityEstimate>());
+        var both = new ProviderAvailability(true, true);
+        var onlyAntigravity = new ProviderAvailability(true, false);
+
+        var resolved = SessionTrayState.ResolveForegroundSession(
+            snapshot, both, new ForegroundChat(AiProvider.Codex, focused.Title));
+        Assert.Same(focused, resolved);
+        Assert.Null(SessionTrayState.ResolveForegroundSession(
+            snapshot, onlyAntigravity, new ForegroundChat(AiProvider.Codex, focused.Title)));
+
+        var filtered = SessionTrayState.FilterTraySessions(snapshot, both);
+        Assert.Equal([running], filtered);
+        var (selected, activeCount) = SessionTrayState.SelectIconSession(
+            filtered, SessionIconStyle.ContextFireIceRing, resolved);
+        Assert.Same(focused, selected);
+        Assert.Equal(1, activeCount);
+
+        var duplicate = focused with { Log = focused.Log with { Id = "focused-2" } };
+        var ambiguous = snapshot with { Sessions = [running, focused, duplicate] };
+        Assert.Null(SessionTrayState.ResolveForegroundSession(
+            ambiguous, both, new ForegroundChat(AiProvider.Codex, focused.Title)));
+    }
+
+    [Fact]
+    public void SessionTrayManagerTracksForegroundChatAndFallsBackWhenCleared()
+    {
+        RunSta(() =>
+        {
+            var settings = new AppSettings { ShowSessionMonitorIcon = true };
+            var popup = new SessionPopupWindow(settings.Language);
+            using var tray = new SessionTrayManager(popup, settings, new TrayPopupCoordinator());
+            try
+            {
+                var running = CreateSession(Now) with
+                {
+                    RunState = SessionRunState.Thinking,
+                    ContextTokens = 150_000
+                };
+                running = running with { Log = running.Log with { Id = "running", Title = "Background work" } };
+
+                var olderFocused = CreateSession(Now.AddHours(-2), AiProvider.Codex) with
+                {
+                    CacheWarmth = CacheWarmthState.Cold,
+                    CacheTtl = TimeSpan.Zero,
+                    ContextTokens = 40_000
+                };
+                olderFocused = olderFocused with { Log = olderFocused.Log with { Id = "focused", Title = "Focused chat" } };
+
+                var snapshot = new SessionMonitorSnapshot(Now, [running, olderFocused],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                tray.UpdateProviders(new ProviderAvailability(true, true));
+                tray.UpdateSnapshot(snapshot);
+                Assert.True(tray.IsAnimationActive);
+
+                tray.UpdateForegroundChat(new ForegroundChat(AiProvider.Codex, olderFocused.Title));
+                Assert.False(tray.IsAnimationActive);
+                var focusedKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
+                    .GetField("_iconKey", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(tray));
+                Assert.Equal(SessionTrayState.GetIconKey(settings.SessionIconStyle, olderFocused, 1), focusedKey);
+
+                tray.UpdateForegroundChat(null);
+                Assert.True(tray.IsAnimationActive);
+                var fallbackKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
+                    .GetField("_iconKey", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(tray));
+                Assert.Equal(SessionTrayState.GetIconKey(settings.SessionIconStyle, running, 1), fallbackKey);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
+    [Fact]
     public void CacheBarAndSparkBarsUseLatestTurns()
     {
         var session = CreateSession();

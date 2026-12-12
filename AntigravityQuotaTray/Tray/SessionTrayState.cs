@@ -56,8 +56,20 @@ internal static class SessionTrayState
             .ToArray();
     }
 
+    public static ConversationSession? ResolveForegroundSession(
+        SessionMonitorSnapshot snapshot, ProviderAvailability providers, ForegroundChat? foreground)
+    {
+        if (SessionPopupState.ForegroundSession(snapshot, foreground) is not { } key ||
+            !SessionPopupState.Includes(providers, key.Provider))
+        {
+            return null;
+        }
+
+        return snapshot.Sessions.FirstOrDefault(session => SessionKey.From(session) == key);
+    }
+
     public static (ConversationSession? Session, int ActiveCount) SelectIconSession(
-        IReadOnlyList<ConversationSession> sessions, SessionIconStyle style)
+        IReadOnlyList<ConversationSession> sessions, SessionIconStyle style, ConversationSession? foreground = null)
     {
         ConversationSession? highestContext = null;
         ConversationSession? latestWithCache = null;
@@ -83,7 +95,7 @@ internal static class SessionTrayState
             }
         }
 
-        return (highestContext ?? latestWithCache ?? SelectSession(sessions), activeCount);
+        return (foreground ?? highestContext ?? latestWithCache ?? SelectSession(sessions), activeCount);
     }
 
     public static SessionIconKey GetIconKey(SessionIconStyle style, ConversationSession? session, int activeCount = 0)

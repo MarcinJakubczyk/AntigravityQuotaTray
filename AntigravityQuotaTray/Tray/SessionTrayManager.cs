@@ -25,6 +25,7 @@ internal sealed class SessionTrayManager : IDisposable
     private AppSettings _settings;
     private SessionMonitorSnapshot? _snapshot;
     private ConversationSession? _session;
+    private ForegroundChat? _foregroundChat;
     private int _activeCount;
     private ProviderAvailability? _providers;
     private SessionIconKey? _iconKey;
@@ -114,6 +115,17 @@ internal sealed class SessionTrayManager : IDisposable
 
     private QuotaSnapshot? _quota;
 
+    public void UpdateForegroundChat(ForegroundChat? chat)
+    {
+        if (_disposed || _foregroundChat == chat)
+        {
+            return;
+        }
+
+        _foregroundChat = chat;
+        UpdateDisplay();
+    }
+
     public void UpdateProviders(ProviderAvailability providers, QuotaSnapshot? quota = null)
     {
         if (_providers != providers || _quota != quota)
@@ -147,7 +159,8 @@ internal sealed class SessionTrayManager : IDisposable
     private void SelectSession() => (_session, _activeCount) = _snapshot is { } snapshot
         ? SessionTrayState.SelectIconSession(
             SessionTrayState.FilterTraySessions(snapshot, ActiveProviders),
-            _settings.SessionIconStyle)
+            _settings.SessionIconStyle,
+            SessionTrayState.ResolveForegroundSession(snapshot, ActiveProviders, _foregroundChat))
         : (null, 0);
 
     private ProviderAvailability ActiveProviders => _providers ?? new(
