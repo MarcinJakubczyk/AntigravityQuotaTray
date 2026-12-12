@@ -143,6 +143,14 @@ The compiled executable is written to `publish\AntigravityQuotaTray.exe`.
 
 > **Note after moving the executable:** launch `publish\AntigravityQuotaTray.exe` from its new location. On startup, the app automatically updates the Windows autostart registry entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AntigravityQuotaTray`) to point to the current `.exe` path.
 
+### Project icon
+
+After updating `AntigravityQuotaTray/Assets/app.ico`, run the exporter from the repository root and commit `assets/project-icon.png` alongside the ICO. The exporter uses the largest frame in the Windows icon and preserves transparency.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Export-ProjectIcon.ps1
+```
+
 ## Project Structure
 
 ```text
