@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using AntigravityQuotaTray.Models;
 using AntigravityQuotaTray.Services;
 using AntigravityQuotaTray.Tray;
@@ -231,6 +232,56 @@ public sealed class MultiProviderTests : IDisposable
         Assert.Null(HistoryChartControl.FindOpeningSegment([firstFiveHour], cutoff, Now, p => p.G5));
         Assert.Null(HistoryChartControl.FindOpeningSegment(
             [oldFiveHour, firstFiveHour with { T = cutoff }], cutoff, Now, p => p.G5));
+    }
+
+    [Theory]
+    [InlineData(24, false, 70, 95)]
+    [InlineData(24, false, 95, 70)]
+    [InlineData(168, true, 95, 70)]
+    public void HistoryChart_StepsAtTheFirstReadingAfterAQuotaGap(int hours, bool modelBreakdown, int before, int after)
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var start = Now.AddHours(-hours);
+            var lastBefore = start.AddHours(hours / 3.0).AddMinutes(-4);
+            var firstAfter = start.AddHours(hours * 2.0 / 3).AddMinutes(4);
+            var readings = Enumerable.Range(0, hours * 12 + 1)
+                .Select(i => Sample(start.AddMinutes(i * 5), null))
+                .Append(Sample(lastBefore, before))
+                .Append(Sample(firstAfter, after))
+                .OrderBy(p => p.T)
+                .ToArray();
+            var chart = new HistoryChartControl { IsCodexChart = true };
+            chart.SetData(readings, hours, false, endUtc: Now);
+            if (modelBreakdown)
+            {
+                chart.ToggleModelBreakdown();
+            }
+            chart.Measure(new Size(760, 150));
+            chart.Arrange(new Rect(0, 0, 760, 150));
+
+            var color = modelBreakdown ? Color.FromRgb(100, 116, 139) : Color.FromRgb(52, 211, 153);
+            var line = Assert.Single(Lines(VisualTreeHelper.GetDrawing(chart), color));
+            var gapX = (X(lastBefore) + X(firstAfter)) / 2;
+            var middleY = Y((before + after) / 2.0);
+            Assert.True(line.Geometry.StrokeContains(line.Pen, new Point(gapX, Y(before))));
+            Assert.False(line.Geometry.StrokeContains(line.Pen, new Point(gapX, middleY)));
+            Assert.True(line.Geometry.StrokeContains(line.Pen, new Point(X(firstAfter), middleY)));
+
+            HistoryPoint Sample(DateTimeOffset t, int? value) => new(t, null, null, null, null, null,
+                Codex5hPercent: modelBreakdown ? value : 100,
+                CodexWeeklyPercent: modelBreakdown ? 100 : value);
+            double X(DateTimeOffset t) => 30 + 720 * (t - start).TotalHours / hours;
+            static double Y(double percent) => 130 - 120 * percent / 100;
+
+            static IEnumerable<GeometryDrawing> Lines(Drawing drawing, Color color) => drawing switch
+            {
+                DrawingGroup group => group.Children.SelectMany(child => Lines(child, color)),
+                GeometryDrawing { Geometry: StreamGeometry, Pen.Brush: SolidColorBrush brush } line
+                    when brush.Color == color => [line],
+                _ => []
+            };
+        });
     }
 
     [Fact]

@@ -329,7 +329,8 @@ public partial class PopupWindow : Window
         {
             var history = _historyPoints.Where(p => p.HasAntigravityData).ToArray();
             var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
-            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now);
+            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now,
+                _settings.PollIntervalMinutes);
             GeminiMini.Update(history, antigravityCutoff, now, p => p.G5, p => p.Gw,
                 primaryReset: p => p.Gemini5hResetUtc, weeklyReset: p => p.GeminiWeeklyResetUtc);
             var creditsRange = _settings.CreditsChartRangeHours ?? antigravityRange;
