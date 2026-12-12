@@ -67,35 +67,30 @@ internal static class SessionTrayIconRenderer
         using var background = new SolidBrush(Background);
         graphics.FillEllipse(background, RingBounds);
 
-        using var ring = new Pen(Color.FromArgb(78, 96, 120), 1.5f);
-        graphics.DrawEllipse(ring, RingBounds);
+        using var trunk = new Pen(Color.FromArgb(247, 205, 143), 4.2f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        graphics.DrawBezier(trunk, 12, 27, 11.8f, 21, 14, 14.8f, 16.5f, 11.5f);
 
-        var interior = new RectangleF(4.2f, 4.2f, 23.6f, 23.6f);
-        using var clip = new GraphicsPath();
-        clip.AddEllipse(interior);
-        var state = graphics.Save();
-        graphics.SetClip(clip);
+        using var canopy = new SolidBrush(Color.FromArgb(115, 239, 177));
+        DrawLeaf(new(3, 8), new(5, 0), new(15, 2), new(12, 8), new(7, 6.5f));
+        DrawLeaf(new(29, 7), new(24, 0), new(17, 1), new(20, 7), new(25, 6));
+        DrawLeaf(new(2, 18), new(2, 9), new(10, 5), new(10, 12), new(6, 14));
+        DrawLeaf(new(30, 18), new(29, 9), new(22, 5), new(23, 12), new(27, 13));
+        DrawLeaf(new(22, 22), new(25, 15), new(22, 10), new(16.5f, 16), new(20.5f, 17));
 
-        using var water = new Pen(Color.FromArgb(105, 148, 178), 1.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        graphics.DrawBezier(water, 15.5f, 23.2f, 19.5f, 22.1f, 22.5f, 23.9f, 27.2f, 22.8f);
-
-        using var sand = new SolidBrush(Color.FromArgb(182, 162, 126));
-        graphics.FillEllipse(sand, 4f, 22.2f, 16f, 8f);
-
-        graphics.Restore(state);
-
-        using var sun = new SolidBrush(Color.FromArgb(236, 198, 122));
-        graphics.FillEllipse(sun, 19.6f, 9.8f, 4.6f, 4.6f);
-
-        using var trunk = new Pen(Color.FromArgb(166, 134, 96), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        graphics.DrawBezier(trunk, 10.5f, 24f, 10.7f, 19.4f, 12.1f, 15.8f, 13.5f, 12.8f);
-
-        using var frond = new Pen(Color.FromArgb(102, 212, 166), 1.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        graphics.DrawBezier(frond, 13.5f, 12.8f, 11.4f, 10.8f, 8.6f, 11.4f, 7.2f, 14.0f);
-        graphics.DrawBezier(frond, 13.5f, 12.8f, 11.6f, 8.8f, 8.6f, 8.2f, 7.4f, 10.2f);
-        graphics.DrawBezier(frond, 13.5f, 12.8f, 14.2f, 8.6f, 17.0f, 8.2f, 19.0f, 10.0f);
-        graphics.DrawBezier(frond, 13.5f, 12.8f, 16.4f, 10.8f, 18.8f, 12.2f, 19.8f, 14.8f);
-        graphics.DrawBezier(frond, 13.5f, 12.8f, 15.2f, 13.2f, 16.8f, 15.0f, 16.8f, 17.4f);
+        void DrawLeaf(PointF tip, PointF outerControl1, PointF outerControl2,
+            PointF innerControl1, PointF innerControl2)
+        {
+            var crown = new PointF(16.5f, 12);
+            using var leaf = new GraphicsPath();
+            leaf.AddBezier(tip, outerControl1, outerControl2, crown);
+            leaf.AddBezier(crown, innerControl1, innerControl2, tip);
+            leaf.CloseFigure();
+            graphics.FillPath(canopy, leaf);
+        }
     }
 
     private static void DrawContextRing(Graphics graphics, SessionIconKey key, int frame)

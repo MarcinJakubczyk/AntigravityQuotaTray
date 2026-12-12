@@ -327,11 +327,12 @@ public partial class SessionPopupWindow : Window
 
     private void RenderSessionList()
     {
-        var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period);
+        var foreground = SessionPopupState.ForegroundSession(_snapshot, _foregroundChat);
+        var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period, foreground);
         var empty = sessions.Count == 0;
         EmptyIllustration.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         StatusDot.Visibility = StatusText.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        RenderAccordion(sessions);
+        RenderAccordion(sessions, foreground);
     }
 
     private void RenderPool(IReadOnlyList<ConversationSession> available, ConversationSession? current)
@@ -407,7 +408,7 @@ public partial class SessionPopupWindow : Window
         WasteReadout.Foreground = Muted;
     }
 
-    private void RenderAccordion(IReadOnlyList<SessionTreeEntry> sessions)
+    private void RenderAccordion(IReadOnlyList<SessionTreeEntry> sessions, SessionKey? foreground)
     {
         var structureChanged = !_rows.Select(row => (row.Key, row.Parent)).SequenceEqual(
             sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent)));
@@ -466,7 +467,7 @@ public partial class SessionPopupWindow : Window
             }
         }
         _renderedSelection = selected;
-        ApplyForegroundChat();
+        ApplyForegroundChat(foreground);
         UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
         if (previous is not null)
             _listTransitions.Play(VisibleRowElements(), previous);
@@ -475,13 +476,11 @@ public partial class SessionPopupWindow : Window
     internal void UpdateForegroundChat(ForegroundChat? chat)
     {
         _foregroundChat = chat;
-        ApplyForegroundChat();
-        UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
+        RenderSessionList();
     }
 
-    private void ApplyForegroundChat()
+    private void ApplyForegroundChat(SessionKey? key)
     {
-        var key = SessionPopupState.ForegroundSession(_snapshot, _foregroundChat);
         foreach (var row in _rows)
         {
             var foreground = row.Key == key;
@@ -855,7 +854,8 @@ public partial class SessionPopupWindow : Window
         }
 
         var targetKey = new SessionKey(provider, sessionId);
-        var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period)
+        var foreground = SessionPopupState.ForegroundSession(_snapshot, _foregroundChat);
+        var visibleInPeriod = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period, foreground)
             .Any(entry => SessionKey.From(entry.Session) == targetKey);
         if (!visibleInPeriod && _period != SessionWindow.Last24Hours)
         {

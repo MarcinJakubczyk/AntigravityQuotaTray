@@ -94,7 +94,7 @@ internal static class SessionPopupState
         snapshot.Capacities.GetValueOrDefault(provider) ?? QuotaCapacityCalibrator.StartingPool(provider);
 
     public static IReadOnlyList<SessionTreeEntry> Sessions(SessionMonitorSnapshot snapshot,
-        ProviderAvailability providers, AiProvider? provider, SessionWindow window)
+        ProviderAvailability providers, AiProvider? provider, SessionWindow window, SessionKey? foreground = null)
     {
         var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, window);
         var eligible = snapshot.Sessions.Where(session => !session.Log.IsArchived && Includes(providers, session.Provider) &&
@@ -136,6 +136,12 @@ internal static class SessionPopupState
             .ThenByDescending(session => BranchActivity(Key(session.Provider, session.Id)).LastActivityUtc))
         {
             AddBranch(session, null);
+        }
+
+        if (foreground is { } focused && byId.TryGetValue(Key(focused.Provider, focused.Id), out var active) &&
+            !placed.Contains(Key(active.Provider, active.Id)))
+        {
+            result.Insert(0, new SessionTreeEntry(active, null));
         }
 
         return result;

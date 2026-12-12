@@ -249,6 +249,47 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
+    public void OldForegroundChatTemporarilyAppearsFirstWithoutChangingItsActivity()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var now = DateTimeOffset.UtcNow;
+                var old = Session(AiProvider.Codex, "old", now.AddDays(-2));
+                var recent = Session(AiProvider.Antigravity, "recent", now.AddMinutes(-1));
+                var snapshot = new SessionMonitorSnapshot(now, [old],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                Assert.Empty(popup.Accordion.Children);
+
+                popup.UpdateForegroundChat(new(AiProvider.Codex, old.Title));
+                var oldHeader = (ToggleButton)Assert.Single(popup.Accordion.Children.Cast<StackPanel>()).Children[0];
+                Assert.NotNull(oldHeader.BorderBrush);
+                Assert.Equal(1, oldHeader.Opacity);
+                Assert.False(oldHeader.IsChecked);
+                Assert.Equal(System.Windows.Visibility.Collapsed, popup.EmptyIllustration.Visibility);
+
+                popup.UpdateView(snapshot with { Sessions = [old, recent] }, Both, AppStrings.English);
+                Assert.Equal(2, popup.Accordion.Children.Count);
+                Assert.Same(oldHeader, ((StackPanel)popup.Accordion.Children[0]).Children[0]);
+                popup.UpdateForegroundChat(new(AiProvider.Antigravity, recent.Title));
+                var recentHeader = (ToggleButton)Assert.Single(popup.Accordion.Children.Cast<StackPanel>()).Children[0];
+                Assert.NotNull(recentHeader.BorderBrush);
+
+                var resumed = old with { Log = old.Log with { LastActivityUtc = now } };
+                popup.UpdateView(snapshot with { Sessions = [resumed, recent] }, Both, AppStrings.English);
+                popup.UpdateForegroundChat(new(AiProvider.Codex, old.Title));
+                popup.UpdateForegroundChat(null);
+                Assert.Equal(2, popup.Accordion.Children.Count);
+                Assert.Null(((ToggleButton)((StackPanel)popup.Accordion.Children[0]).Children[0]).BorderBrush);
+            }
+            finally { popup.CloseForShutdown(); }
+        });
+    }
+
+    [Fact]
     public void AntigravityWindowTitleUsesTheFullDocumentTitleWhenTheCaptionIsShortened()
     {
         Assert.Equal("Home controls - animation", ForegroundChatTracker.AntigravityChatTitle("Home controls - ani...",
