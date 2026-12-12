@@ -22,7 +22,7 @@ internal readonly record struct SessionSparkBars(int First, int Second, int Thir
 internal readonly record struct SessionIconKey(
     SessionIconStyle Style, string ContextLabel, Color ContextColor, int CachePercent,
     CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0,
-    int ActiveCount = 0, int CacheTtlPercent = 0);
+    int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true);
 
 internal static class SessionTrayState
 {
@@ -42,6 +42,18 @@ internal static class SessionTrayState
         }
 
         return selected;
+    }
+
+    public static IReadOnlyList<ConversationSession> FilterTraySessions(
+        SessionMonitorSnapshot snapshot, ProviderAvailability providers)
+    {
+        var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, SessionWindow.Last30Minutes);
+        return snapshot.Sessions
+            .Where(session => !session.Log.IsArchived &&
+                SessionPopupState.Includes(providers, session.Provider) &&
+                session.LastActivityUtc <= snapshot.TimestampUtc &&
+                (session.IsRunning || session.CacheTtl > TimeSpan.Zero || session.LastActivityUtc >= cutoff))
+            .ToArray();
     }
 
     public static (ConversationSession? Session, int ActiveCount) SelectIconSession(
@@ -76,10 +88,15 @@ internal static class SessionTrayState
 
     public static SessionIconKey GetIconKey(SessionIconStyle style, ConversationSession? session, int activeCount = 0)
     {
-        var context = session?.ContextTokens ?? 0;
-        var isRunning = session?.IsRunning == true;
+        if (session is null)
+        {
+            return new SessionIconKey(style, "", Color.Empty, 0, default, Color.Empty, default, false, 0, 0, 0, HasSession: false);
+        }
+
+        var context = session.ContextTokens;
+        var isRunning = session.IsRunning;
         var isRing = style == SessionIconStyle.ContextFireIceRing;
-        var cacheTtlPercent = isRing && !isRunning && session?.CacheTtl is { } ttl
+        var cacheTtlPercent = isRing && !isRunning && session.CacheTtl is { } ttl
             ? (int)Math.Ceiling(100 * Math.Clamp(ttl / SessionAnalysisRules.CacheLifetime, 0, 1))
             : 0;
         return new SessionIconKey(
@@ -87,13 +104,14 @@ internal static class SessionTrayState
             style == SessionIconStyle.ContextNumberWithCacheBar ? FormatContext(context) : "",
             style == SessionIconStyle.TokenSparkBars && activeCount < 2 ? Color.Empty : ContextColor(context),
             style == SessionIconStyle.ContextNumberWithCacheBar ? GetCachePercent(session) : 0,
-            isRing ? session?.CacheWarmth ?? CacheWarmthState.Cold : default,
-            isRunning ? GetActivityColor(session!) : Color.Empty,
+            isRing ? session.CacheWarmth : default,
+            isRunning ? GetActivityColor(session) : Color.Empty,
             style == SessionIconStyle.TokenSparkBars ? GetSparkBars(session) : default,
             isRunning,
             isRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0,
             activeCount >= 2 ? activeCount : 0,
-            cacheTtlPercent);
+            cacheTtlPercent,
+            HasSession: true);
     }
 
     public static string FormatContext(long tokens)

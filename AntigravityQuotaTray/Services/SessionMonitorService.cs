@@ -157,12 +157,33 @@ public sealed class SessionMonitorService : IDisposable
 
     private void ScheduleClock(SessionMonitorSnapshot snapshot)
     {
-        if (_started)
+        if (!_started)
         {
-            var needsTick = snapshot.Sessions.Any(session => session.IsRunning || session.CacheTtl > TimeSpan.Zero ||
-                (session.CacheWarmth != CacheWarmthState.Cold && session.Log.LastCacheActivityUtc.HasValue));
-            _clockTimer.Change(needsTick ? Tick : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return;
         }
+
+        var active = snapshot.Sessions.Where(session => !session.Log.IsArchived).ToArray();
+        var needsTick = active.Any(session => session.IsRunning || session.CacheTtl > TimeSpan.Zero ||
+            (session.CacheWarmth != CacheWarmthState.Cold && session.Log.LastCacheActivityUtc.HasValue));
+        if (needsTick)
+        {
+            _clockTimer.Change(Tick, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, SessionWindow.Last30Minutes);
+        var latestRecent = active
+            .Where(session => session.LastActivityUtc <= snapshot.TimestampUtc && session.LastActivityUtc >= cutoff)
+            .Select(session => (DateTimeOffset?)session.LastActivityUtc)
+            .Max();
+        if (latestRecent is { } latest)
+        {
+            var delay = latest + TimeSpan.FromMinutes(30) - snapshot.TimestampUtc + TimeSpan.FromMilliseconds(250);
+            _clockTimer.Change(delay > Tick ? delay : Tick, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        _clockTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     private void TickClock()

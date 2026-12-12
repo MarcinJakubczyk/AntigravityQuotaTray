@@ -184,6 +184,83 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
+    public void EmptyTrayStateRendersCalmPalmWithoutColdCrystal()
+    {
+        var cold = CreateSession() with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
+        foreach (var style in Enum.GetValues<SessionIconStyle>())
+        {
+            var emptyKey = SessionTrayState.GetIconKey(style, null);
+            Assert.False(emptyKey.HasSession);
+            Assert.Equal(0, emptyKey.CacheTtlPercent);
+
+            using var palm = SessionTrayIconRenderer.Render(emptyKey);
+            using var coldIcon = SessionTrayIconRenderer.Render(SessionTrayState.GetIconKey(style, cold));
+            Assert.Equal(new Size(32, 32), palm.Size);
+            using var bitmap = palm.ToBitmap();
+            Assert.Equal(0, bitmap.GetPixel(0, 0).A);
+            Assert.Equal(0, bitmap.GetPixel(16, 1).A);
+            Assert.NotEqual(0, bitmap.GetPixel(16, 16).A);
+            Assert.NotEqual(PixelHash(coldIcon), PixelHash(palm));
+        }
+    }
+
+    [Fact]
+    public void TrayFilteringExcludesArchivedAndStaleSessions()
+    {
+        var archivedBase = CreateSession();
+        var archived = archivedBase with { Log = archivedBase.Log with { IsArchived = true } };
+        var stale = CreateSession(Now.AddMinutes(-31)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
+        var recentIdle = CreateSession(Now.AddMinutes(-10)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
+        var warm = CreateSession(Now.AddMinutes(-2), AiProvider.Codex);
+        var running = CreateSession(Now.AddMinutes(-40)) with { RunState = SessionRunState.Thinking };
+        var providers = new ProviderAvailability(true, true);
+
+        var filtered = SessionTrayState.FilterTraySessions(
+            new SessionMonitorSnapshot(Now, [archived, stale, recentIdle, warm, running], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+            providers);
+        Assert.Equal([recentIdle, warm, running], filtered);
+
+        var empty = SessionTrayState.FilterTraySessions(
+            new SessionMonitorSnapshot(Now, [archived, stale], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+            providers);
+        Assert.Empty(empty);
+        Assert.Equal((null, 0), SessionTrayState.SelectIconSession(empty, SessionIconStyle.ContextFireIceRing));
+    }
+
+    [Fact]
+    public void SessionTrayManagerTransitionsToIdlePalmWhenSessionsAreArchivedOrExpired()
+    {
+        RunSta(() =>
+        {
+            var settings = new AppSettings { ShowSessionMonitorIcon = true };
+            var popup = new SessionPopupWindow(settings.Language);
+            using var tray = new SessionTrayManager(popup, settings, new TrayPopupCoordinator());
+            try
+            {
+                var running = CreateSession() with { RunState = SessionRunState.Thinking };
+                tray.UpdateSnapshot(Snapshot(running));
+                Assert.True(tray.IsAnimationActive);
+
+                var archivedBase = CreateSession();
+                var archived = archivedBase with { Log = archivedBase.Log with { IsArchived = true } };
+                var stale = CreateSession(Now.AddMinutes(-31)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
+                tray.UpdateSnapshot(new SessionMonitorSnapshot(Now.AddSeconds(1), [archived, stale],
+                    new Dictionary<AiProvider, QuotaCapacityEstimate>()));
+
+                Assert.False(tray.IsAnimationActive);
+                Assert.Equal(0, tray.BufferedFrameCount);
+                var key = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
+                    .GetField("_iconKey", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(tray));
+                Assert.False(key.HasSession);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+            }
+        });
+    }
+
+    [Fact]
     public void CacheBarAndSparkBarsUseLatestTurns()
     {
         var session = CreateSession();

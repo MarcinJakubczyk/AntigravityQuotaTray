@@ -145,8 +145,8 @@ internal sealed class SessionTrayManager : IDisposable
     }
 
     private void SelectSession() => (_session, _activeCount) = _snapshot is { } snapshot
-        ? SessionTrayState.SelectIconSession(snapshot.Sessions
-            .Where(session => SessionPopupState.Includes(ActiveProviders, session.Provider)).ToArray(),
+        ? SessionTrayState.SelectIconSession(
+            SessionTrayState.FilterTraySessions(snapshot, ActiveProviders),
             _settings.SessionIconStyle)
         : (null, 0);
 

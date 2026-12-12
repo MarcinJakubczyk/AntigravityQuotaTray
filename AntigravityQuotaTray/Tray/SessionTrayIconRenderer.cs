@@ -25,22 +25,29 @@ internal static class SessionTrayIconRenderer
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
         graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-        switch (key.Style)
+        if (!key.HasSession)
         {
-            case SessionIconStyle.ContextNumberWithCacheBar:
-                DrawContextAndCache(graphics, key, frame);
-                break;
-            case SessionIconStyle.TokenSparkBars:
-                DrawSparkBars(graphics, key, frame);
-                break;
-            default:
-                DrawContextRing(graphics, key, frame);
-                break;
+            DrawIdlePalm(graphics);
         }
-
-        if (key.ActiveCount >= 2)
+        else
         {
-            DrawActiveCount(graphics, key);
+            switch (key.Style)
+            {
+                case SessionIconStyle.ContextNumberWithCacheBar:
+                    DrawContextAndCache(graphics, key, frame);
+                    break;
+                case SessionIconStyle.TokenSparkBars:
+                    DrawSparkBars(graphics, key, frame);
+                    break;
+                default:
+                    DrawContextRing(graphics, key, frame);
+                    break;
+            }
+
+            if (key.ActiveCount >= 2)
+            {
+                DrawActiveCount(graphics, key);
+            }
         }
 
         var handle = bitmap.GetHicon();
@@ -53,6 +60,42 @@ internal static class SessionTrayIconRenderer
         {
             NativeMethods.DestroyIcon(handle);
         }
+    }
+
+    private static void DrawIdlePalm(Graphics graphics)
+    {
+        using var background = new SolidBrush(Background);
+        graphics.FillEllipse(background, RingBounds);
+
+        using var ring = new Pen(Color.FromArgb(78, 96, 120), 1.5f);
+        graphics.DrawEllipse(ring, RingBounds);
+
+        var interior = new RectangleF(4.2f, 4.2f, 23.6f, 23.6f);
+        using var clip = new GraphicsPath();
+        clip.AddEllipse(interior);
+        var state = graphics.Save();
+        graphics.SetClip(clip);
+
+        using var water = new Pen(Color.FromArgb(105, 148, 178), 1.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawBezier(water, 15.5f, 23.2f, 19.5f, 22.1f, 22.5f, 23.9f, 27.2f, 22.8f);
+
+        using var sand = new SolidBrush(Color.FromArgb(182, 162, 126));
+        graphics.FillEllipse(sand, 4f, 22.2f, 16f, 8f);
+
+        graphics.Restore(state);
+
+        using var sun = new SolidBrush(Color.FromArgb(236, 198, 122));
+        graphics.FillEllipse(sun, 19.6f, 9.8f, 4.6f, 4.6f);
+
+        using var trunk = new Pen(Color.FromArgb(166, 134, 96), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawBezier(trunk, 10.5f, 24f, 10.7f, 19.4f, 12.1f, 15.8f, 13.5f, 12.8f);
+
+        using var frond = new Pen(Color.FromArgb(102, 212, 166), 1.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawBezier(frond, 13.5f, 12.8f, 11.4f, 10.8f, 8.6f, 11.4f, 7.2f, 14.0f);
+        graphics.DrawBezier(frond, 13.5f, 12.8f, 11.6f, 8.8f, 8.6f, 8.2f, 7.4f, 10.2f);
+        graphics.DrawBezier(frond, 13.5f, 12.8f, 14.2f, 8.6f, 17.0f, 8.2f, 19.0f, 10.0f);
+        graphics.DrawBezier(frond, 13.5f, 12.8f, 16.4f, 10.8f, 18.8f, 12.2f, 19.8f, 14.8f);
+        graphics.DrawBezier(frond, 13.5f, 12.8f, 15.2f, 13.2f, 16.8f, 15.0f, 16.8f, 17.4f);
     }
 
     private static void DrawContextRing(Graphics graphics, SessionIconKey key, int frame)
