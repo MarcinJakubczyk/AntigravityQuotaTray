@@ -72,11 +72,7 @@ internal sealed class SessionDetailsView : StackPanel
             button.Padding = new Thickness(7, 0, 7, 0);
             button.BorderThickness = new Thickness(0);
             button.Margin = new Thickness(1, 0, 1, 0);
-            button.Click += (_, _) =>
-            {
-                _showActivity = button == _stream;
-                RenderMode();
-            };
+            button.Click += (_, _) => SetActivityView(button == _stream);
             modes.Children.Add(button);
         }
         foreach (var child in new UIElement[] { chart, _timelinePopup, _receipts, _totals, _coach })
@@ -145,6 +141,15 @@ internal sealed class SessionDetailsView : StackPanel
             ? "Najedź na słupek po szczegóły kroku · kliknij wykres, aby zmienić widok"
             : "Hover a bar for turn details · click chart to switch view");
         _timelinePopup.IsOpen = true;
+    }
+
+    internal bool ShowsActivity => _showActivity;
+
+    internal void SetActivityView(bool showActivity)
+    {
+        if (_showActivity == showActivity) return;
+        _showActivity = showActivity;
+        RenderMode();
     }
 
     private void RenderMode()

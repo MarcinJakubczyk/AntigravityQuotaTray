@@ -249,6 +249,52 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
+    public void SwitchingSessionsCarriesActivityTabAndScrollsToNewHeader()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En) { MaxHeight = 250, Left = -3000, Top = -3000 };
+            try
+            {
+                var sessions = Enumerable.Range(0, 15)
+                    .Select(index => Session(AiProvider.Codex, $"chat-{index}", Now.AddSeconds(-index))).ToArray();
+                var snapshot = new SessionMonitorSnapshot(Now, sessions, new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                popup.UpdateForegroundChat(new(AiProvider.Codex, sessions[0].Title));
+                popup.Show();
+                popup.UpdateLayout();
+                ToggleButton Header(int index) => (ToggleButton)((StackPanel)popup.Accordion.Children[index]).Children[0];
+                Click(Header(0));
+                var details = Assert.IsType<SessionDetailsView>(DetailsBody(popup, 0).Child);
+                details.SetActivityView(true);
+
+                popup.UpdateForegroundChat(new(AiProvider.Codex, sessions[12].Title));
+                popup.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                popup.UpdateLayout();
+                Assert.False(Header(0).IsChecked);
+                Assert.True(Header(12).IsChecked);
+                Assert.True(Assert.IsType<SessionDetailsView>(DetailsBody(popup, 12).Child).ShowsActivity);
+                Assert.True(popup.BodyScrollViewer.VerticalOffset > 0);
+                Assert.InRange(Header(12).TranslatePoint(new Point(), popup.BodyScrollViewer).Y, -1, 2);
+
+                Click(Header(4));
+                popup.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                popup.UpdateLayout();
+                Assert.True(Header(4).IsChecked);
+                Assert.True(Assert.IsType<SessionDetailsView>(DetailsBody(popup, 4).Child).ShowsActivity);
+                Assert.InRange(Header(4).TranslatePoint(new Point(), popup.BodyScrollViewer).Y, -1, 2);
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                Assert.True(Header(4).IsChecked);
+            }
+            finally
+            {
+                popup.CloseForShutdown();
+                popup.Dispatcher.InvokeShutdown();
+            }
+        });
+    }
+
+    [Fact]
     public void OldForegroundChatTemporarilyAppearsFirstWithoutChangingItsActivity()
     {
         SessionTrayTests.RunSta(() =>
@@ -834,6 +880,14 @@ public sealed class SessionPopupTests
             Assert.Equal(-1, chart.HitTurn(new(2, 50)));
             var tip = chart.TipText(0);
             Assert.Contains("Narzędzia: shell", tip);
+            Assert.Contains("Wysiłek high", tip);
+            chart.Update(session with { Log = session.Log with
+                {
+                    Turns = [session.Turns[0] with { Effort = "low" }, session.Turns[0] with { Effort = null }]
+                } }, capacity, AppStrings.English);
+            Assert.Contains("Effort low", chart.TipText(0));
+            Assert.DoesNotContain("Effort", chart.TipText(1));
+            chart.Update(session, capacity, AppStrings.Polish);
             Assert.Contains("Zmiana modelu", tip);
             Assert.Contains("Rozważ /compact", tip);
             if (provider == AiProvider.Codex)

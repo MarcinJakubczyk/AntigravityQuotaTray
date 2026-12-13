@@ -283,7 +283,9 @@ public sealed class SessionTimelineChartControl : FrameworkElement
 
         var tools = turn.ToolCalls is { Count: > 0 } ? string.Join(", ", turn.ToolCalls) : labels.NoTools;
         var time = turn.TimestampUtc.ToLocalTime().ToString("T", SessionPopupText.Culture(_strings));
-        return $"#{index + 1} · {time} · {SessionPopupText.Model(_provider, turn.Model, _strings)}\n" +
+        var effort = string.IsNullOrWhiteSpace(turn.Effort) ? "" :
+            $" · {(_strings.NumberLocale == "pl-PL" ? "Wysiłek" : "Effort")} {turn.Effort}";
+        return $"#{index + 1} · {time} · {SessionPopupText.Model(_provider, turn.Model, _strings)}{effort}\n" +
             $"{labels.Fresh} {SessionPopupText.Number(tokens.Fresh, _strings)} · " +
             $"{labels.Cache} {SessionPopupText.Number(tokens.Cache, _strings)} · " +
             $"{labels.Output} {SessionPopupText.Number(tokens.Out, _strings)}\n" +

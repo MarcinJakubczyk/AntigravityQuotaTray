@@ -51,6 +51,7 @@ public partial class SessionPopupWindow : Window
     private bool _presentationActive;
     private SessionKey? _renderedSelection;
     private ForegroundChat? _foregroundChat;
+    private SessionKey? _lastResolvedForeground;
     private QuotaSnapshot? _quota;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
@@ -332,6 +333,12 @@ public partial class SessionPopupWindow : Window
         var empty = sessions.Count == 0;
         EmptyIllustration.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         StatusDot.Visibility = StatusText.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        if (foreground is { } active && active != _lastResolvedForeground)
+        {
+            _lastResolvedForeground = active;
+            if (_renderedSelection is not null && sessions.Any(entry => SessionKey.From(entry.Session) == active))
+                _selection.Select(active);
+        }
         RenderAccordion(sessions, foreground);
     }
 
@@ -413,8 +420,12 @@ public partial class SessionPopupWindow : Window
         var structureChanged = !_rows.Select(row => (row.Key, row.Parent)).SequenceEqual(
             sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent)));
         var selected = _selection.Update(sessions.Select(entry => entry.Session).ToArray());
+        var switching = selected.HasValue && _renderedSelection.HasValue && selected != _renderedSelection;
+        var showActivity = switching
+            ? _rows.FirstOrDefault(row => row.Key == _renderedSelection)?.Details?.ShowsActivity
+            : null;
         Dictionary<FrameworkElement, Rect>? previous = null;
-        if ((structureChanged || selected != _renderedSelection) && IsVisible && SystemParameters.ClientAreaAnimation)
+        if (!switching && (structureChanged || selected != _renderedSelection) && IsVisible && SystemParameters.ClientAreaAnimation)
         {
             var incoming = sessions.Select(entry => SessionKey.From(entry.Session)).ToHashSet();
             var retained = _rows.Where(row => incoming.Contains(row.Key)).Select(row => (FrameworkElement)row.Header).ToHashSet();
@@ -458,6 +469,8 @@ public partial class SessionPopupWindow : Window
             {
                 row.Details ??= new SessionDetailsView();
                 row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings, Windows(session.Provider), ShowDiagnostics);
+                if (showActivity is { } activity)
+                    row.Details.SetActivityView(activity);
                 row.Body.Child = row.Details;
                 row.Body.Visibility = Visibility.Visible;
             }
@@ -471,6 +484,26 @@ public partial class SessionPopupWindow : Window
         UpdateRowFades(IsVisible ? DateTimeOffset.UtcNow : _snapshot.TimestampUtc);
         if (previous is not null)
             _listTransitions.Play(VisibleRowElements(), previous);
+
+        if (switching && IsVisible && _rows.FirstOrDefault(row => row.Key == selected) is { } target)
+        {
+            _listTransitions.Clear();
+            target.Header.RenderTransform = Transform.Identity;
+            target.Body.RenderTransform = Transform.Identity;
+            Dispatcher.InvokeAsync(() => ScrollToSession(target), DispatcherPriority.Loaded);
+        }
+    }
+
+    private void ScrollToSession(SessionRow row)
+    {
+        if (_renderedSelection != row.Key || !IsVisible || !row.Header.IsVisible) return;
+
+        BodyScrollViewer.UpdateLayout();
+        var viewport = BodyScrollViewer.Template.FindName("PART_ScrollContentPresenter", BodyScrollViewer) as UIElement
+            ?? BodyScrollViewer;
+        var top = row.Header.TranslatePoint(new Point(), viewport).Y;
+        BodyScrollViewer.ScrollToVerticalOffset(Math.Clamp(BodyScrollViewer.VerticalOffset + top, 0,
+            BodyScrollViewer.ScrollableHeight));
     }
 
     internal void UpdateForegroundChat(ForegroundChat? chat)
