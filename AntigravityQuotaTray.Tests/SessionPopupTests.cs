@@ -1199,6 +1199,50 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
+    public void TimelinePopupOverlaysControlsWithoutChangingLayout()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var window = new SessionPopupWindow(AppLanguage.Pl) { Left = -3000, Top = -3000 };
+            try
+            {
+                var session = Session(AiProvider.Codex, "Test", Now);
+                window.UpdateView(new(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>()), Both, AppStrings.Polish);
+                Click((ToggleButton)((StackPanel)window.Accordion.Children[0]).Children[0]);
+                window.Show();
+                window.UpdateLayout();
+                var details = Assert.IsType<SessionDetailsView>(DetailsBody(window, 0).Child);
+                var chart = details.Children.OfType<SessionTimelineChartControl>().Single();
+                var popup = details.Children.OfType<Popup>().Single();
+                var modes = details.Children.OfType<StackPanel>().First();
+                var position = modes.TranslatePoint(new Point(), chart);
+                var height = window.ActualHeight;
+                Assert.InRange(position.Y - chart.ActualHeight, 0, 5);
+                Assert.False(popup.IsOpen);
+                chart.ShowTurn(0);
+                window.UpdateLayout();
+                Assert.True(popup.IsOpen);
+                Assert.False(popup.IsHitTestVisible);
+                Assert.Contains("Narzędzia: shell", ((TextBlock)((Border)popup.Child).Child).Text);
+                Assert.Equal(position, modes.TranslatePoint(new Point(), chart));
+                Assert.Equal(height, window.ActualHeight);
+                chart.ShowTurn(-1);
+                Assert.False(popup.IsOpen);
+                chart.ShowTurn(0);
+                Click((ToggleButton)((StackPanel)window.Accordion.Children[0]).Children[0]);
+                Assert.False(popup.IsOpen);
+            }
+            finally
+            {
+                window.CloseForShutdown();
+                // Allow WPF to destroy the popup HWND before the dedicated STA exits.
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                window.Dispatcher.InvokeShutdown();
+            }
+        });
+    }
+
+    [Fact]
     public void StreamKeepsModeAcrossRefreshAndShowsLatestEventsFirst()
     {
         SessionTrayTests.RunSta(() =>

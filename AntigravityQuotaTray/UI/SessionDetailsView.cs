@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using Popup = System.Windows.Controls.Primitives.Popup;
+using PlacementMode = System.Windows.Controls.Primitives.PlacementMode;
 using System.Windows.Input;
 using System.Windows.Media;
 using AntigravityQuotaTray.Models;
@@ -12,7 +14,7 @@ internal sealed class SessionDetailsView : StackPanel
 {
     private readonly SessionTimelineChartControl _timeline = new();
     private readonly TextBlock _timelineReadout = new() { FontSize = 10.5, TextWrapping = TextWrapping.Wrap };
-    private readonly Border _timelineReadoutBox;
+    private readonly Popup _timelinePopup;
     private readonly Button _requests = new();
     private readonly Button _stream = new();
     private readonly StackPanel _receipts = new();
@@ -29,16 +31,31 @@ internal sealed class SessionDetailsView : StackPanel
 
     public SessionDetailsView()
     {
-        _timelineReadoutBox = new Border
+        _timelinePopup = new Popup
         {
-            Background = Chip,
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(6, 4, 6, 4),
-            Margin = new Thickness(0, 2, 0, 4),
-            Height = 62,
-            Child = _timelineReadout
+            PlacementTarget = _timeline,
+            Placement = PlacementMode.Bottom,
+            AllowsTransparency = true,
+            IsHitTestVisible = false,
+            VerticalOffset = 2,
+            Child = new Border
+            {
+                Background = Chip,
+                BorderBrush = Track,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 6, 8, 6),
+                Child = _timelineReadout
+            }
         };
+        _timelinePopup.SetBinding(WidthProperty, new System.Windows.Data.Binding(nameof(ActualWidth)) { Source = _timeline });
         _timeline.HoveredTextChanged += UpdateTimelineReadout;
+        _timeline.MouseEnter += (_, _) => UpdateTimelineReadout(_timeline.HoveredText);
+        _timeline.MouseLeave += (_, _) => _timelinePopup.IsOpen = false;
+        _timeline.IsVisibleChanged += (_, _) =>
+        {
+            if (!_timeline.IsVisible) _timelinePopup.IsOpen = false;
+        };
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
         foreach (var button in new[] { _requests, _stream })
         {
@@ -51,11 +68,10 @@ internal sealed class SessionDetailsView : StackPanel
             };
             modes.Children.Add(button);
         }
-        foreach (var child in new UIElement[] { _timeline, _timelineReadoutBox, modes, _receipts, _totals, _coach })
+        foreach (var child in new UIElement[] { _timeline, _timelinePopup, modes, _receipts, _totals, _coach })
         {
             Children.Add(child);
         }
-        UpdateTimelineReadout(null);
     }
 
     public void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings,
@@ -75,7 +91,6 @@ internal sealed class SessionDetailsView : StackPanel
         }
 
         _totals.Visibility = _coach.Visibility = showDiagnostics ? Visibility.Visible : Visibility.Collapsed;
-        _timelineReadoutBox.Visibility = session.Turns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (dataChanged)
         {
             _totals.Text = $"{labels.Fresh} {SessionPopupText.Number(session.Tokens.Fresh, strings)} · " +
@@ -107,18 +122,17 @@ internal sealed class SessionDetailsView : StackPanel
 
     private void UpdateTimelineReadout(string? text)
     {
-        if (text is not null)
+        if (!_timeline.IsVisible || (text is null && (!_timeline.IsMouseOver || _previous?.Turns.Count is not > 0)))
         {
-            _timelineReadout.Text = text;
-            _timelineReadout.Foreground = Text;
+            _timelinePopup.IsOpen = false;
             return;
         }
 
-        var polish = _strings?.NumberLocale == "pl-PL";
-        _timelineReadout.Text = polish
+        _timelineReadout.Foreground = text is null ? Muted : Text;
+        _timelineReadout.Text = text ?? (_strings?.NumberLocale == "pl-PL"
             ? "Najedź na słupek po szczegóły kroku · kliknij wykres, aby zmienić widok"
-            : "Hover a bar for turn details · click chart to switch view";
-        _timelineReadout.Foreground = Muted;
+            : "Hover a bar for turn details · click chart to switch view");
+        _timelinePopup.IsOpen = true;
     }
 
     private void RenderMode()

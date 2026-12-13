@@ -51,8 +51,8 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     {
         if (!ReferenceEquals(_turns, session.Turns) || _provider != session.Provider || _nonInteractive != session.Log.IsNonInteractive)
         {
-            ShowTurn(-1);
             _turns = session.Turns;
+            _hovered = IsMouseOver ? HitTurn(Mouse.GetPosition(this)) : -1;
             _provider = session.Provider;
             _nonInteractive = session.Log.IsNonInteractive;
             var colors = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase);
@@ -87,10 +87,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     {
         AutomationProperties.SetName(this, _strings.Analytics.TimelineModes[(int)Mode]);
         AutomationProperties.SetHelpText(this, _strings.Analytics.SwitchView);
-        if (_hovered >= 0)
-        {
-            HoveredTextChanged?.Invoke(HoveredText);
-        }
+        HoveredTextChanged?.Invoke(HoveredText);
 
         InvalidateVisual();
     }
