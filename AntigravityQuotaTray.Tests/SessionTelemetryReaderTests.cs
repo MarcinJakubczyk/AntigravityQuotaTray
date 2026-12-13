@@ -895,6 +895,20 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     });
 
     [Fact]
+    public void ToolPreviewRecognizesCommandWrappersAndSuppressesSensitiveArguments()
+    {
+        var shell = SessionToolPreview.Create(Now, "exec", """await tools.exec_command({cmd:"Get-Process; adb devices"})""");
+        Assert.Equal("exec · PowerShell · ADB", shell.Detail);
+        Assert.Equal("Get-Process; adb devices", shell.Preview);
+        var wrapped = SessionToolPreview.Create(Now, "exec", """await eval(load('p'))(`Get-Content README.md; git status`)""");
+        Assert.Equal("exec · PowerShell · git", wrapped.Detail);
+        Assert.Equal("exec · write_stdin", SessionToolPreview.Create(Now, "exec", "await tools.write_stdin({})").Detail);
+        var hidden = SessionToolPreview.Create(Now, "exec_command", "adb shell login --password example");
+        Assert.Null(hidden.Preview);
+        Assert.DoesNotContain("example", hidden.Detail);
+    }
+
+    [Fact]
     public void ActivityReadsPublicProgressAndKeepsReasoningAndToolPayloadsOut()
     {
         Append(Rollout("activity"),

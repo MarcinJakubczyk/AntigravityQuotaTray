@@ -101,7 +101,7 @@ public sealed record SessionQuotaReading(
 internal enum ActivityKind { Prompt, Thinking, Tool, Result, Usage, Compact, Completed, Aborted, Message }
 
 internal sealed record SessionActivity(DateTimeOffset Time, ActivityKind Kind, string? Detail = null,
-    TimeSpan? Duration = null, SessionTokenUsage Tokens = default);
+    TimeSpan? Duration = null, SessionTokenUsage Tokens = default, string? Preview = null);
 
 public sealed record SessionTelemetryLog(
     AiProvider Provider,

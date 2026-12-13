@@ -161,7 +161,7 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         switch (payload.Text("type"))
         {
             case "reasoning":
-                log.RecordActivity(new(timestamp, ActivityKind.Thinking));
+                log.RecordReasoning(timestamp);
                 break;
             case "message" when payload.Text("role") == "assistant" &&
                 payload.Text("phase") is "commentary" or "final_answer":
@@ -176,10 +176,11 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
                 }
                 break;
             case "function_call" or "custom_tool_call" or "local_shell_call" or "web_search_call":
+                var command = SessionToolCommand.Read(payload.Property("arguments")) ??
+                    SessionToolCommand.Read(payload.Property("input")) ?? SessionToolCommand.Read(payload.Property("action"));
                 log.QueueTool(payload.Text("name") ?? payload.Text("type")!, timestamp,
-                    payload.Text("type") == "web_search_call" ? null : payload.Text("call_id"));
-                log.RecordCommand(timestamp, SessionToolCommand.Read(payload.Property("arguments")) ??
-                    SessionToolCommand.Read(payload.Property("input")) ?? SessionToolCommand.Read(payload.Property("action")));
+                    payload.Text("type") == "web_search_call" ? null : payload.Text("call_id"), command);
+                log.RecordCommand(timestamp, command);
                 break;
             case "function_call_output" or "custom_tool_call_output" or "local_shell_call_output":
                 log.ReceiveToolResult(payload.Text("call_id"), timestamp);

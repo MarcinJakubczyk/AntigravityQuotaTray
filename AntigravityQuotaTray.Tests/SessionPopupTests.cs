@@ -733,7 +733,7 @@ public sealed class SessionPopupTests
                 Click(popup.DetailsButton);
                 Assert.Contains("Codex", popup.UsageText.Text);
                 Assert.Contains("Cost Coach", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
-                Assert.Contains("Your requests in this session", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
+                Assert.Contains("Requests", VisibleDetails(popup, 0).OfType<TextBlock>().Select(block => block.Text));
                 Assert.Empty(VisibleDetails(popup, 0).OfType<UniformGrid>());
 
                 Click((ToggleButton)((StackPanel)popup.Accordion.Children[1]).Children[0]);
@@ -744,7 +744,7 @@ public sealed class SessionPopupTests
                 };
                 popup.UpdateView(snapshot with { TimestampUtc = Now.AddSeconds(1) }, Both, AppStrings.Polish, quota);
                 Assert.Contains("Doradca kosztów", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
-                Assert.Contains("Twoje zapytania w tej sesji", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
+                Assert.Contains("Pytania", VisibleDetails(popup, 1).OfType<TextBlock>().Select(block => block.Text));
                 Assert.Contains(VisibleDetails(popup, 1).OfType<TextBlock>(), block => block.Text.EndsWith("% tyg."));
                 Assert.DoesNotContain(VisibleDetails(popup, 1).OfType<TextBlock>(), block => block.Text.Contains("% 5h"));
                 Click(popup.DetailsButton);
@@ -1212,12 +1212,16 @@ public sealed class SessionPopupTests
                 window.Show();
                 window.UpdateLayout();
                 var details = Assert.IsType<SessionDetailsView>(DetailsBody(window, 0).Child);
-                var chart = details.Children.OfType<SessionTimelineChartControl>().Single();
+                var chart = Descendants(details).OfType<SessionTimelineChartControl>().Single();
                 var popup = details.Children.OfType<Popup>().Single();
-                var modes = details.Children.OfType<StackPanel>().First();
+                var modes = Descendants(details).OfType<StackPanel>().Single(panel => panel.Orientation == Orientation.Horizontal &&
+                    panel.Children.OfType<Button>().Count() == 2);
                 var position = modes.TranslatePoint(new Point(), chart);
                 var height = window.ActualHeight;
-                Assert.InRange(position.Y - chart.ActualHeight, 0, 5);
+                Assert.InRange(position.Y, 117, 121);
+                Assert.True(position.X > 35);
+                Assert.True(position.X + modes.ActualWidth < chart.ActualWidth - 35);
+                Assert.Equal(chart.ActualHeight, details.Children.OfType<StackPanel>().First().TranslatePoint(new Point(), chart).Y);
                 Assert.False(popup.IsOpen);
                 chart.ShowTurn(0);
                 window.UpdateLayout();
@@ -1254,12 +1258,13 @@ public sealed class SessionPopupTests
                 var builder = new SessionLogBuilder();
                 builder.ChangeModel("gpt-5.1-codex");
                 builder.StartPrompt("Check the session timeline", Now.AddSeconds(-15));
-                builder.RecordActivity(new(Now.AddSeconds(-12), ActivityKind.Thinking));
-                builder.QueueTool("exec_command", Now.AddSeconds(-9), "call");
+                builder.Effort = "high";
+                builder.RecordReasoning(Now.AddSeconds(-12));
+                builder.QueueTool("exec", Now.AddSeconds(-9), "call", "Get-Process; adb devices");
                 builder.ReceiveToolResult("call", Now.AddSeconds(-7));
                 builder.AddTurn(Now.AddSeconds(-6), new(1200, 99800, 380, 120), builder.TakeTools());
                 builder.RecordActivity(new(Now.AddSeconds(-4), ActivityKind.Message, "Running the regression tests."));
-                builder.QueueTool("dotnet_test", Now, "test");
+                builder.QueueTool("exec", Now, "test", "dotnet test AntigravityQuotaTray.sln --verbosity minimal");
                 var log = builder.Snapshot(AiProvider.Codex, session.Id, 0);
                 session = session with { Log = session.Log with { Activity = log.Activity }, RunState = SessionRunState.RunningTools };
                 var snapshot = new SessionMonitorSnapshot(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>());
@@ -1269,10 +1274,23 @@ public sealed class SessionPopupTests
                 popup.UpdateView(snapshot with { TimestampUtc = Now.AddSeconds(1) }, Both, AppStrings.English);
                 var lines = VisibleDetails(popup, 0).OfType<TextBlock>()
                     .Select(t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text).ToArray();
-                Assert.Contains("Call   dotnet_test", lines);
-                Assert.True(Array.IndexOf(lines, "Call   dotnet_test") < Array.IndexOf(lines, "Reasoning"));
+                var call = Array.FindIndex(lines, line => line.StartsWith("Call   exec · dotnet"));
+                Assert.True(call >= 0 && call < Array.FindIndex(lines, line => line.StartsWith("Reasoning")));
                 Assert.Contains(lines, line => line.Contains("THINK 120"));
-                Click(VisibleDetails(popup, 0).OfType<Button>().Single(b => b.Content is TextBlock { Text: "Your requests in this session" }));
+                Assert.All(VisibleDetails(popup, 0).OfType<TextBlock>(), text => Assert.Null(text.ToolTip));
+                Button Entry(string prefix) => VisibleDetails(popup, 0).OfType<Button>().Single(b =>
+                    b.Content is TextBlock t && new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text.StartsWith(prefix));
+                Click(Entry("Call   exec · dotnet"));
+                Click(Entry("Reasoning"));
+                popup.UpdateView(snapshot with { Sessions = [session with { Log = session.Log with { LastByteOffset = 1 } }] },
+                    Both, AppStrings.English);
+                var expanded = VisibleDetails(popup, 0).OfType<Border>().Where(b => b.Visibility == Visibility.Visible)
+                    .Select(b => (b.Child as TextBlock)?.Text).OfType<string>();
+                Assert.Contains(expanded, value => value.StartsWith("dotnet test"));
+                Assert.Contains(expanded, value => value.Contains("Effort  high") && value.Contains("Until next event"));
+                Click(Entry("Reasoning"));
+                Assert.DoesNotContain(expanded, value => value.Contains("Effort  high"));
+                Click(VisibleDetails(popup, 0).OfType<Button>().Single(b => b.Content is TextBlock { Text: "Requests" }));
                 Assert.Contains(VisibleDetails(popup, 0).OfType<TextBlock>(), text => text.Text == "Request Session monitor");
             }
             finally { popup.Close(); }

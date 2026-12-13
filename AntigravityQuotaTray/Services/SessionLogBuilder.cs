@@ -41,6 +41,9 @@ internal sealed class SessionLogBuilder
         _activity.Enqueue(item);
     }
 
+    internal void RecordReasoning(DateTimeOffset timestamp) =>
+        RecordActivity(new(timestamp, ActivityKind.Thinking, Model, Preview: Effort));
+
     private DateTimeOffset _lastToolCall;
     private bool? _promptFromEvent;
 
@@ -64,10 +67,10 @@ internal sealed class SessionLogBuilder
         _promptFromEvent = fromEvent;
     }
 
-    internal void QueueTool(string name, DateTimeOffset timestamp, string? callId)
+    internal void QueueTool(string name, DateTimeOffset timestamp, string? callId, string? command = null)
     {
         _pendingTools.Add(name);
-        var call = new SessionActivity(timestamp, ActivityKind.Tool, CleanTitle(name));
+        var call = SessionToolPreview.Create(timestamp, name, command);
         RecordActivity(call);
         if (!string.IsNullOrEmpty(callId))
         {
@@ -82,7 +85,7 @@ internal sealed class SessionLogBuilder
         if (callId is not null && _pendingToolResults.Remove(callId, out var call))
         {
             RecordActivity(new(timestamp, ActivityKind.Result, call.Detail,
-                timestamp >= call.Time ? timestamp - call.Time : null));
+                timestamp >= call.Time ? timestamp - call.Time : null, Preview: call.Preview));
         }
 
         if (State != SessionRunState.Idle)
