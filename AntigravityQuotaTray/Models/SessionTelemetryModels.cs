@@ -98,6 +98,11 @@ public sealed record SessionQuotaReading(
     internal string? PlanType { get; init; }
 }
 
+internal enum ActivityKind { Prompt, Thinking, Tool, Result, Usage, Compact, Completed, Aborted, Message }
+
+internal sealed record SessionActivity(DateTimeOffset Time, ActivityKind Kind, string? Detail = null,
+    TimeSpan? Duration = null, SessionTokenUsage Tokens = default);
+
 public sealed record SessionTelemetryLog(
     AiProvider Provider,
     string Id,
@@ -114,6 +119,7 @@ public sealed record SessionTelemetryLog(
     public DateTimeOffset? LastCacheActivityUtc { get; init; }
     public long ContextTokens { get; init; }
     public bool CacheInvalidated { get; init; }
+    internal IReadOnlyList<SessionActivity> Activity { get; init; } = [];
     internal bool HasPendingToolResult { get; init; }
     public bool IsNonInteractive { get; init; }
     public bool IsSubagent { get; init; }

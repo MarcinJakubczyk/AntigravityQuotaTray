@@ -1198,6 +1198,43 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void StreamKeepsModeAcrossRefreshAndShowsLatestEventsFirst()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var session = Session(AiProvider.Codex, "Session monitor", Now);
+                var builder = new SessionLogBuilder();
+                builder.ChangeModel("gpt-5.1-codex");
+                builder.StartPrompt("Check the session timeline", Now.AddSeconds(-15));
+                builder.RecordActivity(new(Now.AddSeconds(-12), ActivityKind.Thinking));
+                builder.QueueTool("exec_command", Now.AddSeconds(-9), "call");
+                builder.ReceiveToolResult("call", Now.AddSeconds(-7));
+                builder.AddTurn(Now.AddSeconds(-6), new(1200, 99800, 380, 120), builder.TakeTools());
+                builder.RecordActivity(new(Now.AddSeconds(-4), ActivityKind.Message, "Running the regression tests."));
+                builder.QueueTool("dotnet_test", Now, "test");
+                var log = builder.Snapshot(AiProvider.Codex, session.Id, 0);
+                session = session with { Log = session.Log with { Activity = log.Activity }, RunState = SessionRunState.RunningTools };
+                var snapshot = new SessionMonitorSnapshot(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>());
+                popup.UpdateView(snapshot, Both, AppStrings.English);
+                Click((ToggleButton)((StackPanel)popup.Accordion.Children[0]).Children[0]);
+                Click(VisibleDetails(popup, 0).OfType<Button>().Single(b => b.Content is TextBlock { Text: "Activity" }));
+                popup.UpdateView(snapshot with { TimestampUtc = Now.AddSeconds(1) }, Both, AppStrings.English);
+                var lines = VisibleDetails(popup, 0).OfType<TextBlock>()
+                    .Select(t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text).ToArray();
+                Assert.Contains("Call   dotnet_test", lines);
+                Assert.True(Array.IndexOf(lines, "Call   dotnet_test") < Array.IndexOf(lines, "Reasoning"));
+                Assert.Contains(lines, line => line.Contains("THINK 120"));
+                Click(VisibleDetails(popup, 0).OfType<Button>().Single(b => b.Content is TextBlock { Text: "Your requests in this session" }));
+                Assert.Contains(VisibleDetails(popup, 0).OfType<TextBlock>(), text => text.Text == "Request Session monitor");
+            }
+            finally { popup.Close(); }
+        });
+    }
+
     private static ConversationSession Session(AiProvider provider, string id, DateTimeOffset timestamp)
     {
         var model = provider == AiProvider.Antigravity ? "claude-opus" : "gpt-5.1-codex";

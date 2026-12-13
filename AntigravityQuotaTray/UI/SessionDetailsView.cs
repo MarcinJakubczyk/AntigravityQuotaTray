@@ -13,7 +13,10 @@ internal sealed class SessionDetailsView : StackPanel
     private readonly SessionTimelineChartControl _timeline = new();
     private readonly TextBlock _timelineReadout = new() { FontSize = 10.5, TextWrapping = TextWrapping.Wrap };
     private readonly Border _timelineReadoutBox;
+    private readonly Button _requests = new();
+    private readonly Button _stream = new();
     private readonly StackPanel _receipts = new();
+    private bool _showActivity;
     private readonly StackPanel _coach = new();
     private readonly SessionCostAdvisor _advisor = new();
     private readonly HashSet<int> _expandedPrompts = [];
@@ -36,7 +39,19 @@ internal sealed class SessionDetailsView : StackPanel
             Child = _timelineReadout
         };
         _timeline.HoveredTextChanged += UpdateTimelineReadout;
-        foreach (var child in new UIElement[] { _timeline, _timelineReadoutBox, _receipts, _totals, _coach })
+        var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
+        foreach (var button in new[] { _requests, _stream })
+        {
+            button.SetResourceReference(StyleProperty, "ActionButtonStyle");
+            button.Margin = new Thickness(0, 0, 4, 0);
+            button.Click += (_, _) =>
+            {
+                _showActivity = button == _stream;
+                RenderMode();
+            };
+            modes.Children.Add(button);
+        }
+        foreach (var child in new UIElement[] { _timeline, _timelineReadoutBox, modes, _receipts, _totals, _coach })
         {
             Children.Add(child);
         }
@@ -68,7 +83,6 @@ internal sealed class SessionDetailsView : StackPanel
                 $"{labels.Output} {SessionPopupText.Number(session.Tokens.Out, strings)} · " +
                 $"{labels.Total} {SessionPopupText.Number(session.Tokens.Total, strings)}";
             _timeline.Update(session, capacity, strings, windows);
-            RenderReceipts(session, strings, windows);
         }
         if (showDiagnostics && (adviceChanged || _coach.Children.Count == 0))
         {
@@ -86,6 +100,7 @@ internal sealed class SessionDetailsView : StackPanel
         _windows = windows;
         if (dataChanged)
         {
+            RenderMode();
             UpdateTimelineReadout(_timeline.HoveredText);
         }
     }
@@ -106,11 +121,78 @@ internal sealed class SessionDetailsView : StackPanel
         _timelineReadout.Foreground = Muted;
     }
 
+    private void RenderMode()
+    {
+        if (_previous is not { } session || _strings is not { } strings) return;
+        _requests.Content = Heading(strings.Analytics.Requests);
+        _stream.Content = Heading(strings.NumberLocale == "pl-PL" ? "Strumień" : "Activity");
+        _requests.IsEnabled = _showActivity;
+        _stream.IsEnabled = !_showActivity;
+        _requests.Background = _showActivity ? Chip : Selected;
+        _stream.Background = _showActivity ? Selected : Chip;
+        _receipts.Children.Clear();
+        if (_showActivity)
+            RenderActivity(session.Log.Activity, strings);
+        else
+            RenderReceipts(session, strings, _windows);
+    }
+
+    private void RenderActivity(IReadOnlyList<SessionActivity> activity, StringBundle strings)
+    {
+        var pl = strings.NumberLocale == "pl-PL";
+        if (activity.Count == 0)
+            _receipts.Children.Add(Caption(pl ? "Brak zarejestrowanych zdarzeń" : "No recorded events"));
+
+        foreach (var item in activity)
+        {
+            var (label, color) = item.Kind switch
+            {
+                ActivityKind.Prompt => (pl ? "Ty" : "You", Fresh),
+                ActivityKind.Thinking => (pl ? "Rozumowanie" : "Reasoning", Palette[1]),
+                ActivityKind.Tool => (pl ? "Wywołanie" : "Call", Cold),
+                ActivityKind.Result => (pl ? "Wynik" : "Result", Cache),
+                ActivityKind.Usage => (pl ? "Tokeny" : "Tokens", Muted),
+                ActivityKind.Compact => (pl ? "Kompresja kontekstu" : "Context compacted", Hot),
+                ActivityKind.Completed => (pl ? "Zakończono" : "Completed", Cache),
+                ActivityKind.Aborted => (pl ? "Przerwano" : "Interrupted", Hot),
+                _ => (pl ? "Asystent" : "Assistant", Output)
+            };
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 4) };
+            var time = Caption(item.Time.ToLocalTime().ToString("HH:mm:ss"));
+            time.FontFamily = new FontFamily("Consolas");
+            time.Width = 59;
+            time.Margin = new Thickness(0, 2, 0, 0);
+            time.ToolTip = item.Time.ToLocalTime().ToString("G", SessionPopupText.Culture(strings));
+            row.Children.Add(time);
+            var body = new StackPanel();
+            var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = Text };
+            line.Inlines.Add(new System.Windows.Documents.Run(label) { Foreground = color, FontWeight = FontWeights.SemiBold });
+            if (item.Detail is { } detail)
+                line.Inlines.Add("   " + detail);
+            if (item.Duration is { } duration)
+                line.Inlines.Add(new System.Windows.Documents.Run(duration.TotalSeconds < 1
+                    ? $"   {duration.TotalMilliseconds:F0} ms" : $"   {duration.TotalSeconds:F2} s") { Foreground = Muted });
+            body.Children.Add(line);
+            if (item.Kind == ActivityKind.Usage)
+            {
+                var t = item.Tokens;
+                string N(long count) => SessionPopupText.Number(count, strings);
+                var metrics = Caption($"IN {N(t.Fresh)}   CACHE {N(t.Cache)}   OUT {N(t.Out)}" +
+                    (t.Reasoning > 0 ? $"   THINK {N(t.Reasoning)}" : ""));
+                metrics.FontFamily = new FontFamily("Consolas");
+                metrics.ToolTip = pl ? "Nowe wejście · z pamięci · wyjście · rozumowanie"
+                    : "Fresh input · cached input · output · reasoning";
+                body.Children.Add(metrics);
+            }
+            row.Children.Add(new Border { BorderBrush = color, BorderThickness = new Thickness(2, 0, 0, 0),
+                Padding = new Thickness(8, 0, 0, 0), Child = body });
+            _receipts.Children.Add(row);
+        }
+    }
+
     private void RenderReceipts(ConversationSession session, StringBundle strings, QuotaWindows windows)
     {
-        _receipts.Children.Clear();
         var labels = strings.Analytics;
-        _receipts.Children.Add(SectionTitle(labels.Requests));
         if (session.Receipts.Count == 0)
         {
             _receipts.Children.Add(Caption(labels.NoRequests));
@@ -120,7 +202,7 @@ internal sealed class SessionDetailsView : StackPanel
             .GroupBy(turn => turn.PromptIndex!.Value)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<SessionTurn>)group.ToArray());
 
-        foreach (var receipt in session.Receipts)
+        foreach (var receipt in session.Receipts.OrderByDescending(r => r.Prompt.StartedUtc).ThenByDescending(r => r.Prompt.Index))
         {
             var promptIndex = receipt.Prompt.Index;
             var turns = turnsByPrompt.GetValueOrDefault(promptIndex);

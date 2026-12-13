@@ -136,7 +136,7 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
             case "task_complete" or "turn_completed":
             case "turn_aborted" when log.State != SessionRunState.Idle:
                 log.FlushTools(timestamp);
-                log.Complete(timestamp);
+                log.Complete(timestamp, aborted: payload.Text("type") == "turn_aborted");
                 break;
             case "thread_settings_applied" when log.Model is null || log.LastActivity == default:
                 // Settings can precede the first turn and do not mark the chat as active.
@@ -160,6 +160,14 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
     {
         switch (payload.Text("type"))
         {
+            case "reasoning":
+                log.RecordActivity(new(timestamp, ActivityKind.Thinking));
+                break;
+            case "message" when payload.Text("role") == "assistant" &&
+                payload.Text("phase") is "commentary" or "final_answer":
+                if (SessionLogBuilder.CleanTitle(SessionLogReader.Content(payload.Property("content"))) is { } preview)
+                    log.RecordActivity(new(timestamp, ActivityKind.Message, preview));
+                break;
             case "message" when payload.Text("role") == "user":
                 var content = SessionLogReader.Content(payload.Property("content"));
                 if (content is not null && !IsCodexContextMessage(content, log.ParentSessionId is not null))

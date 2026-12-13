@@ -482,6 +482,8 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
                 var usage = new SessionTokenUsage(record.Count("input_tokens") ?? 0, record.Count("cache_read_tokens") ?? 0,
                     record.Count("output_tokens") ?? 0, record.Count("thinking_tokens") ?? 0);
+                if (!string.IsNullOrWhiteSpace(record.Text("thinking")))
+                    log.RecordActivity(new(timestamp, ActivityKind.Thinking));
                 var calls = record.Property("tool_calls");
                 var tools = new List<string>();
                 if (calls.ValueKind == JsonValueKind.Array)
@@ -492,6 +494,8 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                         var toolName = call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ??
                             SessionLogReader.Content(call) ?? "tool";
                         tools.Add(toolName);
+                        log.RecordActivity(new(timestamp, ActivityKind.Tool, SessionLogBuilder.CleanTitle(
+                            call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ?? "tool")));
                         log.RecordCommand(timestamp, Command(call) ?? Command(function));
                         if (string.Equals(toolName, "invoke_subagent", StringComparison.OrdinalIgnoreCase) &&
                             TryParseSubagentInvocation(call, function) is { } invocation)

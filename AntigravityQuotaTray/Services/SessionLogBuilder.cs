@@ -32,7 +32,15 @@ internal sealed class SessionLogBuilder
     internal readonly record struct SubagentInvocation(string? Role, string? TypeName, string? Prompt);
 
     private readonly List<string> _pendingTools = [];
-    private readonly HashSet<string> _pendingToolResults = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SessionActivity> _pendingToolResults = new(StringComparer.Ordinal);
+    private readonly Queue<SessionActivity> _activity = new();
+
+    internal void RecordActivity(SessionActivity item)
+    {
+        if (_activity.Count == 120) _activity.Dequeue();
+        _activity.Enqueue(item);
+    }
+
     private DateTimeOffset _lastToolCall;
     private bool? _promptFromEvent;
 
@@ -59,9 +67,11 @@ internal sealed class SessionLogBuilder
     internal void QueueTool(string name, DateTimeOffset timestamp, string? callId)
     {
         _pendingTools.Add(name);
+        var call = new SessionActivity(timestamp, ActivityKind.Tool, CleanTitle(name));
+        RecordActivity(call);
         if (!string.IsNullOrEmpty(callId))
         {
-            _pendingToolResults.Add(callId);
+            _pendingToolResults[callId] = call;
         }
         _lastToolCall = timestamp;
         RunTools(timestamp);
@@ -69,9 +79,10 @@ internal sealed class SessionLogBuilder
 
     internal void ReceiveToolResult(string? callId, DateTimeOffset timestamp)
     {
-        if (callId is not null)
+        if (callId is not null && _pendingToolResults.Remove(callId, out var call))
         {
-            _pendingToolResults.Remove(callId);
+            RecordActivity(new(timestamp, ActivityKind.Result, call.Detail,
+                timestamp >= call.Time ? timestamp - call.Time : null));
         }
 
         if (State != SessionRunState.Idle)
@@ -98,6 +109,7 @@ internal sealed class SessionLogBuilder
 
     internal void StartPrompt(string text, DateTimeOffset timestamp)
     {
+        RecordActivity(new(timestamp, ActivityKind.Prompt, CleanTitle(text)));
         Think(timestamp);
         CompletePrompt(timestamp);
         _pendingToolResults.Clear();
@@ -130,6 +142,8 @@ internal sealed class SessionLogBuilder
         Touch(timestamp);
         var gap = _lastCacheActivity is { } previous && timestamp >= previous ? timestamp - previous : (TimeSpan?)null;
         _turns.Add(new SessionTurn(timestamp, Model, tokens, _promptIndex, tools, gap, _cacheInvalidated, Effort) { HasThinking = hasThinking || tokens.Reasoning > 0 });
+        if (tokens != default)
+            RecordActivity(new(timestamp, ActivityKind.Usage, Model, Tokens: tokens));
         if (tokens.Context > 0)
         {
             _contextTokens = tokens.Context;
@@ -145,6 +159,7 @@ internal sealed class SessionLogBuilder
     internal void Compact(DateTimeOffset timestamp)
     {
         Touch(timestamp);
+        RecordActivity(new(timestamp, ActivityKind.Compact));
         _contextTokens = 0;
         _lastCacheActivity = null;
     }
@@ -163,8 +178,9 @@ internal sealed class SessionLogBuilder
         State = SessionRunState.RunningTools;
     }
 
-    internal void Complete(DateTimeOffset timestamp)
+    internal void Complete(DateTimeOffset timestamp, bool aborted = false)
     {
+        RecordActivity(new(timestamp, aborted ? ActivityKind.Aborted : ActivityKind.Completed));
         Touch(timestamp);
         State = SessionRunState.Idle;
         _pendingToolResults.Clear();
@@ -184,6 +200,7 @@ internal sealed class SessionLogBuilder
             Model, LastActivity, State, Array.AsReadOnly(_turns.ToArray()), Array.AsReadOnly(_prompts.ToArray()),
             Array.AsReadOnly(_quota.ToArray()))
         {
+            Activity = Array.AsReadOnly(_activity.Reverse().OrderByDescending(item => item.Time).ToArray()),
             CurrentEffort = Effort,
             LastByteOffset = offset,
             ContextTokens = _contextTokens,

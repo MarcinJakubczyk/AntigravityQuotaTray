@@ -144,6 +144,11 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         var session = Assert.Single(waiting.Sessions);
         Assert.False(session.IsRunning);
         Assert.True(session.IsWaitingForToolResult);
+        var result = session.Log.Activity.First();
+        Assert.Equal(ActivityKind.Result, result.Kind);
+        Assert.Equal("wait", result.Detail);
+        Assert.Equal(TimeSpan.FromSeconds(1), result.Duration);
+        Assert.Equal(2, session.Log.Activity.Count(item => item.Kind == ActivityKind.Tool));
         Assert.Equal(CacheWarmthState.Cooling, session.CacheWarmth);
         Assert.False(controller.UpdateSnapshot(waiting));
 
@@ -888,6 +893,57 @@ public sealed class SessionTelemetryReaderTests : IDisposable
             secondary = new { used_percent = weekly, window_minutes = 10080 }
         }
     });
+
+    [Fact]
+    public void ActivityReadsPublicProgressAndKeepsReasoningAndToolPayloadsOut()
+    {
+        Append(Rollout("activity"),
+            Event(Now, new { type = "user_message", message = "Check" }),
+            Codex(Now, "response_item", new { type = "reasoning", summary = "private" }),
+            Codex(Now, "response_item", new { type = "message", role = "assistant", phase = "commentary",
+                content = new[] { new { type = "output_text", text = "Testing" } } }),
+            Codex(Now, "response_item", new { type = "custom_tool_call", name = "exec", call_id = "a", input = "private" }),
+            Codex(Now.AddSeconds(1), "response_item", new { type = "custom_tool_call_output", call_id = "a", output = "private" }));
+        var log = Assert.Single(new CodexRolloutReader(CodexRoot).ReadSessions());
+        Assert.Equal(new[] { ActivityKind.Result, ActivityKind.Tool, ActivityKind.Message, ActivityKind.Thinking, ActivityKind.Prompt },
+            log.Activity.Select(item => item.Kind));
+        Assert.Equal("Testing", log.Activity[2].Detail);
+        Assert.DoesNotContain(log.Activity, item => item.Detail?.Contains("private") == true);
+    }
+
+    [Fact]
+    public void RefreshKeepsRowsThroughReadGapsAndDatesSnapshotAfterRead()
+    {
+        var clock = new ManualClock(Now);
+        var source = new VariableSource(CodexRoot);
+        using var monitor = Monitor(clock, source);
+        var log = new SessionTelemetryLog(AiProvider.Codex, "a", "A", null, Now.AddMilliseconds(10),
+            SessionRunState.Thinking, [], [], []);
+        source.Read = () =>
+        {
+            clock.Now = log.LastActivityUtc;
+            return [log, log with { Id = "b" }];
+        };
+        var snapshot = monitor.Refresh();
+        Assert.Equal(2, SessionPopupState.Sessions(snapshot, new(true, true), null, SessionWindow.Last5Minutes).Count);
+        source.Read = () => [log];
+        Assert.Equal(2, monitor.Refresh().Sessions.Count);
+        source.Read = () => [];
+        clock.Now = Now.AddSeconds(3);
+        Assert.Equal(2, monitor.Refresh().Sessions.Count);
+        source.Read = () => [log with { IsArchived = true }];
+        Assert.True(monitor.Refresh().Sessions.Single(s => s.Id == "a").Log.IsArchived);
+        clock.Now = Now.AddSeconds(20);
+        Assert.Equal("a", Assert.Single(monitor.Refresh().Sessions).Id);
+    }
+
+    private sealed class VariableSource(string root) : ISessionTelemetrySource
+    {
+        public AiProvider Provider => AiProvider.Codex;
+        public string WatchRoot => root;
+        public Func<IReadOnlyList<SessionTelemetryLog>> Read { get; set; } = () => [];
+        public IReadOnlyList<SessionTelemetryLog> ReadSessions() => Read();
+    }
 
     private sealed class ManualClock(DateTimeOffset now) : TimeProvider
     {

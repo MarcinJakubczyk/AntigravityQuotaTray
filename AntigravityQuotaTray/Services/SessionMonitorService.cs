@@ -89,12 +89,35 @@ public sealed class SessionMonitorService : IDisposable
         }
     }
 
+    private readonly Dictionary<(AiProvider, string), DateTimeOffset> _missingSince = [];
+
     private SessionMonitorSnapshot RefreshCore()
     {
+        // An append during discovery must not appear to come from the future.
+        var readings = _sources.SelectMany(source => source.ReadSessions())
+            .Where(log => log.LastActivityUtc != default || log.QuotaReadings.Count > 0).ToList();
         var now = _clock.GetUtcNow();
-        var logs = _sources.SelectMany(source => source.ReadSessions())
-            .Where(log => log.LastActivityUtc != default || log.QuotaReadings.Count > 0)
-            .OrderByDescending(log => log.LastActivityUtc).ThenBy(log => log.Provider)
+        var present = readings.Select(log => (log.Provider, log.Id.ToUpperInvariant())).ToHashSet();
+        foreach (var previous in _logs)
+        {
+            var key = (previous.Provider, previous.Id.ToUpperInvariant());
+            if (present.Contains(key) || previous.IsArchived || previous.LastActivityUtc == default)
+            {
+                _missingSince.Remove(key);
+                continue;
+            }
+
+            // Retry incomplete scans without extending the original activity or the grace period.
+            _missingSince.TryAdd(key, now);
+            if (now - _missingSince[key] < TimeSpan.FromSeconds(15))
+                readings.Add(previous);
+            else
+                _missingSince.Remove(key);
+        }
+        if (_started && _missingSince.Count > 0)
+            _filesTimer.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+
+        var logs = readings.OrderByDescending(log => log.LastActivityUtc).ThenBy(log => log.Provider)
             .ThenBy(log => log.Id, StringComparer.OrdinalIgnoreCase)
             .DistinctBy(log => (log.Provider, log.Id.ToUpperInvariant())).ToArray();
         var history = ReadHistory(now);
