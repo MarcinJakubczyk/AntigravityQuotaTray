@@ -303,17 +303,16 @@ internal sealed class SessionDetailsView : StackPanel
         var body = new StackPanel();
         var summary = new DockPanel();
         var hasQuotaWindows = windows != QuotaWindows.None;
-        windows = SessionPopupText.ChargedWindows(windows, receipt.QuotaWeights);
+        var hasPrepaid = receipt.PrepaidCredits.HasUsage;
+        windows = SessionPopupText.CostWindows(windows, receipt.QuotaWeights, receipt.Cost, receipt.PrepaidCredits);
         var showsQuota = windows != QuotaWindows.None;
         var primary = windows.HasFlag(QuotaWindows.FiveHour) ? QuotaWindows.FiveHour : QuotaWindows.Weekly;
         var coverage = primary == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight;
-        var mainObserved = coverage > 0 && coverage >= SessionPopupText.Weight(receipt.QuotaWeights, primary, receipt.WeightedTokens) - 1e-8;
-        var hasPrepaid = receipt.PrepaidCredits.HasUsage;
-        var cost = Heading(hasPrepaid
-            ? SessionPopupText.PrepaidMoney(receipt.PrepaidCredits.Credits, strings)
-            : !showsQuota
-                ? $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok"
-                : SessionPopupText.Cost(receipt.Cost, strings, windows, compact: true, prefix: mainObserved ? "" : "~"));
+        var quotaWeight = Math.Max(0, receipt.WeightedTokens - receipt.PrepaidCredits.CreditWeight);
+        var mainObserved = coverage > 0 && coverage >= SessionPopupText.Weight(receipt.QuotaWeights, primary, quotaWeight) - 1e-8;
+        var cost = Heading(hasPrepaid || showsQuota
+            ? SessionPopupText.CostSummary(receipt.Cost, receipt.PrepaidCredits, strings, windows, mainObserved ? "" : "~")
+            : $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok");
         cost.Foreground = hasPrepaid || showsQuota ? Fresh : Muted;
         if (hasPrepaid)
         {
@@ -412,7 +411,7 @@ internal sealed class SessionDetailsView : StackPanel
         {
             detailsPanel.Children.Add(Caption(SessionPopupText.Scope(strings, request: true, currentWindow: receipt.QuotaWeights.HasValue)));
         }
-        else
+        else if (!hasPrepaid)
         {
             var total = SessionPopupText.Number(receipt.Tokens.Total, strings);
             detailsPanel.Children.Add(Caption(polish ? $"{total} tokenów łącznie · wejście, cache i wyjście" :
@@ -431,7 +430,7 @@ internal sealed class SessionDetailsView : StackPanel
             var observed = window == QuotaWindows.FiveHour ? receipt.ObservedFiveHourWeight : receipt.ObservedWeeklyWeight;
             var hasObservation = window == QuotaWindows.FiveHour ? receipt.ObservedFiveHour : receipt.ObservedWeekly;
             var evidence = observed <= 0 && hasObservation ? labels.Observed :
-                SessionPopupText.Evidence(strings, observed, SessionPopupText.Weight(receipt.QuotaWeights, window, receipt.WeightedTokens));
+                SessionPopupText.Evidence(strings, observed, SessionPopupText.Weight(receipt.QuotaWeights, window, quotaWeight));
             detailsPanel.Children.Add(Caption($"{SessionPopupText.Cost(receipt.Cost, strings, window)} · {evidence}"));
         }
 

@@ -14,11 +14,11 @@ internal static class SessionReceiptBuilder
         var isCodex = log.Provider == AiProvider.Codex;
         var promptIndices = log.Prompts.Select(prompt => prompt.Index).ToHashSet();
         var unattributed = log.Turns.Where(turn => turn.PromptIndex is not { } index || !promptIndices.Contains(index));
-        var sessionCost = isCodex ? calibration.Codex.Cost(calibration.Codex.Weights(unattributed), default) :
-            estimate.Estimate(Sum(unattributed, log.Provider).Weight);
         var sessionPrepaid = !isCodex && calibration.UnattributedSessionCredits.TryGetValue(log.Id, out var unattributedCredits)
             ? unattributedCredits.Combine(estimate)
             : default;
+        var sessionCost = isCodex ? calibration.Codex.Cost(calibration.Codex.Weights(unattributed), default) :
+            estimate.Estimate(Math.Max(0, Sum(unattributed, log.Provider).Weight - sessionPrepaid.CreditWeight));
         var receipts = new List<UserPromptReceipt>(log.Prompts.Count);
 
         foreach (var prompt in log.Prompts)
@@ -27,10 +27,11 @@ internal static class SessionReceiptBuilder
             var (tokens, weight) = Sum(turns, log.Provider);
             var observed = calibration.Observations.GetValueOrDefault(new ReceiptKey(log.Provider, log.Id, prompt.Index));
             QuotaWeights? quotaWeights = isCodex ? calibration.Codex.Weights(turns) : null;
-            var cost = quotaWeights is { } scoped ? calibration.Codex.Cost(scoped, observed) : observed.Combine(weight, estimate);
             var prepaid = !isCodex && calibration.CreditObservations.TryGetValue(new ReceiptKey(log.Provider, log.Id, prompt.Index), out var observedCredits)
                 ? observedCredits.Combine(estimate)
                 : default;
+            var cost = quotaWeights is { } scoped ? calibration.Codex.Cost(scoped, observed) :
+                observed.Combine(weight - prepaid.CreditWeight, estimate);
             sessionCost = new QuotaCost(sessionCost.FiveHourPercent + cost.FiveHourPercent,
                 sessionCost.WeeklyPercent + cost.WeeklyPercent);
             if (prepaid.HasUsage)

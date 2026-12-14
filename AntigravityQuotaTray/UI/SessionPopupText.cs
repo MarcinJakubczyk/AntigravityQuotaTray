@@ -60,6 +60,34 @@ internal static class SessionPopupText
         return fiveHour.Length == 0 ? weekly : compact || weekly.Length == 0 ? fiveHour : $"{fiveHour} / {weekly}";
     }
 
+    public static QuotaWindows CostWindows(QuotaWindows windows, QuotaWeights? weights, QuotaCost cost,
+        PrepaidCreditCost prepaid)
+    {
+        windows = ChargedWindows(windows, weights);
+        return prepaid.HasUsage
+            ? windows & ((cost.FiveHourPercent > 0 ? QuotaWindows.FiveHour : QuotaWindows.None) |
+                (cost.WeeklyPercent > 0 ? QuotaWindows.Weekly : QuotaWindows.None))
+            : windows;
+    }
+
+    public static string CostSummary(QuotaCost cost, PrepaidCreditCost prepaid, StringBundle strings,
+        QuotaWindows windows, string prefix, bool prepaidFirst = false)
+    {
+        var quota = Cost(cost, strings, windows, compact: true, prefix: prefix);
+        if (!prepaid.HasUsage)
+        {
+            return quota;
+        }
+
+        var money = PrepaidMoney(prepaid.Credits, strings);
+        if (quota.Length == 0)
+        {
+            return money;
+        }
+
+        return prepaidFirst ? $"{money} + {quota}" : $"{quota} + {money}";
+    }
+
     internal const double UsdPerCredit = 0.01;
     internal const double PlnPerCredit = 0.049;
 

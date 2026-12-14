@@ -1170,16 +1170,18 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void PrepaidCreditsRenderAsCurrencyInPlAndUsdAndKeepQuotaPercentOtherwise()
+    public void SessionCostsKeepPrepaidCurrencyVisibleWhenQuotaResumes()
     {
         SessionTrayTests.RunSta(() =>
         {
-            var baseSession = Session(AiProvider.Antigravity, "agy-prepaid", Now);
+            var baseSession = Session(AiProvider.Antigravity, "Antigravity session", Now);
             var prepaid = new PrepaidCreditCost(10, 10, 50_000, 50_000);
             var prepaidSession = baseSession with
             {
+                Cost = default,
+                Log = baseSession.Log with { CurrentModel = "gemini-3-pro-high" },
                 PrepaidCredits = prepaid,
-                Receipts = [baseSession.Receipts[0] with { PrepaidCredits = prepaid }]
+                Receipts = [baseSession.Receipts[0] with { Cost = default, PrepaidCredits = prepaid }]
             };
             var normalSession = Session(AiProvider.Antigravity, "agy-normal", Now.AddSeconds(-10));
             var codexSession = Session(AiProvider.Codex, "codex-normal", Now.AddSeconds(-20));
@@ -1231,10 +1233,41 @@ public sealed class SessionPopupTests
                 Assert.Equal("~$0.10", cost0.Text);
                 Assert.Contains("% 5h", cost1.Text);
 
+                var mixedSession = prepaidSession with
+                {
+                    Cost = baseSession.Cost,
+                    Receipts = [baseSession.Receipts[0] with { PrepaidCredits = prepaid }]
+                };
+                popup.UpdateView(
+                    new(Now, [mixedSession, normalSession, codexSession], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both,
+                    AppStrings.English,
+                    quota);
+                Assert.Equal("~$0.10 + ~2.6% 5h", cost0.Text);
+
+                var resumedQuota = quota with
+                {
+                    GeminiWeekly = quota.GeminiWeekly! with { RemainingFraction = 0.9, RemainingPercent = 90, Status = QuotaStatus.Ok }
+                };
+                popup.UpdateView(
+                    new(Now, [mixedSession, normalSession, codexSession], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both,
+                    AppStrings.Polish,
+                    resumedQuota);
+
+                Assert.Equal("~2,6% 5h + ~0,49 zł", cost0.Text);
+                Assert.Contains("~2,6% 5h + ~0,49 zł", VisibleDetails(popup, 0).OfType<TextBlock>().Select(tb => tb.Text));
+
                 // Live fallback before history.jsonl records a Cr drop when Gemini quota is exhausted and credits are enabled.
                 var liveGemini = Session(AiProvider.Antigravity, "agy-live", Now) with
                 {
-                    Log = baseSession.Log with { Id = "agy-live", Title = "agy-live", CurrentModel = "gemini-3-pro-high" }
+                    Log = baseSession.Log with
+                    {
+                        Id = "agy-live",
+                        Title = "agy-live",
+                        CurrentModel = "gemini-3-pro-high",
+                        Turns = [baseSession.Log.Turns[0] with { Model = "gemini-3-pro-high" }]
+                    }
                 };
                 popup.UpdateView(
                     new(Now, [liveGemini], new Dictionary<AiProvider, QuotaCapacityEstimate>()),

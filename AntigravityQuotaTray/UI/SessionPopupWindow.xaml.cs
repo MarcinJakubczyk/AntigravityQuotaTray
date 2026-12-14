@@ -809,20 +809,31 @@ public partial class SessionPopupWindow : Window
             ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
-        var prepaid = ResolvePrepaidCredits(session);
-        if (prepaid.HasUsage)
+        var exhausted = session.Provider == AiProvider.Antigravity && _quota is { } quota &&
+            QuotaCapacityCalibrator.IsFamilyExhausted(quota, QuotaCapacityCalibrator.IsClaude(session.Log.CurrentModel));
+        var prepaid = session.PrepaidCredits;
+        var cost = session.Cost;
+        if (!prepaid.HasUsage && exhausted && _quota is { UseAiCreditsEnabled: true, RemainingCredits: > 0 } reading)
         {
-            row.Cost.Text = SessionPopupText.PrepaidMoney(prepaid.Credits, _strings);
-            row.Cost.ToolTip = SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings));
-            row.Cost.Visibility = Visibility.Visible;
+            var creditWeight = session.Log.Turns.Where(turn => turn.TimestampUtc > reading.TimestampUtc &&
+                    QuotaCapacityCalibrator.IsFamilyExhausted(reading, QuotaCapacityCalibrator.IsClaude(turn.Model)))
+                .Sum(turn => QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model));
+            var capacity = SessionPopupState.Capacity(_snapshot, session.Provider);
+            prepaid = new PrepaidCreditCost(capacity.EstimateCredits(creditWeight), CreditWeight: creditWeight);
+            if (prepaid.HasUsage)
+            {
+                var prepaidQuota = capacity.Estimate(creditWeight);
+                cost = new QuotaCost(Math.Max(0, cost.FiveHourPercent - prepaidQuota.FiveHourPercent),
+                    Math.Max(0, cost.WeeklyPercent - prepaidQuota.WeeklyPercent));
+            }
         }
-        else
-        {
-            var windows = SessionPopupText.ChargedWindows(Windows(session.Provider), session.QuotaWeights);
-            row.Cost.Text = SessionPopupText.Cost(session.Cost, _strings, windows, compact: true, prefix: "~");
-            row.Cost.ToolTip = null;
-            row.Cost.Visibility = windows == QuotaWindows.None ? Visibility.Collapsed : Visibility.Visible;
-        }
+
+        var windows = SessionPopupText.CostWindows(Windows(session.Provider), session.QuotaWeights, cost, prepaid);
+        row.Cost.Text = SessionPopupText.CostSummary(cost, prepaid, _strings, windows, "~", prepaidFirst: exhausted);
+        row.Cost.ToolTip = prepaid.HasUsage
+            ? SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings))
+            : null;
+        row.Cost.Visibility = row.Cost.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         row.Context.Text = SessionTrayState.FormatContext(session.ContextTokens);
         var polish = _strings.NumberLocale == "pl-PL";
         row.Context.Foreground = ContextColor(session.ContextTokens);
@@ -837,33 +848,6 @@ public partial class SessionPopupWindow : Window
         row.Name.Text = session.Title;
         AutomationProperties.SetName(row.Header, $"{identity} · " +
             $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
-    }
-
-    private PrepaidCreditCost ResolvePrepaidCredits(ConversationSession session)
-    {
-        if (session.Provider != AiProvider.Antigravity)
-        {
-            return default;
-        }
-
-        if (session.PrepaidCredits.HasUsage)
-        {
-            return session.PrepaidCredits;
-        }
-
-        if (_quota is { UseAiCreditsEnabled: true, RemainingCredits: > 0 } &&
-            QuotaCapacityCalibrator.IsFamilyExhausted(_quota, QuotaCapacityCalibrator.IsClaude(session.Log.CurrentModel)) &&
-            session.WeightedTokens > 0 &&
-            session.LastActivityUtc >= _quota.TimestampUtc)
-        {
-            var credits = SessionPopupState.Capacity(_snapshot, AiProvider.Antigravity).EstimateCredits(session.WeightedTokens);
-            if (credits > 0)
-            {
-                return new PrepaidCreditCost(credits);
-            }
-        }
-
-        return default;
     }
 
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>

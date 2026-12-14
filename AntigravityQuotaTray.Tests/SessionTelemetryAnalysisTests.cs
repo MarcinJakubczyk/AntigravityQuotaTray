@@ -331,12 +331,25 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.Equal(5, geminiSession.PrepaidCredits.Credits, 5);
         Assert.True(geminiSession.PrepaidCredits.IsFullyObserved);
         Assert.Equal(5, geminiSession.Receipts[0].PrepaidCredits.Credits, 5);
+        Assert.Equal(default, geminiSession.Cost);
+        Assert.Equal(default, geminiSession.Receipts[0].Cost);
 
         var claudeSession = SessionReceiptBuilder.Build(claudeLog, calibration, [], Now);
         Assert.False(claudeSession.PrepaidCredits.HasUsage);
 
         var codexSession = SessionReceiptBuilder.Build(codexLog, calibration, [], Now);
         Assert.False(codexSession.PrepaidCredits.HasUsage);
+
+        var afterReset = geminiLog with
+        {
+            Turns = [geminiLog.Turns[0], Turn(1, 10_000, model: "gemini-3-pro-high", index: 0)]
+        };
+        var restoredPoints = points.Append(new HistoryPoint(Now, 98, 100, 100, 50, 995));
+        calibration = QuotaCapacityCalibrator.Analyze([afterReset], restoredPoints, Now.AddMinutes(2));
+        var mixedSession = SessionReceiptBuilder.Build(afterReset, calibration, [], Now.AddMinutes(2));
+        Assert.Equal(5, mixedSession.PrepaidCredits.Credits, 5);
+        Assert.Equal(calibration.Capacities[AiProvider.Antigravity].Estimate(10_000), mixedSession.Cost);
+        Assert.Equal(mixedSession.Cost, mixedSession.Receipts[0].Cost);
     }
 
     [Fact]
