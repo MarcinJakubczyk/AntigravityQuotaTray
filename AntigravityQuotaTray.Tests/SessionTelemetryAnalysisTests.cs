@@ -107,6 +107,12 @@ public sealed class SessionTelemetryAnalysisTests
         var calibration = QuotaCapacityCalibrator.Analyze([first, second], [], Now);
         var chat = SessionReceiptBuilder.Build(first, calibration, [], Now);
         var other = SessionReceiptBuilder.Build(second, calibration, [], Now);
+        Assert.All(chat.TurnCosts, cost => Assert.Null(cost.FiveHour));
+        Assert.Null(chat.TurnCosts[0].Weekly);
+        Assert.Null(chat.TurnCosts[1].Weekly);
+        Assert.Null(chat.TurnCosts[4].Weekly);
+        Assert.Equal(chat.Cost.WeeklyPercent / 2, chat.TurnCosts[2].Weekly!.Value, 7);
+        Assert.Equal(chat.Cost.WeeklyPercent, chat.TurnCosts.Sum(turn => turn.Weekly ?? 0), 7);
         Assert.Equal(0, chat.Receipts[0].Cost.WeeklyPercent);
         Assert.Equal(0, chat.Receipts[1].Cost.WeeklyPercent);
         Assert.Equal(0, chat.Receipts[3].Cost.WeeklyPercent);
@@ -350,6 +356,8 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.Equal(5, mixedSession.PrepaidCredits.Credits, 5);
         Assert.Equal(calibration.Capacities[AiProvider.Antigravity].Estimate(10_000), mixedSession.Cost);
         Assert.Equal(mixedSession.Cost, mixedSession.Receipts[0].Cost);
+        Assert.Equal(new TurnCost(null, null, 5), mixedSession.TurnCosts[0]);
+        Assert.Equal(new TurnCost(mixedSession.Cost.FiveHourPercent, mixedSession.Cost.WeeklyPercent), mixedSession.TurnCosts[1]);
     }
 
     [Fact]
@@ -383,6 +391,7 @@ public sealed class SessionTelemetryAnalysisTests
         Assert.Equal(1, session.Receipts[2].PrepaidCredits.Credits, 5);
         Assert.False(session.Receipts[2].PrepaidCredits.IsFullyObserved);
         Assert.Equal(3, session.PrepaidCredits.Credits, 5);
+        Assert.Equal(3, session.TurnCosts.Sum(turn => turn.Credits), 5);
         Assert.False(session.PrepaidCredits.IsFullyObserved);
     }
 

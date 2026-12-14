@@ -30,6 +30,7 @@ public sealed class QuotaCapacityCalibrator
         })
             .Where(turn => turn.Weight > 0).OrderBy(turn => turn.Turn.TimestampUtc).ToArray();
         var observations = new Dictionary<ReceiptKey, ObservedCost>();
+        var turnCredits = new Dictionary<SessionTurn, double>(ReferenceEqualityComparer.Instance);
         var creditObservations = new Dictionary<ReceiptKey, ObservedCreditCost>();
         var unattributedSessionCredits = new Dictionary<string, ObservedCreditCost>(StringComparer.OrdinalIgnoreCase);
         var capacities = new Dictionary<AiProvider, QuotaCapacityEstimate>();
@@ -44,7 +45,7 @@ public sealed class QuotaCapacityCalibrator
             if (provider == AiProvider.Antigravity)
             {
                 AddHistorySamples(points, providerTurns, fiveHour, weekly, observations);
-                AddCreditSamples(points, providerTurns, creditRates, creditObservations, unattributedSessionCredits);
+                AddCreditSamples(points, providerTurns, creditRates, creditObservations, unattributedSessionCredits, turnCredits);
             }
             else
             {
@@ -72,7 +73,7 @@ public sealed class QuotaCapacityCalibrator
         }
 
         return new Calibration(new System.Collections.ObjectModel.ReadOnlyDictionary<AiProvider, QuotaCapacityEstimate>(capacities),
-            observations, codex, creditObservations, unattributedSessionCredits);
+            observations, codex, creditObservations, unattributedSessionCredits, turnCredits);
     }
 
     private static WindowAttribution AnalyzeCodexWindow(SessionQuotaReading[] readings,
@@ -145,7 +146,8 @@ public sealed class QuotaCapacityCalibrator
         WeightedTurn[] turns,
         List<double> creditRates,
         Dictionary<ReceiptKey, ObservedCreditCost> promptCredits,
-        Dictionary<string, ObservedCreditCost> unattributedCredits)
+        Dictionary<string, ObservedCreditCost> unattributedCredits,
+        Dictionary<SessionTurn, double> turnCredits)
     {
         HistoryPoint? anchor = null;
         var first = 0;
@@ -186,6 +188,10 @@ public sealed class QuotaCapacityCalibrator
             if (totalWeight > 0)
             {
                 creditRates.Add(totalWeight / drop);
+                foreach (var turn in creditTurns)
+                {
+                    turnCredits[turn.Turn] = drop * turn.Weight / totalWeight;
+                }
                 var singleKey = creditTurns[0].Receipt;
                 if (singleKey is { } key && creditTurns.All(t => t.Receipt == key))
                 {
@@ -256,6 +262,8 @@ public sealed class QuotaCapacityCalibrator
                 continue;
             }
 
+            // The interval is still open. Apply the calibrated rate once available.
+            turnCredits[turn.Turn] = 0;
             if (turn.Receipt is { } key)
             {
                 var existing = promptCredits.GetValueOrDefault(key);
@@ -411,6 +419,7 @@ public sealed class QuotaCapacityCalibrator
     internal sealed record Calibration(IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> Capacities,
         Dictionary<ReceiptKey, ObservedCost> Observations, CodexAttribution Codex,
         IReadOnlyDictionary<ReceiptKey, ObservedCreditCost> CreditObservations,
-        IReadOnlyDictionary<string, ObservedCreditCost> UnattributedSessionCredits);
+        IReadOnlyDictionary<string, ObservedCreditCost> UnattributedSessionCredits,
+        IReadOnlyDictionary<SessionTurn, double> TurnCredits);
 }
 

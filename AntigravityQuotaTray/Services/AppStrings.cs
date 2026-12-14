@@ -474,7 +474,7 @@ internal sealed record SessionAnalyticsStrings
         WeightTips = ["Keep related work together to reuse context.", "Monitor context before adding more material.", "Consider compacting the context or narrowing the next task.", "Split independent tasks into separate sessions."],
         Tags = ["Costly request", "Large context", "Model switch", "Cold cache", "Tool loop", "High cache hit"],
         Advice = ["The prompt cache is warm.", "The prompt cache is nearing expiry.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache."],
-        TimelineModes = ["Tokens by turn", "Context growth over time"],
+        TimelineModes = ["Tokens by turn", "Cost by turn", "Context and cost"],
     };
 
     internal static SessionAnalyticsStrings Polish { get; } = new()
@@ -517,6 +517,6 @@ internal sealed record SessionAnalyticsStrings
         WeightTips = ["Grupuj powiązaną pracę, aby ponownie używać kontekstu.", "Sprawdź kontekst przed dodaniem kolejnych materiałów.", "Rozważ skompaktowanie kontekstu lub zawężenie kolejnego zadania.", "Rozdziel niezależne zadania na osobne sesje."],
         Tags = ["Kosztowne zapytanie", "Duży kontekst", "Zmiana modelu", "Zimny cache", "Pętla narzędzi", "Wysoki udział cache"],
         Advice = ["Cache zapytań jest ciepły.", "Cache zapytań wkrótce wygaśnie.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache."],
-        TimelineModes = ["Tokeny w kolejnych turach", "Wzrost kontekstu w czasie"],
+        TimelineModes = ["Tokeny w kolejnych turach", "Koszt w kolejnych turach", "Kontekst i koszt"],
     };
 }

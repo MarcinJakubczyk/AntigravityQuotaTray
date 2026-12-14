@@ -53,12 +53,41 @@ internal static class SessionReceiptBuilder
             });
         }
 
+        var byIndex = receipts.ToDictionary(receipt => receipt.Prompt.Index);
+        TurnCost EstimateTurn(SessionTurn turn)
+        {
+            var weight = QuotaCapacityEstimate.WeightTokens(log.Provider, turn.Tokens, turn.Model);
+            if (!isCodex && calibration.TurnCredits.TryGetValue(turn, out var credits))
+            {
+                return new(null, null, credits > 0 ? credits : estimate.EstimateCredits(weight));
+            }
+
+            // Apportion each receipt only across turns charged to the same window.
+            var receipt = turn.PromptIndex is { } index ? byIndex.GetValueOrDefault(index) : null;
+            if (isCodex)
+            {
+                double? Share(WindowAttribution window, double? total, double? percent) =>
+                    !window.Contains(turn.TimestampUtc) ? null :
+                    total is > 0 ? percent * weight / total : weight * window.PercentPerWeight;
+                return new(
+                    Share(calibration.Codex.FiveHour, receipt?.QuotaWeights?.FiveHour, receipt?.Cost.FiveHourPercent),
+                    Share(calibration.Codex.Weekly, receipt?.QuotaWeights?.Weekly, receipt?.Cost.WeeklyPercent));
+            }
+
+            var quotaWeight = receipt is null ? 0 : receipt.WeightedTokens - receipt.PrepaidCredits.CreditWeight;
+            var cost = receipt is not null && quotaWeight > 0
+                ? new QuotaCost(receipt.Cost.FiveHourPercent * weight / quotaWeight, receipt.Cost.WeeklyPercent * weight / quotaWeight)
+                : estimate.Estimate(weight);
+            return new(cost.FiveHourPercent, cost.WeeklyPercent);
+        }
+
         var (warmth, ttl) = SessionAnalysisRules.Cache(log, now);
         return new ConversationSession(log, SessionAnalysisRules.RunState(log, now), warmth, ttl, log.ContextTokens,
             sessionTokens, sessionWeight, sessionCost, receipts.AsReadOnly(), Summaries(log, links))
         {
             QuotaWeights = isCodex ? calibration.Codex.Weights(log.Turns) : null,
-            PrepaidCredits = sessionPrepaid
+            PrepaidCredits = sessionPrepaid,
+            TurnCosts = log.Turns.Select(EstimateTurn).ToArray()
         };
     }
 

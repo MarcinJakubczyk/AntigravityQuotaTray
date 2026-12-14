@@ -151,6 +151,8 @@ public sealed record UserPromptReceipt(
     internal PrepaidCreditCost PrepaidCredits { get; init; }
 }
 
+internal readonly record struct TurnCost(double? FiveHour, double? Weekly, double Credits = 0);
+
 public sealed record ConversationSession(
     SessionTelemetryLog Log,
     SessionRunState RunState,
@@ -170,6 +172,7 @@ public sealed record ConversationSession(
     public AiProvider Provider => Log.Provider;
     public string Id => Log.Id;
     public string Title => Log.Title;
+    internal IReadOnlyList<TurnCost> TurnCosts { get; init; } = [];
     public IReadOnlyList<SessionTurn> Turns => Log.Turns;
     public DateTimeOffset LastActivityUtc => Log.LastActivityUtc;
     internal QuotaWeights? QuotaWeights { get; init; }

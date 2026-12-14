@@ -867,7 +867,7 @@ public sealed class SessionPopupTests
     [Theory]
     [InlineData(AiProvider.Antigravity)]
     [InlineData(AiProvider.Codex)]
-    public void TimelineRendersBothModesAndLocalizesTurnDiagnosis(AiProvider provider)
+    public void TimelineRendersThreeModesAndLocalizesTurnDiagnosis(AiProvider provider)
     {
         SessionTrayTests.RunSta(() =>
         {
@@ -893,16 +893,26 @@ public sealed class SessionPopupTests
             if (provider == AiProvider.Codex)
                 Assert.DoesNotContain("%", tip);
             else
-                Assert.Contains(SessionPopupText.FiveHour(capacity.Estimate5hPercent(session.Tokens, session.Turns[0].Model), AppStrings.Polish), tip);
+                Assert.Contains(SessionPopupText.Cost(capacity.Estimate(session.WeightedTokens), AppStrings.Polish, QuotaWindows.Weekly), tip);
             ClickChart(chart);
-            Assert.Equal(SessionTimelineMode.Context, chart.Mode);
-            Assert.Equal("Wzrost kontekstu w czasie", AutomationProperties.GetName(chart));
+            Assert.Equal(SessionTimelineMode.Cost, chart.Mode);
+            Assert.Equal("Koszt w kolejnych turach", AutomationProperties.GetName(chart));
+            if (provider == AiProvider.Codex) Assert.Contains("brak danych", chart.TipText(0));
+            Render(chart, 380, 138);
+            ClickChart(chart);
+            Assert.Equal(SessionTimelineMode.Combined, chart.Mode);
+            Assert.Equal("Kontekst i koszt", AutomationProperties.GetName(chart));
+            chart.Update(session with { TurnCosts = [new(null, 0.125)] }, capacity, AppStrings.Polish, QuotaWindows.Weekly);
+            Assert.Contains("tyg.", chart.TipText(0));
+            Assert.DoesNotContain("5h", chart.TipText(0));
+            chart.Update(session with { TurnCosts = [new(null, null, 10)] }, capacity, AppStrings.English);
+            Assert.Contains("~$0.10", chart.TipText(0));
             Render(chart, 380, 138);
             chart.Update(session with { Log = session.Log with { Turns = [] } }, capacity, AppStrings.English);
             Render(chart, 380, 138);
             Assert.Equal(-1, chart.HitTurn(new(100, 50)));
             ClickChart(chart);
-            Assert.Equal(SessionTimelineMode.Cost, chart.Mode);
+            Assert.Equal(SessionTimelineMode.Tokens, chart.Mode);
         });
     }
 
