@@ -89,7 +89,8 @@ public sealed class SessionTrayTests
         Assert.True(colors[0].Ring.R > colors[0].Ring.B);
         Assert.True(colors[1].Ring.B > colors[1].Ring.R);
         Assert.True(colors[2].Ring.B > colors[2].Ring.R);
-        Assert.True(colors[2].Accent.A > colors[1].Accent.A);
+        Assert.True(colors[1].Ring.R > colors[2].Ring.R);
+        Assert.Equal(0, colors[2].Accent.A);
     }
 
     [Fact]

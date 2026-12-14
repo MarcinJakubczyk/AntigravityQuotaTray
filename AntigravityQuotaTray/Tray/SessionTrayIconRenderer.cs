@@ -140,18 +140,9 @@ internal static class SessionTrayIconRenderer
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);
         }
-        else
+        else if (key.HasBackgroundActivity)
         {
-            if (key.Warmth == CacheWarmthState.Cold)
-            {
-                using var crystal = new SolidBrush(Color.FromArgb(229, 251, 255));
-                graphics.FillPolygon(crystal, [new PointF(16, 0), new PointF(19.4f, 4), new PointF(16, 8), new PointF(12.6f, 4)]);
-            }
-
-            if (key.HasBackgroundActivity)
-            {
-                DrawBackgroundRadar(graphics, key.ActivityColor, frame);
-            }
+            DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
     }
 
