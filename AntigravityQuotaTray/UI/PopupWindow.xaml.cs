@@ -756,8 +756,8 @@ public partial class PopupWindow : Window
 
         NanoBananaResetPill.Visibility = Visibility.Visible;
         NanoBananaResetPill.SetState(label, progress, tooltip);
-        NanoBananaBarFill.Background = ModerateBrush;
-        NanoBananaBarFill.RenderTransform = new ScaleTransform(progress, 1);
+        NanoBananaBarFill.Background = LowBrush;
+        NanoBananaBarFill.RenderTransform = new ScaleTransform(0, 1);
     }
 
     private static void ApplyBucket(
