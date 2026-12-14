@@ -186,6 +186,21 @@
                                         <Border Background="#2E2E38" CornerRadius="3.5" />
                                         <Border x:Name="GeminiWeeklyBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                     </Grid>
+
+                                    <!-- Nano Banana Image Cooldown (Silence Rule: visible only while active) -->
+                                    <StackPanel x:Name="NanoBananaCooldownRow" Visibility="Collapsed" Margin="0,8,0,0">
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock x:Name="NanoBananaCooldownLabel" Text="Nano Banana (images)" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ui:ResetProgressPill x:Name="NanoBananaResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="NanoBananaPctText" Text="0%" Foreground="#EF4444" FontSize="12" FontWeight="Bold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Height="7">
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
+                                            <Border x:Name="NanoBananaBarFill" Style="{StaticResource QuotaBarFillStyle}" />
+                                        </Grid>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 

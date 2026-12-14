@@ -23,13 +23,16 @@ public partial class App : Application
     private ModelActivityTracker? _modelActivityTracker;
     private AutostartManager? _autostartManager;
     private AgyQuotaFetcher? _fetcher;
+    private NanoBananaCooldownScanner? _imageCooldownScanner;
     private readonly CodexQuotaFetcher _codexFetcher = new();
     private ProviderAvailability _providers;
     private QuotaSnapshot? _latestAntigravity;
+    private ImageQuotaCooldown? _latestImageCooldown;
     private CodexQuotaResult? _latestCodex;
     private IReadOnlyList<ModelUsageEvent> _antigravityEvents = [];
     private readonly Stopwatch _pollClock = Stopwatch.StartNew();
     private readonly QuotaPollSchedule _antigravityPoll = new();
+    private readonly QuotaPollSchedule _imageCooldownPoll = new();
     private readonly QuotaPollSchedule _codexPoll = new();
     private Task<IReadOnlyList<ModelUsageEvent>>? _modelReadTask;
     private CodexQuotaReading? _displayedCodex;
@@ -52,6 +55,7 @@ public partial class App : Application
     private DispatcherTimer? _pollTimer;
 
     private static readonly TimeSpan CodexPollInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ImageCooldownPollInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan AntigravityRetryInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PopupRefreshCooldown = TimeSpan.FromSeconds(15);
 
@@ -86,6 +90,7 @@ public partial class App : Application
             _modelActivityTracker = new ModelActivityTracker(logger: _logger);
             _autostartManager = new AutostartManager();
             _fetcher = new AgyQuotaFetcher(logger: _logger);
+            _imageCooldownScanner = new NanoBananaCooldownScanner(logger: _logger);
 
             _settings = _settingsStore.Load();
             _configuredPollInterval = AntigravityPollInterval;
@@ -399,6 +404,7 @@ public partial class App : Application
     {
         var now = _pollClock.Elapsed;
         _codexPoll.RequestOnOpen(now, TimeSpan.FromSeconds(3));
+        _imageCooldownPoll.RequestOnOpen(now, TimeSpan.FromSeconds(5));
         _antigravityPoll.RequestOnOpen(now, PopupRefreshCooldown);
         PollQuotas();
     }
@@ -429,6 +435,7 @@ public partial class App : Application
 
         var now = _pollClock.Elapsed;
         _antigravityPoll.BringForward(now);
+        _imageCooldownPoll.BringForward(now);
         _codexPoll.BringForward(now);
         PollQuotas();
     }
@@ -445,10 +452,17 @@ public partial class App : Application
         if (_lastTickUtc != default && (utc - _lastTickUtc).Duration() > TimeSpan.FromSeconds(10))
         {
             _antigravityPoll.BringForward(now);
+            _imageCooldownPoll.BringForward(now);
             _codexPoll.BringForward(now);
         }
 
         _lastTickUtc = utc;
+        if (_latestImageCooldown is not null && !_latestImageCooldown.IsActive(utc))
+        {
+            _latestImageCooldown = null;
+            UpdateDisplay(utc);
+        }
+
         if (_providers.Codex && _latestCodex?.ObservedQuota?.AtTime(utc) != _displayedCodex)
         {
             UpdateDisplay(utc);
@@ -457,8 +471,9 @@ public partial class App : Application
 
         // The local Codex cadence also keeps provider auto-detection responsive.
         var checkCodex = _codexPoll.TryStart(now, CodexPollInterval);
+        var checkImageCooldown = _imageCooldownPoll.TryStart(now, ImageCooldownPollInterval);
         var checkAntigravity = _antigravityPoll.TryStart(now, AntigravityPollInterval);
-        if (!checkCodex && !checkAntigravity)
+        if (!checkCodex && !checkAntigravity && !checkImageCooldown)
         {
             return;
         }
@@ -471,6 +486,11 @@ public partial class App : Application
             if (!checkAntigravity)
             {
                 _antigravityPoll.BringForward(now);
+            }
+
+            if (!checkImageCooldown)
+            {
+                _imageCooldownPoll.BringForward(now);
             }
 
             if (!checkCodex)
@@ -488,6 +508,19 @@ public partial class App : Application
             else
             {
                 _codexPoll.Complete();
+            }
+        }
+
+        if (checkImageCooldown)
+        {
+            if (providers.Antigravity)
+            {
+                _ = RefreshImageCooldownAsync();
+            }
+            else
+            {
+                _latestImageCooldown = null;
+                _imageCooldownPoll.Complete();
             }
         }
 
@@ -587,6 +620,33 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger?.Warn("Antigravity model activity refresh failed.", ex);
+        }
+    }
+
+    private async Task RefreshImageCooldownAsync()
+    {
+        try
+        {
+            var scanner = _imageCooldownScanner!;
+            var cooldown = await Task.Run(() => scanner.Scan());
+            if (_shuttingDown || !_providers.Antigravity)
+            {
+                return;
+            }
+
+            if (_latestImageCooldown != cooldown)
+            {
+                _latestImageCooldown = cooldown;
+                UpdateDisplay();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warn("Antigravity image cooldown scan failed.", ex);
+        }
+        finally
+        {
+            _imageCooldownPoll.Complete();
         }
     }
 
@@ -721,28 +781,40 @@ public partial class App : Application
             ModelActivityTracker.SummarizeWindow(events, timestamp - window, timestamp));
 
     private static QuotaSnapshot CombineSnapshots(
-        QuotaSnapshot? antigravity, CodexQuotaReading? codex, DateTimeOffset timestamp) =>
+        QuotaSnapshot? antigravity, CodexQuotaReading? codex, DateTimeOffset timestamp,
+        ImageQuotaCooldown? imageCooldown = null) =>
         (antigravity ?? new QuotaSnapshot(timestamp, null, null, null, null, null, null, null)) with
         {
             TimestampUtc = timestamp,
             Codex5h = codex?.FiveHour,
             CodexWeekly = codex?.Weekly,
+            ImageCooldown = imageCooldown,
             AntigravityObservedUtc = antigravity?.TimestampUtc,
             CodexObservedUtc = codex?.TimestampUtc
         };
 
     private void UpdateDisplay(DateTimeOffset? nowUtc = null)
     {
+        var utc = nowUtc ?? DateTimeOffset.UtcNow;
         var antigravity = _providers.Antigravity ? _latestAntigravity : null;
+        var imageCooldown = _providers.Antigravity && _latestImageCooldown?.IsActive(utc) == true
+            ? _latestImageCooldown
+            : null;
         var codex = _providers.Codex ? _latestCodex : null;
-        _displayedCodex = codex?.ObservedQuota?.AtTime(nowUtc ?? DateTimeOffset.UtcNow);
+        _displayedCodex = codex?.ObservedQuota?.AtTime(utc);
         var timestamp = antigravity?.TimestampUtc ?? DateTimeOffset.MinValue;
         if (_displayedCodex is { } quota && quota.TimestampUtc > timestamp)
         {
             timestamp = quota.TimestampUtc;
         }
+        if (timestamp == DateTimeOffset.MinValue && imageCooldown is not null)
+        {
+            timestamp = imageCooldown.CreatedAtUtc;
+        }
 
-        var snapshot = timestamp == DateTimeOffset.MinValue ? null : CombineSnapshots(antigravity, _displayedCodex, timestamp);
+        var snapshot = timestamp == DateTimeOffset.MinValue
+            ? null
+            : CombineSnapshots(antigravity, _displayedCodex, timestamp, imageCooldown);
         if (snapshot is not null && codex?.ObservedQuota != _displayedCodex)
         {
             snapshot = snapshot with { CodexResetEstimated = true };

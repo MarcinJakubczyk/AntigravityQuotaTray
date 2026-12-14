@@ -67,6 +67,7 @@
                        Text="-"
                        Foreground="#A1A1AA"
                        FontSize="10.5"
+                       Typography.NumeralAlignment="Tabular"
                        Padding="7,1.5"
                        VerticalAlignment="Center"
                        HorizontalAlignment="Center" />

@@ -35,6 +35,7 @@ public partial class PopupWindow : Window
     public bool IsPinned { get; private set; }
     public bool IsSettingsOpen => _settingsPane.IsOpen;
     public bool IsCreditsChartVisible => CreditsChartSection.Visibility == Visibility.Visible;
+    internal bool IsNanoBananaCooldownVisible => NanoBananaCooldownRow.Visibility == Visibility.Visible;
     internal double CompactWidth => _settingsPane.CompactWidth;
     internal void SetCompactWidth(double width) => _settingsPane.SetCompactWidth(width);
 
@@ -97,7 +98,7 @@ public partial class PopupWindow : Window
     internal void SetPresentation(bool active, double scale)
     {
         PopupZoom.For(this).SetPresentationScale(active ? scale : null);
-        foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, Codex5hBarFill, CodexWeeklyBarFill })
+        foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, NanoBananaBarFill, Codex5hBarFill, CodexWeeklyBarFill })
         {
             var track = (Grid)bar.Parent;
             track.Height = active ? 12 : 7;
@@ -623,6 +624,7 @@ public partial class PopupWindow : Window
         CodexHistoryTitleText.ToolTip = s.ChartToggleModelsTooltip;
         Gemini5hLabel.Text = s.Limit5hLabel;
         GeminiWeeklyLabel.Text = s.LimitWeeklyLabel;
+        NanoBananaCooldownLabel.Text = s.LimitImageCooldownLabel;
         CreditsLabelText.Text = s.PrepaidCreditsLabel;
         HistoryTitleText.Text = s.HistoryTitle;
         HistoryTitleText.ToolTip = s.ChartToggleModelsTooltip;
@@ -707,16 +709,55 @@ public partial class PopupWindow : Window
         }
     }
 
-    private void RefreshBucketsDisplay()
+    private void RefreshBucketsDisplay() => RefreshBucketsDisplay(DateTimeOffset.UtcNow);
+
+    internal void RefreshBucketsDisplay(DateTimeOffset nowUtc)
     {
-        var nowUtc = DateTimeOffset.UtcNow;
         var strings = AppStrings.For(_settings.Language);
         ApplyBucket(_snapshot?.Gemini5h, Gemini5hPctText, Gemini5hResetPill, Gemini5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(_snapshot?.GeminiWeekly, GeminiWeeklyPctText, GeminiWeeklyResetPill, GeminiWeeklyBarFill, nowUtc, _settings.Language, strings);
+        ApplyImageCooldown(_snapshot?.ImageCooldown, nowUtc, _settings.Language, strings);
         ApplyBucket(QuotaBucket.AfterCodexReset(_snapshot?.Codex5h, nowUtc), Codex5hPctText,
             Codex5hResetPill, Codex5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(QuotaBucket.AfterCodexReset(_snapshot?.CodexWeekly, nowUtc), CodexWeeklyPctText,
             CodexWeeklyResetPill, CodexWeeklyBarFill, nowUtc, _settings.Language, strings);
+    }
+
+    private void ApplyImageCooldown(
+        ImageQuotaCooldown? cooldown,
+        DateTimeOffset nowUtc,
+        AppLanguage language,
+        StringBundle strings)
+    {
+        if (cooldown is null || !cooldown.IsActive(nowUtc))
+        {
+            NanoBananaCooldownRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        NanoBananaCooldownRow.Visibility = Visibility.Visible;
+        var bucket = cooldown.ToBucket();
+        NanoBananaPctText.Text = "0%";
+        NanoBananaPctText.Foreground = LowBrush;
+
+        var resetIn = bucket.FormatResetIn(nowUtc, language);
+        var label = string.Format(
+            CultureInfo.InvariantCulture,
+            strings.ResetFormat,
+            bucket.ResetLocalText,
+            resetIn);
+        var progress = cooldown.GetCooldownProgressFraction(nowUtc);
+        var pct = (int)Math.Round(progress * 100.0, MidpointRounding.AwayFromZero);
+        var tooltip = string.Format(
+            CultureInfo.InvariantCulture,
+            strings.ResetProgressTooltipFormat,
+            pct,
+            resetIn);
+
+        NanoBananaResetPill.Visibility = Visibility.Visible;
+        NanoBananaResetPill.SetState(label, progress, tooltip);
+        NanoBananaBarFill.Background = ModerateBrush;
+        NanoBananaBarFill.RenderTransform = new ScaleTransform(progress, 1);
     }
 
     private static void ApplyBucket(

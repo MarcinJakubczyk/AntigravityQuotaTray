@@ -173,6 +173,40 @@ public sealed record QuotaBucket(
     }
 }
 
+public sealed record ImageQuotaCooldown(
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset ResetUtc,
+    TimeSpan ReportedDuration)
+{
+    public static readonly TimeSpan WindowDuration = TimeSpan.FromHours(5);
+
+    public bool IsActive(DateTimeOffset nowUtc) => ResetUtc.ToUniversalTime() > nowUtc.ToUniversalTime();
+
+    public TimeSpan GetRemaining(DateTimeOffset nowUtc)
+    {
+        var remaining = ResetUtc.ToUniversalTime() - nowUtc.ToUniversalTime();
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// Returns rising progress toward reset in range [0.0, 1.0] against the 5-hour cooldown window.
+    /// </summary>
+    public double GetCooldownProgressFraction(DateTimeOffset nowUtc)
+    {
+        var remainingSeconds = GetRemaining(nowUtc).TotalSeconds;
+        return Math.Clamp(1.0 - (remainingSeconds / WindowDuration.TotalSeconds), 0.0, 1.0);
+    }
+
+    public QuotaBucket ToBucket() => new(
+        "Nano Banana",
+        "Image generation cooldown",
+        "5h",
+        0.0,
+        0,
+        QuotaStatus.Low,
+        ResetUtc);
+}
+
 public sealed record QuotaSnapshot(
     DateTimeOffset TimestampUtc,
     QuotaBucket? Gemini5h,
@@ -185,6 +219,7 @@ public sealed record QuotaSnapshot(
 {
     public QuotaBucket? Codex5h { get; init; }
     public QuotaBucket? CodexWeekly { get; init; }
+    public ImageQuotaCooldown? ImageCooldown { get; init; }
     internal DateTimeOffset? AntigravityObservedUtc { get; init; }
     internal DateTimeOffset? CodexObservedUtc { get; init; }
     internal bool CodexResetEstimated { get; init; }
