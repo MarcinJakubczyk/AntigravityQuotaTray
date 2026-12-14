@@ -430,17 +430,17 @@ public partial class PopupWindow : Window
         var summary = CreditsChartControl.AnalyzeCredits(historyPoints);
         CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
         CreditsChartSection.Visibility = summary.HasConsumption ? Visibility.Visible : Visibility.Collapsed;
+        CreditsSpentText.Visibility = CreditsChartSection.Visibility;
         CreditsChart.Visibility = historyPoints.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!summary.HasConsumption)
             return;
 
         var strings = AppStrings.For(language);
         var locale = CultureInfo.GetCultureInfo(strings.NumberLocale);
-        CreditsChartSummaryText.Text = string.Format(
-            locale,
-            strings.CreditsUsedInRangeFormat,
-            FormatRangeShort(rangeHours),
-            summary.TotalConsumed.ToString("N0", locale));
+        var range = FormatRangeShort(rangeHours);
+        var consumed = summary.TotalConsumed.ToString("N0", locale);
+        CreditsSpentText.Text = $"-{consumed} ({range})";
+        CreditsChartSummaryText.Text = string.Format(locale, strings.CreditsUsedInRangeFormat, range, consumed);
         CreditsChartDeltaRangeText.Text =
             $"{summary.FirstCredits.ToString("N0", locale)} → {summary.LastCredits.ToString("N0", locale)}";
 

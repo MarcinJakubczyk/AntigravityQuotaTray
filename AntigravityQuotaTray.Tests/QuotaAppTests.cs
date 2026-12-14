@@ -819,12 +819,24 @@ public sealed class QuotaAppTests : IDisposable
                     ], settings);
                     Assert.False(popup.IsCreditsChartVisible);
 
+                    Assert.Equal(System.Windows.Visibility.Collapsed, popup.CreditsSpentText.Visibility);
+
                     // Credits dropped in range -> visible
                     popup.UpdateChartOnly([
                         new(now.AddHours(-2), 80, 0, 100, 3, 2336),
                         new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
                     ], 6, AppLanguage.En);
                     Assert.True(popup.IsCreditsChartVisible);
+                    Assert.Equal(System.Windows.Visibility.Visible, popup.CreditsSpentText.Visibility);
+                    Assert.Equal("-42 (6h)", popup.CreditsSpentText.Text);
+
+                    settings.CreditsChartRangeHours = 168;
+                    popup.UpdateChartOnly([
+                        new(now.AddDays(-2), 80, 0, 100, 3, 2300),
+                        new(now.AddHours(-2), 80, 0, 100, 3, 2336),
+                        new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
+                    ], 6, AppLanguage.Pl);
+                    Assert.Equal("-42 (7d)", popup.CreditsSpentText.Text);
 
                     // Switch to flat range -> hidden again
                     popup.UpdateChartOnly([
@@ -832,6 +844,7 @@ public sealed class QuotaAppTests : IDisposable
                         new(now.AddMinutes(-1), 69, 0, 100, 3, 2294)
                     ], 6, AppLanguage.En);
                     Assert.False(popup.IsCreditsChartVisible);
+                    Assert.Equal(System.Windows.Visibility.Collapsed, popup.CreditsSpentText.Visibility);
                 }
                 finally
                 {
