@@ -22,11 +22,17 @@ internal readonly record struct SessionSparkBars(int First, int Second, int Thir
 internal readonly record struct SessionIconKey(
     SessionIconStyle Style, string ContextLabel, Color ContextColor, int CachePercent,
     CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0,
-    int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true);
+    int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true)
+{
+    public bool HasBackgroundActivity => HasSession && !IsRunning && ActiveCount >= 1;
+    public bool ShouldAnimate => IsRunning || HasBackgroundActivity;
+}
 
 internal static class SessionTrayState
 {
+    internal const double BackgroundRadarFrameStep = 0.7;
     private static readonly TimeSpan ThroughputWindow = TimeSpan.FromSeconds(12);
+    private static readonly Color DefaultBackgroundActivityColor = Color.FromArgb(105, 239, 197);
 
     public static ConversationSession? SelectSession(IReadOnlyList<ConversationSession> sessions)
     {
@@ -98,7 +104,28 @@ internal static class SessionTrayState
         return (foreground ?? highestContext ?? latestWithCache ?? SelectSession(sessions), activeCount);
     }
 
-    public static SessionIconKey GetIconKey(SessionIconStyle style, ConversationSession? session, int activeCount = 0)
+    public static Color? GetBackgroundActivityColor(IReadOnlyList<ConversationSession> sessions)
+    {
+        ConversationSession? highestContext = null;
+        foreach (var session in sessions)
+        {
+            if (!session.IsRunning)
+            {
+                continue;
+            }
+
+            if (highestContext is null || session.ContextTokens > highestContext.ContextTokens ||
+                (session.ContextTokens == highestContext.ContextTokens && session.LastActivityUtc > highestContext.LastActivityUtc))
+            {
+                highestContext = session;
+            }
+        }
+
+        return highestContext is not null ? GetActivityColor(highestContext) : null;
+    }
+
+    public static SessionIconKey GetIconKey(
+        SessionIconStyle style, ConversationSession? session, int activeCount = 0, Color? backgroundActivityColor = null)
     {
         if (session is null)
         {
@@ -107,6 +134,8 @@ internal static class SessionTrayState
 
         var context = session.ContextTokens;
         var isRunning = session.IsRunning;
+        var visibleActiveCount = isRunning ? (activeCount >= 2 ? activeCount : 0) : Math.Max(0, activeCount);
+        var hasBackgroundActivity = !isRunning && visibleActiveCount >= 1;
         var isRing = style == SessionIconStyle.ContextFireIceRing;
         var cacheTtlPercent = isRing && !isRunning && session.CacheTtl is { } ttl
             ? (int)Math.Ceiling(100 * Math.Clamp(ttl / SessionAnalysisRules.CacheLifetime, 0, 1))
@@ -114,14 +143,14 @@ internal static class SessionTrayState
         return new SessionIconKey(
             style,
             style == SessionIconStyle.ContextNumberWithCacheBar ? FormatContext(context) : "",
-            style == SessionIconStyle.TokenSparkBars && activeCount < 2 ? Color.Empty : ContextColor(context),
+            style == SessionIconStyle.TokenSparkBars && visibleActiveCount == 0 ? Color.Empty : ContextColor(context),
             style == SessionIconStyle.ContextNumberWithCacheBar ? GetCachePercent(session) : 0,
             isRing ? session.CacheWarmth : default,
-            isRunning ? GetActivityColor(session) : Color.Empty,
+            isRunning ? GetActivityColor(session) : hasBackgroundActivity ? backgroundActivityColor ?? DefaultBackgroundActivityColor : Color.Empty,
             style == SessionIconStyle.TokenSparkBars ? GetSparkBars(session) : default,
             isRunning,
             isRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0,
-            activeCount >= 2 ? activeCount : 0,
+            visibleActiveCount,
             cacheTtlPercent,
             HasSession: true);
     }

@@ -27,6 +27,7 @@ internal sealed class SessionTrayManager : IDisposable
     private ConversationSession? _session;
     private ForegroundChat? _foregroundChat;
     private int _activeCount;
+    private Color? _backgroundActivityColor;
     private ProviderAvailability? _providers;
     private SessionIconKey? _iconKey;
     private Icon[] _frames = [];
@@ -43,7 +44,7 @@ internal sealed class SessionTrayManager : IDisposable
     internal bool IsVisible => _notifyIcon.Visible;
     internal TrayPopupController PopupController => _popupController;
     internal bool IsAnimationActive => _animationTimer.IsEnabled;
-    internal int BufferedFrameCount => _iconKey is { IsRunning: true } ? _frames.Length : 0;
+    internal int BufferedFrameCount => _iconKey is { ShouldAnimate: true } ? _frames.Length : 0;
 
     public SessionTrayManager(SessionPopupWindow popup, AppSettings settings, TrayPopupCoordinator coordinator)
     {
@@ -156,12 +157,23 @@ internal sealed class SessionTrayManager : IDisposable
         }
     }
 
-    private void SelectSession() => (_session, _activeCount) = _snapshot is { } snapshot
-        ? SessionTrayState.SelectIconSession(
-            SessionTrayState.FilterTraySessions(snapshot, ActiveProviders),
+    private void SelectSession()
+    {
+        if (_snapshot is not { } snapshot)
+        {
+            _session = null;
+            _activeCount = 0;
+            _backgroundActivityColor = null;
+            return;
+        }
+
+        var filtered = SessionTrayState.FilterTraySessions(snapshot, ActiveProviders);
+        (_session, _activeCount) = SessionTrayState.SelectIconSession(
+            filtered,
             _settings.SessionIconStyle,
-            SessionTrayState.ResolveForegroundSession(snapshot, ActiveProviders, _foregroundChat))
-        : (null, 0);
+            SessionTrayState.ResolveForegroundSession(snapshot, ActiveProviders, _foregroundChat));
+        _backgroundActivityColor = SessionTrayState.GetBackgroundActivityColor(filtered);
+    }
 
     private ProviderAvailability ActiveProviders => _providers ?? new(
         _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Antigravity) == true,
@@ -187,8 +199,8 @@ internal sealed class SessionTrayManager : IDisposable
         }
 
         SelectSession();
-        var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session, _activeCount);
-        if (!key.IsRunning)
+        var key = SessionTrayState.GetIconKey(_settings.SessionIconStyle, _session, _activeCount, _backgroundActivityColor);
+        if (!key.ShouldAnimate)
         {
             _animationTimer.Stop();
         }
@@ -196,7 +208,7 @@ internal sealed class SessionTrayManager : IDisposable
         if (_iconKey != key)
         {
             var frames = RenderFrames(key);
-            if (_iconKey is not { IsRunning: true } || !key.IsRunning)
+            if (_iconKey is not { ShouldAnimate: true } || !key.ShouldAnimate)
             {
                 _phase = 0;
             }
@@ -207,9 +219,11 @@ internal sealed class SessionTrayManager : IDisposable
         }
 
         _notifyIcon.Visible = true;
-        if (key.IsRunning)
+        if (key.ShouldAnimate)
         {
-            _frameStep = SessionTrayState.GetFrameStep(_session, _snapshot!.TimestampUtc);
+            _frameStep = key.IsRunning
+                ? SessionTrayState.GetFrameStep(_session, _snapshot!.TimestampUtc)
+                : SessionTrayState.BackgroundRadarFrameStep;
             _animationTimer.Start();
         }
     }
@@ -246,7 +260,7 @@ internal sealed class SessionTrayManager : IDisposable
 
     private static Icon[] RenderFrames(SessionIconKey key)
     {
-        var frames = new Icon[key.IsRunning ? SessionTrayIconRenderer.FrameCount : 1];
+        var frames = new Icon[key.ShouldAnimate ? SessionTrayIconRenderer.FrameCount : 1];
         try
         {
             for (var i = 0; i < frames.Length; i++)

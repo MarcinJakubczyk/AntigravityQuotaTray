@@ -12,6 +12,7 @@ internal static class SessionTrayIconRenderer
     public const int FrameCount = 12;
     private const int Size = 32;
     private static readonly RectangleF RingBounds = new(3, 3, 26, 26);
+    private static readonly RectangleF RadarBounds = new(1.2f, 1.2f, 29.6f, 29.6f);
     private static readonly Color Background = Color.FromArgb(27, 29, 38);
     private static readonly Color TextColor = Color.FromArgb(246, 248, 255);
     private static readonly Color CacheHit = Color.FromArgb(102, 228, 187);
@@ -44,7 +45,7 @@ internal static class SessionTrayIconRenderer
                     break;
             }
 
-            if (key.ActiveCount >= 2)
+            if (key.ActiveCount >= 1)
             {
                 DrawActiveCount(graphics, key);
             }
@@ -139,10 +140,18 @@ internal static class SessionTrayIconRenderer
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);
         }
-        else if (key.Warmth == CacheWarmthState.Cold)
+        else
         {
-            using var crystal = new SolidBrush(Color.FromArgb(229, 251, 255));
-            graphics.FillPolygon(crystal, [new PointF(16, 0), new PointF(19.4f, 4), new PointF(16, 8), new PointF(12.6f, 4)]);
+            if (key.Warmth == CacheWarmthState.Cold)
+            {
+                using var crystal = new SolidBrush(Color.FromArgb(229, 251, 255));
+                graphics.FillPolygon(crystal, [new PointF(16, 0), new PointF(19.4f, 4), new PointF(16, 8), new PointF(12.6f, 4)]);
+            }
+
+            if (key.HasBackgroundActivity)
+            {
+                DrawBackgroundRadar(graphics, key.ActivityColor, frame);
+            }
         }
     }
 
@@ -150,11 +159,11 @@ internal static class SessionTrayIconRenderer
     {
         using var background = new SolidBrush(Background);
         graphics.FillEllipse(background, RingBounds);
-        using var border = key.ActiveCount >= 2
+        using var border = key.ActiveCount >= 1
             ? new Pen(key.ContextColor, 2.5f)
             : new Pen(Color.FromArgb(102, 115, 147), 1.5f);
         graphics.DrawEllipse(border, RingBounds);
-        if (key.ActiveCount < 2)
+        if (key.ActiveCount == 0)
         {
             DrawLabel(graphics, key.ContextLabel, key.ContextColor, new RectangleF(4, 6, 24, 14));
         }
@@ -168,6 +177,10 @@ internal static class SessionTrayIconRenderer
         if (key.IsRunning)
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);
+        }
+        else if (key.HasBackgroundActivity)
+        {
+            DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
     }
 
@@ -186,6 +199,11 @@ internal static class SessionTrayIconRenderer
             var height = key.SparkBars[i];
             var x = 4 + 5 * i;
             graphics.FillRectangle(height > 0 ? bar : empty, x, 23 - Math.Max(2, height), 4, Math.Max(2, height));
+        }
+
+        if (key.HasBackgroundActivity)
+        {
+            DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
     }
 
@@ -240,5 +258,17 @@ internal static class SessionTrayIconRenderer
         var y = bounds.Y + bounds.Height / 2 * (1 + (float)Math.Sin(radians));
         using var head = new SolidBrush(TextColor);
         graphics.FillEllipse(head, x - 1.6f, y - 1.6f, 3.2f, 3.2f);
+    }
+
+    private static void DrawBackgroundRadar(Graphics graphics, Color color, int frame)
+    {
+        var angle = -180f * frame / FrameCount - 28f;
+        using var radar = new Pen(Color.FromArgb(230, color), 1.8f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        graphics.DrawArc(radar, RadarBounds, angle, 56f);
+        graphics.DrawArc(radar, RadarBounds, angle + 180f, 56f);
     }
 }
