@@ -30,7 +30,7 @@ internal readonly record struct SessionIconKey(
 
 internal static class SessionTrayState
 {
-    internal const double BackgroundRadarFrameStep = 0.7;
+    internal const double BackgroundRadarFrameStep = 0.8;
     private static readonly TimeSpan ThroughputWindow = TimeSpan.FromSeconds(12);
     private static readonly Color DefaultBackgroundActivityColor = Color.FromArgb(105, 239, 197);
 

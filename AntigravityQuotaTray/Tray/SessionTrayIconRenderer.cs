@@ -12,7 +12,7 @@ internal static class SessionTrayIconRenderer
     public const int FrameCount = 12;
     private const int Size = 32;
     private static readonly RectangleF RingBounds = new(3, 3, 26, 26);
-    private static readonly RectangleF RadarBounds = new(1.2f, 1.2f, 29.6f, 29.6f);
+    private static readonly RectangleF RadarBounds = new(1.8f, 1.8f, 28.4f, 28.4f);
     private static readonly Color Background = Color.FromArgb(27, 29, 38);
     private static readonly Color TextColor = Color.FromArgb(246, 248, 255);
     private static readonly Color CacheHit = Color.FromArgb(102, 228, 187);
@@ -262,13 +262,33 @@ internal static class SessionTrayIconRenderer
 
     private static void DrawBackgroundRadar(Graphics graphics, Color color, int frame)
     {
-        var angle = -180f * frame / FrameCount - 28f;
-        using var radar = new Pen(Color.FromArgb(230, color), 1.8f)
+        var angle = -180f * frame / FrameCount - 36f;
+        const float sweep = 72f;
+        const float coreSweep = 34f;
+        var coreOffset = (sweep - coreSweep) / 2f;
+
+        using var halo = new Pen(Color.FromArgb(220, 18, 20, 28), 4.2f)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round
         };
-        graphics.DrawArc(radar, RadarBounds, angle, 56f);
-        graphics.DrawArc(radar, RadarBounds, angle + 180f, 56f);
+        using var radar = new Pen(Color.FromArgb(255, color), 2.8f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        using var highlight = new Pen(Color.FromArgb(235, TextColor), 1.3f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+
+        for (var i = 0; i < 2; i++)
+        {
+            var start = angle + i * 180f;
+            graphics.DrawArc(halo, RadarBounds, start, sweep);
+            graphics.DrawArc(radar, RadarBounds, start, sweep);
+            graphics.DrawArc(highlight, RadarBounds, start + coreOffset, coreSweep);
+        }
     }
 }
