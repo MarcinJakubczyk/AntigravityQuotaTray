@@ -197,7 +197,7 @@
                                             </StackPanel>
                                         </Grid>
                                         <Grid Height="7">
-                                            <Border Background="#3A1F24" CornerRadius="3.5" />
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
                                             <Border x:Name="NanoBananaBarFill" Style="{StaticResource QuotaBarFillStyle}" />
                                         </Grid>
                                     </StackPanel>
