@@ -864,6 +864,47 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void RightClickSharesRunningTotalsAcrossCostViewsAndPreservesTurnValues()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var session = Session(AiProvider.Codex, "costs", Now);
+            session = session with
+            {
+                Log = session.Log with { Turns = Enumerable.Repeat(session.Turns[0], 5).ToArray() },
+                TurnCosts = [new(1, 0.1), default, new(null, null, 10), new(2, 0.2), new(null, null, 15)]
+            };
+            var chart = new SessionTimelineChartControl();
+            var capacity = QuotaCapacityCalibrator.StartingPool(session.Provider);
+            chart.Update(session, capacity, AppStrings.English);
+            RightClickChart(chart);
+            ClickChart(chart);
+            var original = chart.TipText(4);
+            Assert.DoesNotContain("Cumulative", original);
+            chart.ShowTurn(4);
+            RightClickChart(chart);
+            Assert.Equal(SessionTimelineMode.Cost, chart.Mode);
+            Assert.Contains("~$0.25", chart.HoveredText);
+            Assert.Contains("~$0.15", chart.HoveredText);
+            Assert.Contains(AppStrings.English.TooltipNoData, chart.TipText(1));
+            Assert.DoesNotContain("~$0.25", chart.TipText(2));
+            Assert.Contains("0.3%", chart.TipText(3));
+            Render(chart, 380, 138);
+            ClickChart(chart);
+            Assert.Equal(SessionTimelineMode.Combined, chart.Mode);
+            Assert.Contains("~$0.25", chart.TipText(4));
+            chart.Update(session, capacity, AppStrings.English, QuotaWindows.FiveHour);
+            Assert.Contains("3%", chart.TipText(4));
+            Render(chart, 380, 138);
+            RightClickChart(chart);
+            Assert.Equal(original, chart.TipText(4));
+        });
+    }
+
+    private static void RightClickChart(FrameworkElement chart) =>
+        chart.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = UIElement.MouseRightButtonUpEvent });
+
     [Theory]
     [InlineData(AiProvider.Antigravity)]
     [InlineData(AiProvider.Codex)]

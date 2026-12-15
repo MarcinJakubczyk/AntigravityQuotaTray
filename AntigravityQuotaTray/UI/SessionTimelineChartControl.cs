@@ -29,6 +29,20 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     private AiProvider _provider;
     private bool _nonInteractive;
     private IReadOnlyList<TurnCost> _costs = [];
+    private static readonly Pen QuotaPen = SessionChartDrawing.Pen(Fresh, 1.5);
+    private bool _cumulative;
+    private (double? Quota, double Credits)[] _totals = [];
+    private bool ShowTotals => _cumulative && Mode != SessionTimelineMode.Tokens;
+    private bool Polish => _strings.NumberLocale == "pl-PL";
+    private string TotalLabel => Polish ? "Narastająco" : "Cumulative";
+    private string Title => ShowTotals
+        ? (Mode == SessionTimelineMode.Cost
+            ? (Polish ? "Koszt narastająco" : "Cumulative cost")
+            : (Polish ? "Kontekst i koszt narastająco" : "Context and cumulative cost"))
+        : _strings.Analytics.TimelineModes[(int)Mode];
+    private string ToggleHint => (Polish ? "PPM · " : "Right-click · ") + (ShowTotals
+        ? (Polish ? "słupki" : "bars") : (Polish ? "narastająco" : "cumulative"));
+
     private double _peakQuota;
     private double _peakCredits;
     private StringBundle _strings = AppStrings.English;
@@ -89,9 +103,31 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         {
             _windows = _costs.Any(cost => cost.Weekly.HasValue) ? QuotaWindows.Weekly : QuotaWindows.FiveHour;
         }
-        _peakQuota = _costs.Count == 0 ? 0 : _costs.Max(cost => Percent(cost) ?? 0);
-        _peakCredits = _costs.Count == 0 ? 0 : _costs.Max(cost => cost.Credits);
         _strings = strings;
+        UpdateSpending();
+    }
+
+    private void UpdateSpending()
+    {
+        _peakQuota = _peakCredits = 0;
+        _totals = _cumulative ? new (double?, double)[_costs.Count] : [];
+        double? quota = null;
+        for (var i = 0; i < _costs.Count; i++)
+        {
+            var cost = _costs[i];
+            if (_cumulative)
+            {
+                if (Percent(cost) is { } value) quota = (quota ?? 0) + value;
+                _peakQuota = quota ?? 0;
+                _peakCredits += cost.Credits;
+                _totals[i] = (quota, _peakCredits);
+            }
+            else
+            {
+                _peakQuota = Math.Max(_peakQuota, Percent(cost) ?? 0);
+                _peakCredits = Math.Max(_peakCredits, cost.Credits);
+            }
+        }
         UpdatePresentation();
     }
 
@@ -108,8 +144,9 @@ public sealed class SessionTimelineChartControl : FrameworkElement
 
     private void UpdatePresentation()
     {
-        AutomationProperties.SetName(this, _strings.Analytics.TimelineModes[(int)Mode]);
-        AutomationProperties.SetHelpText(this, _strings.Analytics.SwitchView);
+        AutomationProperties.SetName(this, Title);
+        AutomationProperties.SetHelpText(this, _strings.Analytics.SwitchView +
+            (Mode == SessionTimelineMode.Tokens ? "" : $" · {ToggleHint} (Shift+Enter)"));
         HoveredTextChanged?.Invoke(HoveredText);
 
         InvalidateVisual();
@@ -119,7 +156,9 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     {
         drawing.DrawRectangle(System.Windows.Media.Brushes.Transparent, null, new Rect(RenderSize));
         var labels = _strings.Analytics;
-        DrawLabel(drawing, labels.TimelineModes[(int)Mode], 0, 0, Text, 12);
+        var titleWidth = DrawLabel(drawing, Title, 0, 0, Text, 12);
+        if (Mode != SessionTimelineMode.Tokens && ActualWidth - titleWidth > 130)
+            DrawLabel(drawing, ToggleHint, ActualWidth, 0, Muted, alignRight: true);
         if (_turns.Count == 0)
         {
             DrawLabel(drawing, labels.NoUsage, 0, PlotTop, Muted);
@@ -167,7 +206,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
                 drawing.DrawLine(CursorPen, new Point(PlotLeft, y), new Point(right, y));
                 drawing.DrawEllipse(Text, null, new Point(x, y), 2.5, 2.5);
             }
-            if (Mode != SessionTimelineMode.Tokens && CostY(_costs[_hovered]) is { } costY)
+            if (Mode != SessionTimelineMode.Tokens && !ShowTotals && CostY(_costs[_hovered]) is { } costY)
             {
                 drawing.DrawEllipse(Text, null, new Point(x, costY), 2.5, 2.5);
             }
@@ -272,7 +311,10 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         var left = PlotLeft;
         void Legend(Brush brush, string value)
         {
-            drawing.DrawRectangle(brush, null, new Rect(left, 22, 7, 5));
+            if (ShowTotals)
+                drawing.DrawLine(brush == Fresh ? QuotaPen : OutputPen, new Point(left, 24), new Point(left + 8, 24));
+            else
+                drawing.DrawRectangle(brush, null, new Rect(left, 22, 7, 5));
             left += 11;
             left += DrawLabel(drawing, value, left, 17, Text) + 13;
         }
@@ -300,34 +342,43 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         {
             var cost = _costs[i];
             var x = CenterX(i);
-            if (CostY(cost) is { } y)
+            if (!ShowTotals && CostY(cost) is { } y)
             {
                 drawing.DrawRectangle(cost.Credits > 0 ? Output : Fresh, null, new Rect(x - width / 2, y, width, PlotBottom - y));
             }
-            else
+            else if (cost.Credits == 0 && Percent(cost) == null)
             {
                 drawing.DrawRectangle(Track, null, new Rect(x - width / 2, PlotBottom + 2, width, 3));
             }
         }
 
-        if (!combined) return;
+        if (ShowTotals)
+        {
+            if (hasQuota) DrawSeries(drawing, QuotaPen, i => _totals[i].Quota, _peakQuota);
+            if (_peakCredits > 0) DrawSeries(drawing, OutputPen, i => _totals[i].Credits, _peakCredits);
+        }
+        if (combined) DrawSeries(drawing, ContextPen, i => _turns[i].Tokens.Context, _peakContext);
+    }
+
+    private void DrawSeries(DrawingContext drawing, Pen pen, Func<int, double?> value, double maximum)
+    {
         Point? previous = null;
         for (var i = 0; i < _turns.Count; i++)
         {
-            var point = new Point(CenterX(i), ValueY(_turns[i].Tokens.Context, _peakContext));
+            if (value(i) is not { } amount) continue;
+            var point = new Point(CenterX(i), ValueY(amount, maximum));
             if (previous is { } last)
             {
-                drawing.DrawLine(ContextOutline, last, point);
-                drawing.DrawLine(ContextPen, last, point);
+                if (pen == ContextPen) drawing.DrawLine(ContextOutline, last, point);
+                drawing.DrawLine(pen, last, point);
             }
+            if (previous is { } marker && SlotWidth > 10)
+                drawing.DrawEllipse(pen.Brush, null, marker, 2, 2);
+            if (i == _turns.Count - 1)
+                drawing.DrawEllipse(pen.Brush, null, point, 2, 2);
+            if (i == _hovered && pen != ContextPen)
+                drawing.DrawEllipse(Text, pen, point, 2.5, 2.5);
             previous = point;
-        }
-        if (SlotWidth > 10 || _turns.Count == 1)
-        {
-            for (var i = 0; i < _turns.Count; i++)
-            {
-                drawing.DrawEllipse(Cache, null, new Point(CenterX(i), ValueY(_turns[i].Tokens.Context, _peakContext)), 2, 2);
-            }
         }
     }
 
@@ -361,6 +412,14 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         var cost = _costs[index];
         var spending = cost.Credits > 0 ? SessionPopupText.PrepaidMoney(cost.Credits, _strings) :
             Percent(cost) is { } percent ? QuotaLabel(percent) : _strings.TooltipNoData;
+        if (ShowTotals)
+        {
+            var (quota, credits) = _totals[index];
+            var values = new List<string>();
+            if (quota.HasValue) values.Add(QuotaLabel(quota.Value));
+            if (credits > 0) values.Add(SessionPopupText.PrepaidMoney(credits, _strings));
+            if (values.Count > 0) spending += $"\n{TotalLabel} · {string.Join(" · ", values)}";
+        }
         var tags = new List<string>();
         if (turn.CacheBust) tags.Add(labels.Tags[(int)PromptCostTag.ModelSwitch]);
         if (SessionAnalysisRules.ColdMiss(turn)) tags.Add(labels.Tags[(int)PromptCostTag.ColdCache]);
@@ -395,11 +454,28 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         e.Handled = true;
     }
 
+    private void ToggleSpending()
+    {
+        _cumulative = !_cumulative;
+        UpdateSpending();
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        if (Mode == SessionTimelineMode.Tokens) return;
+        Focus();
+        ToggleSpending();
+        e.Handled = true;
+    }
+
     protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key is Key.Enter or Key.Space)
         {
-            AdvanceMode();
+            if (Mode != SessionTimelineMode.Tokens && Keyboard.Modifiers == ModifierKeys.Shift)
+                ToggleSpending();
+            else
+                AdvanceMode();
             e.Handled = true;
         }
     }
