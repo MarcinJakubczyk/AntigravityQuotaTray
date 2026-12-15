@@ -439,7 +439,8 @@ public partial class PopupWindow : Window
         var locale = CultureInfo.GetCultureInfo(strings.NumberLocale);
         var range = FormatRangeShort(rangeHours);
         var consumed = summary.TotalConsumed.ToString("N0", locale);
-        CreditsSpentText.Text = $"-{consumed} ({range})";
+        var cost = SessionPopupText.PrepaidMoney(summary.TotalConsumed, strings);
+        CreditsSpentText.Text = $"-{consumed} ({range}) · {cost}";
         CreditsChartSummaryText.Text = string.Format(locale, strings.CreditsUsedInRangeFormat, range, consumed);
         CreditsChartDeltaRangeText.Text =
             $"{summary.FirstCredits.ToString("N0", locale)} → {summary.LastCredits.ToString("N0", locale)}";
