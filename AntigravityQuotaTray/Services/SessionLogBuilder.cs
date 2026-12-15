@@ -33,12 +33,37 @@ internal sealed class SessionLogBuilder
 
     private readonly List<string> _pendingTools = [];
     private readonly Dictionary<string, SessionActivity> _pendingToolResults = new(StringComparer.Ordinal);
-    private readonly Queue<SessionActivity> _activity = new();
+    private readonly List<SessionActivity> _activity = [];
+    private (string Text, bool FromEvent, DateTimeOffset Time)? _lastMessage;
+
+    internal Dictionary<long, int> TruncatedMessages { get; } = [];
+
+    internal void RestoreMessage(long step, DateTimeOffset time, string text, bool prompt)
+    {
+        if (!TruncatedMessages.TryGetValue(step, out var index)) return;
+        var item = _activity[index];
+        if (time != item.Time || prompt != (item.Kind == ActivityKind.Prompt) || text.Length <= item.Detail?.Length) return;
+        _activity[index] = item with { Detail = text };
+        TruncatedMessages.Remove(step);
+    }
 
     internal void RecordActivity(SessionActivity item)
     {
-        if (_activity.Count == 120) _activity.Dequeue();
-        _activity.Enqueue(item);
+        _activity.Add(item);
+    }
+
+    internal void RecordMessage(DateTimeOffset time, string? text, ActivityKind kind, bool fromEvent = false, long? truncatedStep = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        text = text.Trim();
+        // Codex can mirror a response in an event and again in task_complete.
+        if (_lastMessage is { } last && last.Text == text &&
+            ((fromEvent != last.FromEvent && (time - last.Time).Duration() <= TimeSpan.FromSeconds(5)) ||
+             (fromEvent && kind == ActivityKind.Answer)))
+            return;
+        _lastMessage = (text, fromEvent, time);
+        if (truncatedStep is { } step) TruncatedMessages[step] = _activity.Count;
+        RecordActivity(new(time, kind, text));
     }
 
     internal void RecordReasoning(DateTimeOffset timestamp) =>
@@ -110,9 +135,11 @@ internal sealed class SessionLogBuilder
         }
     }
 
-    internal void StartPrompt(string text, DateTimeOffset timestamp)
+    internal void StartPrompt(string text, DateTimeOffset timestamp, long? truncatedStep = null)
     {
-        RecordActivity(new(timestamp, ActivityKind.Prompt, CleanTitle(text)));
+        _lastMessage = null;
+        if (truncatedStep is { } step) TruncatedMessages[step] = _activity.Count;
+        RecordActivity(new(timestamp, ActivityKind.Prompt, text.Trim()));
         Think(timestamp);
         CompletePrompt(timestamp);
         _pendingToolResults.Clear();
@@ -203,7 +230,7 @@ internal sealed class SessionLogBuilder
             Model, LastActivity, State, Array.AsReadOnly(_turns.ToArray()), Array.AsReadOnly(_prompts.ToArray()),
             Array.AsReadOnly(_quota.ToArray()))
         {
-            Activity = Array.AsReadOnly(_activity.Reverse().OrderByDescending(item => item.Time).ToArray()),
+            Activity = Array.AsReadOnly(_activity.AsEnumerable().Reverse().OrderByDescending(item => item.Time).ToArray()),
             CurrentEffort = Effort,
             LastByteOffset = offset,
             ContextTokens = _contextTokens,

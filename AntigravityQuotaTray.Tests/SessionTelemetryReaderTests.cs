@@ -909,6 +909,44 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     }
 
     [Fact]
+    public void AntigravityRestoresLateFullAnswerAndReadsPublicTaskUpdates()
+    {
+        var path = Transcript("chat");
+        var answer = new { type = "PLANNER_RESPONSE", step_index = 3, created_at = Now, content = "Partial",
+            truncated_fields = new[] { "content" } };
+        Append(path, Agy("USER_INPUT", Now, "Review"),
+            Agy("PLANNER_RESPONSE", Now, "Checking", "gemini", calls: [
+                new { name = "update_focus", args = new { focus = JsonSerializer.Serialize("Testing") } },
+                new { name = "update_steps", args = new { steps = JsonSerializer.Serialize(new[] { new { title = "Build", status = "done" } }) } }]),
+            JsonSerializer.Serialize(answer));
+        var reader = new AntigravityTranscriptReader(AntigravityRoot);
+        var first = Assert.Single(reader.ReadSessions());
+        Assert.Contains(first.Activity, a => a.Kind == ActivityKind.Plan && a.Detail!.Contains("Build"));
+        Assert.Equal(new[] { "Partial", "Testing", "Checking", "Review" }, first.Activity.Where(a => a.IsChat).Select(a => a.Detail));
+        var full = new string('a', 4500) + "\nComplete";
+        Append(Path.Combine(Path.GetDirectoryName(path)!, "transcript_full.jsonl"),
+            JsonSerializer.Serialize(answer with { content = full, truncated_fields = Array.Empty<string>() }));
+        var updated = Assert.Single(reader.ReadSessions());
+        Assert.Equal(full, Assert.Single(updated.Activity, a => a.Kind == ActivityKind.Answer).Detail);
+        Assert.Equal(first.Turns, updated.Turns);
+    }
+
+    [Fact]
+    public void CodexKeepsMultilineChatAcrossLongToolRunsWithoutMirroredReplies()
+    {
+        var path = Rollout("messages");
+        var prompt = new string('p', 160);
+        Append(path, Event(Now, new { type = "user_message", message = prompt }),
+            Event(Now, new { type = "agent_message", message = "Progress" }),
+            Codex(Now, "response_item", new { type = "message", role = "assistant",
+                content = new[] { new { type = "output_text", text = "Progress" }, new { type = "reasoning", text = "private" } } }));
+        Append(path, Enumerable.Repeat(Codex(Now, "response_item", new { type = "reasoning" }), 125).ToArray());
+        Append(path, Event(Now, new { type = "task_complete", last_agent_message = "Tests\npassed" }));
+        var log = Assert.Single(new CodexRolloutReader(CodexRoot).ReadSessions());
+        Assert.Equal(new[] { "Tests\npassed", "Progress", prompt }, log.Activity.Where(a => a.IsChat).Select(a => a.Detail));
+    }
+
+    [Fact]
     public void ActivityReadsPublicProgressAndKeepsReasoningAndToolPayloadsOut()
     {
         Append(Rollout("activity"),

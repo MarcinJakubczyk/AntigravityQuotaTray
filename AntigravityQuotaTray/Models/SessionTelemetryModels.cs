@@ -98,10 +98,13 @@ public sealed record SessionQuotaReading(
     internal string? PlanType { get; init; }
 }
 
-internal enum ActivityKind { Prompt, Thinking, Tool, Result, Usage, Compact, Completed, Aborted, Message }
+internal enum ActivityKind { Prompt, Thinking, Tool, Result, Usage, Compact, Completed, Aborted, Message, Answer, Progress, Plan }
 
 internal sealed record SessionActivity(DateTimeOffset Time, ActivityKind Kind, string? Detail = null,
-    TimeSpan? Duration = null, SessionTokenUsage Tokens = default, string? Preview = null);
+    TimeSpan? Duration = null, SessionTokenUsage Tokens = default, string? Preview = null)
+{
+    internal bool IsChat => Kind is ActivityKind.Prompt or ActivityKind.Message or ActivityKind.Answer or ActivityKind.Progress;
+}
 
 public sealed record SessionTelemetryLog(
     AiProvider Provider,

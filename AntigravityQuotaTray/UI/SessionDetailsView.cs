@@ -18,7 +18,11 @@ internal sealed class SessionDetailsView : StackPanel
     private readonly Button _requests = new();
     private readonly Button _stream = new();
     private readonly StackPanel _receipts = new();
-    private bool _showActivity;
+    internal enum ViewMode { Requests, Activity, Chat }
+    internal ViewMode Mode { get; private set; }
+    private readonly Button _chat = new();
+    private const int PageSize = 60;
+    private int _visibleCount = PageSize;
     private readonly StackPanel _coach = new();
     private readonly SessionCostAdvisor _advisor = new();
     private readonly HashSet<int> _expandedPrompts = [];
@@ -66,13 +70,13 @@ internal sealed class SessionDetailsView : StackPanel
             VerticalAlignment = VerticalAlignment.Bottom, Height = 19
         };
         chart.Children.Add(modes);
-        foreach (var button in new[] { _requests, _stream })
+        foreach (var button in new[] { _requests, _stream, _chat })
         {
             button.SetResourceReference(StyleProperty, "ActionButtonStyle");
             button.Padding = new Thickness(7, 0, 7, 0);
             button.BorderThickness = new Thickness(0);
             button.Margin = new Thickness(1, 0, 1, 0);
-            button.Click += (_, _) => SetActivityView(button == _stream);
+            button.Click += (_, _) => SetMode(button == _chat ? ViewMode.Chat : button == _stream ? ViewMode.Activity : ViewMode.Requests);
             modes.Children.Add(button);
         }
         foreach (var child in new UIElement[] { chart, _timelinePopup, _receipts, _totals, _coach })
@@ -96,6 +100,7 @@ internal sealed class SessionDetailsView : StackPanel
             _expandedSessionId = session.Id;
             _expandedPrompts.Clear();
             _expandedEvents.Clear();
+            _visibleCount = PageSize;
         }
 
         _totals.Visibility = _coach.Visibility = showDiagnostics ? Visibility.Visible : Visibility.Collapsed;
@@ -143,12 +148,11 @@ internal sealed class SessionDetailsView : StackPanel
         _timelinePopup.IsOpen = true;
     }
 
-    internal bool ShowsActivity => _showActivity;
-
-    internal void SetActivityView(bool showActivity)
+    internal void SetMode(ViewMode mode)
     {
-        if (_showActivity == showActivity) return;
-        _showActivity = showActivity;
+        if (Mode == mode) return;
+        Mode = mode;
+        _visibleCount = PageSize;
         RenderMode();
     }
 
@@ -158,12 +162,19 @@ internal sealed class SessionDetailsView : StackPanel
         _requests.Content = Heading(strings.NumberLocale == "pl-PL" ? "Pytania" : "Requests");
         System.Windows.Automation.AutomationProperties.SetName(_requests, strings.Analytics.Requests);
         _stream.Content = Heading(strings.NumberLocale == "pl-PL" ? "Strumień" : "Activity");
-        _requests.IsEnabled = _showActivity;
-        _stream.IsEnabled = !_showActivity;
-        _requests.Background = _showActivity ? Chip : Selected;
-        _stream.Background = _showActivity ? Selected : Chip;
+        _chat.Content = Heading(strings.NumberLocale == "pl-PL" ? "Czat" : "Chat");
+        void SelectMode(Button button, ViewMode mode)
+        {
+            button.IsEnabled = Mode != mode;
+            button.Background = Mode == mode ? Selected : Chip;
+        }
+        SelectMode(_requests, ViewMode.Requests);
+        SelectMode(_stream, ViewMode.Activity);
+        SelectMode(_chat, ViewMode.Chat);
         _receipts.Children.Clear();
-        if (_showActivity)
+        if (Mode == ViewMode.Chat)
+            RenderActivity(session.Log.Activity.Where(item => item.IsChat).ToArray(), strings);
+        else if (Mode == ViewMode.Activity)
             RenderActivity(session.Log.Activity, strings);
         else
             RenderReceipts(session, strings, _windows);
@@ -175,13 +186,17 @@ internal sealed class SessionDetailsView : StackPanel
         if (activity.Count == 0)
             _receipts.Children.Add(Caption(pl ? "Brak zarejestrowanych zdarzeń" : "No recorded events"));
 
-        _expandedEvents.IntersectWith(activity);
-        for (var index = 0; index < activity.Count; index++)
+        if (Mode == ViewMode.Activity) _expandedEvents.IntersectWith(activity);
+        var count = Math.Min(activity.Count, _visibleCount);
+        for (var index = 0; index < count; index++)
         {
             var item = activity[index];
             var (label, color) = item.Kind switch
             {
                 ActivityKind.Prompt => (pl ? "Ty" : "You", Fresh),
+                ActivityKind.Answer => (pl ? "Odpowiedź" : "Answer", Output),
+                ActivityKind.Progress => (pl ? "Postęp" : "Progress", Cold),
+                ActivityKind.Plan => (pl ? "Plan pracy" : "Plan", Cold),
                 ActivityKind.Thinking => (pl ? "Rozumowanie" : "Reasoning", Palette[1]),
                 ActivityKind.Tool => (pl ? "Wywołanie" : "Call", Cold),
                 ActivityKind.Result => (pl ? "Wynik" : "Result", Cache),
@@ -200,12 +215,24 @@ internal sealed class SessionDetailsView : StackPanel
             var body = new StackPanel();
             var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = Text };
             line.Inlines.Add(new System.Windows.Documents.Run(label) { Foreground = color, FontWeight = FontWeights.SemiBold });
-            if (item.Detail is { } detail)
+            var conversation = item.IsChat || item.Kind == ActivityKind.Plan;
+            if (conversation)
+                line.Inlines.Add(new System.Windows.Documents.Run(item.Time.ToLocalTime().ToString("   dd.MM")) { Foreground = Muted });
+            else if (item.Detail is { } detail)
                 line.Inlines.Add("   " + detail);
             if (item.Duration is { } duration)
                 line.Inlines.Add(new System.Windows.Documents.Run(duration.TotalSeconds < 1
                     ? $"   {duration.TotalMilliseconds:F0} ms" : $"   {duration.TotalSeconds:F2} s") { Foreground = Muted });
             body.Children.Add(line);
+            if (conversation && item.Detail is { } text)
+            {
+                if (item.Kind == ActivityKind.Plan)
+                    text = string.Join("\n", text.Split('\n').Select(step => FormatStep(step, pl)));
+                var message = Caption(text, Text);
+                message.FontSize = Mode == ViewMode.Chat ? 12.5 : 12;
+                message.Margin = new Thickness(0, 2, 0, 4);
+                body.Children.Add(message);
+            }
             if (item.Kind == ActivityKind.Usage)
             {
                 var t = item.Tokens;
@@ -235,6 +262,35 @@ internal sealed class SessionDetailsView : StackPanel
                 Padding = new Thickness(8, 0, 0, 0), Child = body });
             _receipts.Children.Add(row);
         }
+        if (count < activity.Count)
+        {
+            var more = new Button
+            {
+                Content = Heading((pl ? "Pokaż starsze" : "Show older") + $"  ·  {activity.Count - count}"),
+                Background = Chip, Margin = new Thickness(0, 5, 0, 5)
+            };
+            more.SetResourceReference(StyleProperty, "ActionButtonStyle");
+            more.Click += (_, _) =>
+            {
+                _visibleCount += PageSize;
+                RenderMode();
+            };
+            _receipts.Children.Add(more);
+        }
+    }
+
+    private static string FormatStep(string step, bool pl)
+    {
+        var parts = step.Split(" · ", 2);
+        if (parts.Length < 2) return step;
+        var state = parts[0] switch
+        {
+            "done" => pl ? "Gotowe" : "Done",
+            "in_progress" => pl ? "W toku" : "In progress",
+            "pending" => pl ? "Do zrobienia" : "Pending",
+            _ => parts[0]
+        };
+        return $"{state} · {parts[1]}";
     }
 
     private void AddDisclosure(StackPanel body, SessionActivity item, string preview)
@@ -365,6 +421,14 @@ internal sealed class SessionDetailsView : StackPanel
             Background = Track,
             Margin = new Thickness(0, 5, 0, 5)
         });
+
+        var models = (turns ?? []).Where(turn => !string.IsNullOrWhiteSpace(turn.Model))
+            .Select(turn => string.IsNullOrWhiteSpace(turn.Effort) ? turn.Model! : $"{turn.Model} ({turn.Effort})")
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var modelNames = models.Length > 0 ? string.Join(" · ", models) : polish ? "brak danych" : "unknown";
+        var modelLine = Caption($"Model  {modelNames}", Text);
+        modelLine.Margin = new Thickness(0, 0, 0, 4);
+        detailsPanel.Children.Add(modelLine);
 
         var toolsPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
         var toolsPrefix = Caption($"{labels.Tools}:");

@@ -63,6 +63,8 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
     {
         var logs = file.Directory!;
         var id = logs.Parent!.Parent!.Name;
+        if (cursor.Builder.TruncatedMessages.Count > 0)
+            RestoreMessages(Path.Combine(logs.FullName, "transcript_full.jsonl"), cursor);
         if (cursor.Snapshot?.LastByteOffset != cursor.LastByteOffset)
         {
             cursor.Snapshot = cursor.Builder.Snapshot(Provider, id, cursor.LastByteOffset);
@@ -413,6 +415,61 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
             : default;
     }
 
+    private static long? TruncatedStep(JsonElement record) =>
+        record.Property("truncated_fields") is { ValueKind: JsonValueKind.Array } fields &&
+        fields.EnumerateArray().Any(field => field.ValueKind == JsonValueKind.String && field.GetString() == "content")
+            ? record.Count("step_index") : null;
+
+    // The compact transcript drives telemetry. Only recover missing public text from its full counterpart.
+    private static void RestoreMessages(string path, SessionLogReader.Cursor cursor)
+    {
+        var builder = cursor.Builder;
+        var pending = builder.TruncatedMessages.Count;
+        var file = new FileInfo(path);
+        if (!file.Exists || cursor.RecoveryVersion == (file.Length, file.LastWriteTimeUtc, cursor.LastByteOffset)) return;
+        try
+        {
+            using var reader = new StreamReader(file.Open(FileMode.Open, FileAccess.Read, SessionLogReader.Sharing));
+            while (builder.TruncatedMessages.Count > 0 && reader.ReadLine() is { } line)
+            {
+                if (!line.Contains("PLANNER_RESPONSE") && !line.Contains("USER_INPUT")) continue;
+                try
+                {
+                    using var document = JsonDocument.Parse(line);
+                    var record = document.RootElement;
+                    if (record.Count("step_index") is not { } step || !builder.TruncatedMessages.ContainsKey(step) ||
+                        record.Text("type") is not ("PLANNER_RESPONSE" or "USER_INPUT") ||
+                        (record.Timestamp("created_at") ?? record.Timestamp("timestamp")) is not { } time ||
+                        SessionLogReader.Content(record.Property("content")) is not { } text) continue;
+                    var prompt = record.Text("type") == "USER_INPUT";
+                    builder.RestoreMessage(step, time, prompt ? UserText(text) : text.Trim(), prompt);
+                }
+                catch (JsonException) { /* A live transcript may end with a partial record. */ }
+            }
+            cursor.RecoveryVersion = (file.Length, file.LastWriteTimeUtc, cursor.LastByteOffset);
+        }
+        catch (IOException) { /* Keep the compact text during rotation. */ }
+        catch (UnauthorizedAccessException) { /* The full transcript is optional. */ }
+        if (builder.TruncatedMessages.Count != pending) cursor.Snapshot = null;
+    }
+
+    private static string UserText(string prompt)
+    {
+        const string start = "<USER_REQUEST>";
+        const string end = "</USER_REQUEST>";
+        var startIndex = prompt.IndexOf(start, StringComparison.OrdinalIgnoreCase);
+        if (startIndex >= 0)
+        {
+            var contentStart = startIndex + start.Length;
+            var endIndex = prompt.IndexOf(end, contentStart, StringComparison.OrdinalIgnoreCase);
+            if (endIndex >= 0)
+            {
+                prompt = prompt[contentStart..endIndex].Trim();
+            }
+        }
+        return prompt;
+    }
+
     private static void Parse(JsonElement record, SessionLogBuilder log, DateTimeOffset fileWriteUtc)
     {
         var timestamp = record.Timestamp("created_at") ?? record.Timestamp("timestamp") ?? fileWriteUtc;
@@ -424,20 +481,8 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 var prompt = SessionLogReader.Content(record.Property("content")) ?? record.Text("text") ?? "";
                 log.ChangeModel(record.Text("model"));
                 log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
-                const string start = "<USER_REQUEST>";
-                const string end = "</USER_REQUEST>";
-                var startIndex = prompt.IndexOf(start, StringComparison.OrdinalIgnoreCase);
-                if (startIndex >= 0)
-                {
-                    var contentStart = startIndex + start.Length;
-                    var endIndex = prompt.IndexOf(end, contentStart, StringComparison.OrdinalIgnoreCase);
-                    if (endIndex >= 0)
-                    {
-                        prompt = prompt[contentStart..endIndex].Trim();
-                    }
-                }
-
-                log.StartPrompt(prompt, timestamp);
+                prompt = UserText(prompt);
+                log.StartPrompt(prompt, timestamp, TruncatedStep(record));
                 if (prompt.Trim().Equals("/compact", StringComparison.OrdinalIgnoreCase))
                 {
                     log.Compact(timestamp);
@@ -485,6 +530,9 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 if (!string.IsNullOrWhiteSpace(record.Text("thinking")))
                     log.RecordReasoning(timestamp);
                 var calls = record.Property("tool_calls");
+                log.RecordMessage(timestamp, SessionLogReader.Content(record.Property("content")) ?? record.Text("text"),
+                    calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() > 0 ? ActivityKind.Message : ActivityKind.Answer,
+                    truncatedStep: TruncatedStep(record));
                 var tools = new List<string>();
                 if (calls.ValueKind == JsonValueKind.Array)
                 {
@@ -494,6 +542,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                         var toolName = call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ??
                             SessionLogReader.Content(call) ?? "tool";
                         tools.Add(toolName);
+                        RecordProgress(log, timestamp, toolName, call.Property("args"));
                         var command = Command(call) ?? Command(function);
                         log.RecordActivity(SessionToolPreview.Create(timestamp,
                             call.Text("name") ?? call.Text("tool_name") ?? function.Text("name") ?? "tool", command));
@@ -516,6 +565,26 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 }
                 break;
         }
+    }
+
+    private static void RecordProgress(SessionLogBuilder log, DateTimeOffset time, string tool, JsonElement args)
+    {
+        var summary = UnwrapJsonString(args.Text(tool == "update_focus" ? "focus" : "toolSummary"));
+        if (!string.IsNullOrWhiteSpace(summary))
+            log.RecordActivity(new(time, ActivityKind.Progress, summary));
+        if (tool != "update_steps") return;
+
+        var steps = args.Property("steps");
+        if (steps.ValueKind == JsonValueKind.String)
+        {
+            try { steps = JsonSerializer.Deserialize<JsonElement>(steps.GetString()!); }
+            catch (JsonException) { return; }
+        }
+        if (steps.ValueKind != JsonValueKind.Array) return;
+        var lines = steps.EnumerateArray().Where(step => !string.IsNullOrWhiteSpace(step.Text("title")))
+            .Select(step => string.Join(" · ", new[] { step.Text("status"), step.Text("title") }.OfType<string>()));
+        var plan = string.Join("\n", lines);
+        if (plan.Length > 0) log.RecordActivity(new(time, ActivityKind.Plan, plan));
     }
 
     private static string? Command(JsonElement value) => value.Text("command") ?? value.Text("command_line") ??

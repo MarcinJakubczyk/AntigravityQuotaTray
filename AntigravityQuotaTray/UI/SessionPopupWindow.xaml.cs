@@ -421,8 +421,8 @@ public partial class SessionPopupWindow : Window
             sessions.Select(entry => (SessionKey.From(entry.Session), entry.Parent)));
         var selected = _selection.Update(sessions.Select(entry => entry.Session).ToArray());
         var switching = selected.HasValue && _renderedSelection.HasValue && selected != _renderedSelection;
-        var showActivity = switching
-            ? _rows.FirstOrDefault(row => row.Key == _renderedSelection)?.Details?.ShowsActivity
+        var previousMode = switching
+            ? _rows.FirstOrDefault(row => row.Key == _renderedSelection)?.Details?.Mode
             : null;
         Dictionary<FrameworkElement, Rect>? previous = null;
         if (!switching && (structureChanged || selected != _renderedSelection) && IsVisible && SystemParameters.ClientAreaAnimation)
@@ -469,8 +469,8 @@ public partial class SessionPopupWindow : Window
             {
                 row.Details ??= new SessionDetailsView();
                 row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings, Windows(session.Provider), ShowDiagnostics);
-                if (showActivity is { } activity)
-                    row.Details.SetActivityView(activity);
+                if (previousMode is { } mode)
+                    row.Details.SetMode(mode);
                 row.Body.Child = row.Details;
                 row.Body.Visibility = Visibility.Visible;
             }

@@ -249,7 +249,7 @@ public sealed class SessionPopupTests
     }
 
     [Fact]
-    public void SwitchingSessionsCarriesActivityTabAndScrollsToNewHeader()
+    public void SwitchingSessionsCarriesChatTabAndScrollsToNewHeader()
     {
         SessionTrayTests.RunSta(() =>
         {
@@ -266,14 +266,14 @@ public sealed class SessionPopupTests
                 ToggleButton Header(int index) => (ToggleButton)((StackPanel)popup.Accordion.Children[index]).Children[0];
                 Click(Header(0));
                 var details = Assert.IsType<SessionDetailsView>(DetailsBody(popup, 0).Child);
-                details.SetActivityView(true);
+                details.SetMode(SessionDetailsView.ViewMode.Chat);
 
                 popup.UpdateForegroundChat(new(AiProvider.Codex, sessions[12].Title));
                 popup.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 popup.UpdateLayout();
                 Assert.False(Header(0).IsChecked);
                 Assert.True(Header(12).IsChecked);
-                Assert.True(Assert.IsType<SessionDetailsView>(DetailsBody(popup, 12).Child).ShowsActivity);
+                Assert.Equal(SessionDetailsView.ViewMode.Chat, Assert.IsType<SessionDetailsView>(DetailsBody(popup, 12).Child).Mode);
                 Assert.True(popup.BodyScrollViewer.VerticalOffset > 0);
                 Assert.InRange(Header(12).TranslatePoint(new Point(), popup.BodyScrollViewer).Y, -1, 2);
 
@@ -281,7 +281,7 @@ public sealed class SessionPopupTests
                 popup.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 popup.UpdateLayout();
                 Assert.True(Header(4).IsChecked);
-                Assert.True(Assert.IsType<SessionDetailsView>(DetailsBody(popup, 4).Child).ShowsActivity);
+                Assert.Equal(SessionDetailsView.ViewMode.Chat, Assert.IsType<SessionDetailsView>(DetailsBody(popup, 4).Child).Mode);
                 Assert.InRange(Header(4).TranslatePoint(new Point(), popup.BodyScrollViewer).Y, -1, 2);
                 popup.UpdateView(snapshot, Both, AppStrings.English);
                 Assert.True(Header(4).IsChecked);
@@ -931,7 +931,7 @@ public sealed class SessionPopupTests
             var turns = new[]
             {
                 session.Turns[0] with { ToolCalls = ["shell", "read_file"] },
-                session.Turns[0] with { ToolCalls = ["shell"] }
+                session.Turns[0] with { Model = "other", Effort = null, ToolCalls = ["shell"] }
             };
             var receipt = SessionDetailsView.RenderReceipt(
                 source with { Prompt = source.Prompt with { Text = longPrompt } }, AppStrings.English, turns: turns);
@@ -941,6 +941,7 @@ public sealed class SessionPopupTests
             ClickChart(receipt);
             Assert.Equal(Visibility.Visible, details.Visibility);
             var detailTexts = Descendants(details).OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.Contains("Model  gpt-5.1-codex (high) · other", detailTexts);
             Assert.Contains("shell ×2", detailTexts);
             Assert.Contains("read_file", detailTexts);
             Assert.Contains("First line " + new string('a', 188) + "…", detailTexts);
@@ -1312,7 +1313,7 @@ public sealed class SessionPopupTests
                 var chart = Descendants(details).OfType<SessionTimelineChartControl>().Single();
                 var popup = details.Children.OfType<Popup>().Single();
                 var modes = Descendants(details).OfType<StackPanel>().Single(panel => panel.Orientation == Orientation.Horizontal &&
-                    panel.Children.OfType<Button>().Count() == 2);
+                    panel.Children.OfType<Button>().Count() == 3);
                 var position = modes.TranslatePoint(new Point(), chart);
                 var height = window.ActualHeight;
                 Assert.InRange(position.Y, 117, 121);
@@ -1362,6 +1363,7 @@ public sealed class SessionPopupTests
                 builder.AddTurn(Now.AddSeconds(-6), new(1200, 99800, 380, 120), builder.TakeTools());
                 builder.RecordActivity(new(Now.AddSeconds(-4), ActivityKind.Message, "Running the regression tests."));
                 builder.QueueTool("exec", Now, "test", "dotnet test AntigravityQuotaTray.sln --verbosity minimal");
+                builder.RecordMessage(Now.AddSeconds(4), "All regression tests passed.\nThe timeline now includes every request.", ActivityKind.Answer);
                 var log = builder.Snapshot(AiProvider.Codex, session.Id, 0);
                 session = session with { Log = session.Log with { Activity = log.Activity }, RunState = SessionRunState.RunningTools };
                 var snapshot = new SessionMonitorSnapshot(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>());
@@ -1387,6 +1389,19 @@ public sealed class SessionPopupTests
                 Assert.Contains(expanded, value => value.Contains("Effort  high") && value.Contains("Until next event"));
                 Click(Entry("Reasoning"));
                 Assert.DoesNotContain(expanded, value => value.Contains("Effort  high"));
+                Click(Entry("Chat"));
+                var chat = VisibleDetails(popup, 0).OfType<TextBlock>().Select(t => t.Text).ToArray();
+                Assert.Contains("Check the session timeline", chat);
+                Assert.Contains("Running the regression tests.", chat);
+                Assert.Contains(chat, text => text.EndsWith("every request."));
+                Assert.DoesNotContain(chat, text => text.Contains("THINK 120"));
+                var history = Enumerable.Range(1, 61).Select(index =>
+                    new SessionActivity(Now.AddSeconds(-index), ActivityKind.Message, $"Message {index}")).ToArray();
+                var longer = session with { Log = session.Log with { Activity = history } };
+                popup.UpdateView(snapshot with { Sessions = [longer] }, Both, AppStrings.English);
+                Assert.DoesNotContain(VisibleDetails(popup, 0).OfType<TextBlock>(), text => text.Text == "Message 61");
+                Click(Entry("Show older"));
+                Assert.Contains(VisibleDetails(popup, 0).OfType<TextBlock>(), text => text.Text == "Message 61");
                 Click(VisibleDetails(popup, 0).OfType<Button>().Single(b => b.Content is TextBlock { Text: "Requests" }));
                 Assert.Contains(VisibleDetails(popup, 0).OfType<TextBlock>(), text => text.Text == "Request Session monitor");
             }

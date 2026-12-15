@@ -130,11 +130,17 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
             case "task_started" or "turn_started":
                 log.Think(timestamp);
                 break;
+            case "agent_message" when payload.Text("phase") is null or "commentary" or "final_answer":
+                log.RecordMessage(timestamp, payload.Text("message"),
+                    payload.Text("phase") == "final_answer" ? ActivityKind.Answer : ActivityKind.Message, fromEvent: true);
+                break;
             case "user_message":
                 log.StartCodexPrompt(payload.Text("message"), timestamp, fromEvent: true);
                 break;
             case "task_complete" or "turn_completed":
             case "turn_aborted" when log.State != SessionRunState.Idle:
+                if (payload.Text("type") != "turn_aborted")
+                    log.RecordMessage(timestamp, payload.Text("last_agent_message"), ActivityKind.Answer, fromEvent: true);
                 log.FlushTools(timestamp);
                 log.Complete(timestamp, aborted: payload.Text("type") == "turn_aborted");
                 break;
@@ -164,9 +170,15 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
                 log.RecordReasoning(timestamp);
                 break;
             case "message" when payload.Text("role") == "assistant" &&
-                payload.Text("phase") is "commentary" or "final_answer":
-                if (SessionLogBuilder.CleanTitle(SessionLogReader.Content(payload.Property("content"))) is { } preview)
-                    log.RecordActivity(new(timestamp, ActivityKind.Message, preview));
+                payload.Text("phase") is null or "commentary" or "final_answer" &&
+                payload.Text("channel") is null or "commentary" or "final":
+                var body = payload.Property("content");
+                var message = body.ValueKind == JsonValueKind.Array
+                    ? string.Join("\n", body.EnumerateArray().Where(part => part.Text("type") is "output_text" or "text")
+                        .Select(part => part.Text("text")).OfType<string>())
+                    : payload.Text("content");
+                log.RecordMessage(timestamp, message,
+                    payload.Text("phase") == "final_answer" ? ActivityKind.Answer : ActivityKind.Message);
                 break;
             case "message" when payload.Text("role") == "user":
                 var content = SessionLogReader.Content(payload.Property("content"));

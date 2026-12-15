@@ -99,6 +99,7 @@ internal static class SessionLogReader
         private byte[] _boundary = [];
         internal SessionLogBuilder Builder { get; private set; } = new();
         internal long LastByteOffset { get; private set; }
+        internal (long Length, DateTime Written, long Offset)? RecoveryVersion { get; set; }
         internal SessionTelemetryLog? Snapshot { get; set; }
 
         internal void Read(FileInfo file, Action<JsonElement, SessionLogBuilder, DateTimeOffset> parse)
@@ -116,6 +117,7 @@ internal static class SessionLogReader
             if (_creationUtc != creation || length < LastByteOffset || !HasSameBoundary(stream))
             {
                 Builder = new SessionLogBuilder();
+                RecoveryVersion = null;
                 Snapshot = null;
                 LastByteOffset = 0;
                 _boundary = [];
