@@ -13,6 +13,22 @@ internal sealed class SessionLogBuilder
     private string? _lastTurnModel;
     private DateTimeOffset? _lastCacheActivity;
     private long _contextTokens;
+    private long? _contextWindow;
+    private long? _pendingTurnWindow;
+
+    // Codex emits task_started before the turn_context that identifies its model.
+    internal void StartContextWindow(long? window)
+    {
+        _pendingTurnWindow = window is > 0 ? window : null;
+        if (_pendingTurnWindow.HasValue)
+            _contextWindow = _pendingTurnWindow;
+    }
+
+    internal void SetContextWindow(long? window)
+    {
+        if (window is > 0)
+            _contextWindow = window;
+    }
 
     internal string? Id { get; set; }
     internal string? Title { get; set; }
@@ -161,7 +177,11 @@ internal sealed class SessionLogBuilder
         }
 
         if (!string.Equals(Model, model.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
             Effort = null;
+            _contextWindow = _pendingTurnWindow;
+        }
+        _pendingTurnWindow = null;
         Model = model.Trim();
         _cacheInvalidated |= _lastTurnModel is not null &&
             !string.Equals(Model, _lastTurnModel, StringComparison.OrdinalIgnoreCase);
@@ -234,6 +254,7 @@ internal sealed class SessionLogBuilder
             CurrentEffort = Effort,
             LastByteOffset = offset,
             ContextTokens = _contextTokens,
+            ContextWindow = _contextWindow,
             LastCacheActivityUtc = _lastCacheActivity,
             CacheInvalidated = _cacheInvalidated,
             HasPendingToolResult = _pendingToolResults.Count > 0,

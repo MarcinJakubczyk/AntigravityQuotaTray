@@ -8,15 +8,21 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
 {
     private readonly Dictionary<string, SessionLogReader.Cursor> _cursors = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, long> _modelWindows = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _modelsUpdated;
+
     public AiProvider Provider => AiProvider.Codex;
     public string WatchRoot { get; } = CodexQuotaFetcher.ResolveHome(codexDirectory);
 
     public IReadOnlyList<SessionTelemetryLog> ReadSessions()
     {
+        RefreshModelWindows();
         var titles = ReadTitles();
         return SessionLogReader.Read(FindRollouts, _cursors, (file, cursor) =>
         {
             var log = Project(file, cursor);
+            if (log.ContextWindow is null && log.CurrentModel is { } model && _modelWindows.TryGetValue(model, out var window))
+                log = log with { EstimatedContextWindow = window };
             return titles.TryGetValue(log.Id, out var entry) && log.Title != entry.Title
                 ? log with { Title = entry.Title } : log;
         }, Parse);
@@ -54,6 +60,36 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         catch (UnauthorizedAccessException) { }
 
         return titles;
+    }
+
+    private void RefreshModelWindows()
+    {
+        var file = new FileInfo(Path.Combine(WatchRoot, "models_cache.json"));
+        try
+        {
+            if (!file.Exists || file.LastWriteTimeUtc == _modelsUpdated)
+                return;
+
+            using var stream = file.Open(FileMode.Open, FileAccess.Read, SessionLogReader.Sharing);
+            using var document = JsonDocument.Parse(stream);
+            if (document.RootElement.Property("models") is not { ValueKind: JsonValueKind.Array } models)
+                return;
+
+            _modelWindows.Clear();
+            foreach (var model in models.EnumerateArray())
+            {
+                if (model.Text("slug") is not { } slug || model.Count("context_window") is not long window)
+                    continue;
+
+                var percent = model.Count("effective_context_window_percent") ?? 100;
+                if (percent is > 0 and <= 100 && window * percent / 100 > 0)
+                    _modelWindows[slug] = window * percent / 100;
+            }
+            _modelsUpdated = file.LastWriteTimeUtc;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (JsonException) { } // Codex may still be writing the cache.
     }
 
     private FileInfo[] FindRollouts()
@@ -105,6 +141,7 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
                 break;
             case "turn_context":
                 log.ChangeModel(payload.Text("model"));
+                log.SetContextWindow(payload.Count("model_context_window"));
                 log.Effort = payload.Text("effort") ?? payload.Text("reasoning_effort");
                 break;
             case "compacted":
@@ -128,6 +165,7 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         switch (payload.Text("type"))
         {
             case "task_started" or "turn_started":
+                log.StartContextWindow(payload.Count("model_context_window"));
                 log.Think(timestamp);
                 break;
             case "agent_message" when payload.Text("phase") is null or "commentary" or "final_answer":
@@ -235,6 +273,8 @@ public sealed class CodexRolloutReader(string? codexDirectory = null) : ISession
         var info = payload.Property("info");
         AddUsage(log, timestamp, info.Property("last_token_usage"), info.Property("total_token_usage"),
             payload.Text("model"), info.Property("last_usage_includes_reasoning").ValueKind == JsonValueKind.False);
+        // The usage may be a duplicate while the window is new.
+        log.SetContextWindow(info.Count("model_context_window"));
     }
 
     private static void AddUsage(SessionLogBuilder log, DateTimeOffset timestamp, JsonElement last, JsonElement total,

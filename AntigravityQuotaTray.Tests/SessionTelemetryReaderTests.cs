@@ -271,6 +271,58 @@ public sealed class SessionTelemetryReaderTests : IDisposable
     }
 
     [Fact]
+    public void CodexTracksWindowsAcrossModelChangesAndDuplicateUsage()
+    {
+        var path = Rollout("windows");
+        var reader = new CodexRolloutReader(CodexRoot);
+        SessionTelemetryLog Read() => Assert.Single(reader.ReadSessions());
+        var usage = new { input_tokens = 100000, cached_input_tokens = 80000, total_tokens = 100100, output_tokens = 100 };
+        Append(path, Event(Now, new { type = "task_started", model_context_window = 258400 }),
+            Codex(Now, "turn_context", new { model = "first" }),
+            Codex(Now, "token_usage_record", new { usage, thread_token_usage = usage }));
+        Assert.Equal(258400, Read().ContextWindow);
+        Append(path, Event(Now, new { type = "token_count", info = new
+            { total_token_usage = usage, last_token_usage = usage, model_context_window = 260000 } }));
+        var updated = Read();
+        Assert.Single(updated.Turns);
+        Assert.Equal(100000, updated.ContextTokens);
+        Assert.Equal(260000, updated.ContextWindow);
+        Append(path, Event(Now, new { type = "task_started", model_context_window = 475000 }),
+            Codex(Now, "turn_context", new { model = "second" }));
+        Assert.Equal(475000, Read().ContextWindow);
+        Append(path, Codex(Now, "turn_context", new { model = "third" }));
+        Assert.Null(Read().ContextWindow);
+    }
+
+    [Fact]
+    public void CodexUsesEffectiveModelEstimateOnlyUntilSessionReportsItsWindow()
+    {
+        var path = Rollout("estimate");
+        Append(path, Codex(Now, "turn_context", new { model = "large" }));
+        File.WriteAllText(Path.Combine(CodexRoot, "models_cache.json"), """
+            {"models":[{"slug":"large","context_window":500000,"effective_context_window_percent":95}]}
+            """);
+        var reader = new CodexRolloutReader(CodexRoot);
+        Assert.Equal(475000, Assert.Single(reader.ReadSessions()).EstimatedContextWindow);
+        Append(path, Event(Now, new { type = "task_started", model_context_window = 400000 }));
+        var log = Assert.Single(reader.ReadSessions());
+        Assert.Null(log.EstimatedContextWindow);
+        Assert.Equal(400000, log.ContextWindow);
+    }
+
+    [Fact]
+    public void AntigravityUsesReportedWindowWhenAvailable()
+    {
+        var path = Transcript("window");
+        Append(path, Agy("USER_INPUT", Now, "Test"), JsonSerializer.Serialize(new
+            { type = "PLANNER_RESPONSE", created_at = Now, model = "test", context_window = 400000,
+              input_tokens = 10000, cache_read_tokens = 90000 }));
+        var log = Assert.Single(new AntigravityTranscriptReader(AntigravityRoot).ReadSessions());
+        Assert.Equal(400000, log.ContextWindow);
+        Assert.Equal(100000, log.ContextTokens);
+    }
+
+    [Fact]
     public void CodexKeepsPartialRecordsForNextReadAndDerivesDeltasFromTotals()
     {
         var path = Rollout("partial");

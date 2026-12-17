@@ -58,11 +58,34 @@ public sealed class SessionTrayTests
         Assert.True(distinct.Count >= (style == SessionIconStyle.TokenSparkBars ? 7 : 12));
     }
 
+    [Theory]
+    [InlineData(0, 258400L, 0)]
+    [InlineData(100000, 258400L, 39)]
+    [InlineData(100000, 475000L, 21)]
+    [InlineData(129200, 258400L, 50)]
+    [InlineData(258399, 258400L, 99)]
+    [InlineData(258400, 258400L, 100)]
+    [InlineData(300000, 258400L, 100)]
+    [InlineData(300000, null, 99)]
+    public void RingTracksTheSessionWindow(long tokens, long? window, int expected)
+    {
+        var session = CreateSession(provider: AiProvider.Codex);
+        session = session with { ContextTokens = tokens, Log = session.Log with { ContextWindow = window } };
+        var key = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session);
+        Assert.Equal(expected, key.ContextFill);
+        Assert.Equal(window is null, SessionTrayState.ContextLevel(session).Estimated);
+        using var icon = SessionTrayIconRenderer.Render(key);
+        using var pixels = icon.ToBitmap();
+        Assert.Equal(expected == 100, pixels.GetPixel(16, 8).R > 200);
+    }
+
     [Fact]
     public void FullContextFillLeavesDarkSpaceInsideTheAnimatedRim()
     {
         var session = CreateSession() with { RunState = SessionRunState.Thinking };
+        session = session with { Log = session.Log with { ContextWindow = session.ContextTokens } };
         var key = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session);
+        Assert.Equal(100, key.ContextFill);
         for (var frame = 0; frame < SessionTrayIconRenderer.FrameCount; frame++)
         {
             using var icon = SessionTrayIconRenderer.Render(key, frame);
@@ -431,7 +454,7 @@ public sealed class SessionTrayTests
         Assert.Equal(expected, ring.ContextColor);
         using var icon = SessionTrayIconRenderer.Render(ring);
         using var pixels = icon.ToBitmap();
-        Assert.Equal(expected.ToArgb(), pixels.GetPixel(16, 17).ToArgb());
+        Assert.Equal(expected.ToArgb(), pixels.GetPixel(16, 23).ToArgb());
     }
 
     [Fact]

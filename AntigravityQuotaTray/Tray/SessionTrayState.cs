@@ -149,10 +149,21 @@ internal static class SessionTrayState
             isRunning ? GetActivityColor(session) : hasBackgroundActivity ? backgroundActivityColor ?? DefaultBackgroundActivityColor : Color.Empty,
             style == SessionIconStyle.TokenSparkBars ? GetSparkBars(session) : default,
             isRunning,
-            isRing ? (int)Math.Clamp(context / (SessionAnalysisRules.HeavyContextThreshold / 100), 0, 100) : 0,
+            isRing ? ContextLevel(session).Percent : 0,
             visibleActiveCount,
             cacheTtlPercent,
             HasSession: true);
+    }
+
+    internal static (long Window, int Percent, bool Estimated) ContextLevel(ConversationSession session)
+    {
+        var estimated = session.Log.ContextWindow is not > 0;
+        var window = estimated
+            ? session.Log.EstimatedContextWindow ?? (session.Provider == AiProvider.Codex ? 258_400L : 524_288L)
+            : session.Log.ContextWindow.GetValueOrDefault();
+        var percent = !estimated && session.ContextTokens >= window ? 100
+            : (int)Math.Clamp(Math.Round(100d * session.ContextTokens / window), 0, 99);
+        return (window, percent, estimated);
     }
 
     public static string FormatContext(long tokens)

@@ -121,6 +121,8 @@ public sealed record SessionTelemetryLog(
     public long LastByteOffset { get; init; }
     public DateTimeOffset? LastCacheActivityUtc { get; init; }
     public long ContextTokens { get; init; }
+    public long? ContextWindow { get; init; }
+    internal long? EstimatedContextWindow { get; init; }
     public bool CacheInvalidated { get; init; }
     internal IReadOnlyList<SessionActivity> Activity { get; init; } = [];
     internal bool HasPendingToolResult { get; init; }

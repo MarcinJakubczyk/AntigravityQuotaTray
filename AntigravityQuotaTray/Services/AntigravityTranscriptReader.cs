@@ -524,6 +524,7 @@ public sealed partial class AntigravityTranscriptReader(string? antigravityDirec
                 break;
             case "PLANNER_RESPONSE":
                 log.ChangeModel(record.Text("model"));
+                log.SetContextWindow(record.Count("model_context_window") ?? record.Count("context_window"));
                 log.Effort = record.Text("reasoning_effort") ?? record.Text("effort") ?? log.Effort;
                 var usage = new SessionTokenUsage(record.Count("input_tokens") ?? 0, record.Count("cache_read_tokens") ?? 0,
                     record.Count("output_tokens") ?? 0, record.Count("thinking_tokens") ?? 0);

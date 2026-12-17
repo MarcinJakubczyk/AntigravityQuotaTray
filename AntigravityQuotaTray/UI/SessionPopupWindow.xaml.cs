@@ -641,6 +641,9 @@ public partial class SessionPopupWindow : Window
         var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
             context, providerIcon, relationIcon, name, badge);
         SizeSessionHeader(row);
+        header.MouseEnter += (_, _) => UpdateContextLabel(row);
+        header.MouseLeave += (_, _) => UpdateContextLabel(row);
+        header.IsKeyboardFocusWithinChanged += (_, _) => UpdateContextLabel(row);
         header.MouseEnter += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.MouseLeave += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
         header.IsKeyboardFocusWithinChanged += (_, _) => UpdateRowOpacity(row, DateTimeOffset.UtcNow);
@@ -834,9 +837,15 @@ public partial class SessionPopupWindow : Window
             ? SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings))
             : null;
         row.Cost.Visibility = row.Cost.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        row.Context.Text = SessionTrayState.FormatContext(session.ContextTokens);
+        row.ContextLabel = SessionTrayState.FormatContext(session.ContextTokens);
         var polish = _strings.NumberLocale == "pl-PL";
         row.Context.Foreground = ContextColor(session.ContextTokens);
+        var level = SessionTrayState.ContextLevel(session);
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(_strings.NumberLocale);
+        var estimate = level.Estimated ? (polish ? " (szacunek)" : " (estimate)") : "";
+        row.ContextDetails = string.Create(culture,
+            $"{session.ContextTokens:N0} / {level.Window:N0} · {level.Percent}%{estimate}");
+        UpdateContextLabel(row);
         var relation = session.Log.IsSubagent ? (polish ? "Podagent" : "Subagent") :
             session.Log.ParentSessionId is not null ? (polish ? "Odgałęzienie" : "Fork") : null;
         row.RelationIcon.Data = session.Log.IsSubagent ? SubagentIcon : ForkIcon;
@@ -847,8 +856,12 @@ public partial class SessionPopupWindow : Window
         var model = row.Badge.Description;
         row.Name.Text = session.Title;
         AutomationProperties.SetName(row.Header, $"{identity} · " +
-            $"{row.Name.Text} · {model} · {status} · {row.Context.Text} · {row.Cost.Text}");
+            $"{row.Name.Text} · {model} · {status} · {row.ContextDetails} · {row.Cost.Text}");
     }
+
+    private static void UpdateContextLabel(SessionRow row) =>
+        row.Context.Text = row.Header.IsMouseOver || row.Header.IsKeyboardFocusWithin
+            ? row.ContextDetails : row.ContextLabel;
 
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
         warmth == CacheWarmthState.Cold ? Cold : warmth == CacheWarmthState.Cooling ? Fresh : Hot;
@@ -1091,6 +1104,8 @@ public partial class SessionPopupWindow : Window
         Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
         Image ProviderIcon, Path RelationIcon, TextBlock Name, SessionModelBadge Badge)
     {
+        public string ContextLabel { get; set; } = "";
+        public string ContextDetails { get; set; } = "";
         public SessionTelemetryLog? Log { get; set; }
         public SessionKey? Parent { get; set; }
         public DateTimeOffset? ActivityUtc { get; set; }

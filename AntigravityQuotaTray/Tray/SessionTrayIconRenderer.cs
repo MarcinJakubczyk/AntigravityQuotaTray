@@ -117,7 +117,8 @@ internal static class SessionTrayIconRenderer
             var state = graphics.Save();
             graphics.SetClip(clip);
             using var fill = new SolidBrush(key.ContextColor);
-            var height = interior.Height * fraction;
+            // Keep one visible step at tray scale until the window is actually full.
+            var height = key.ContextFill == 100 ? interior.Height : Math.Clamp(interior.Height * fraction, 2f, interior.Height - 2f);
             graphics.FillRectangle(fill, interior.X, interior.Bottom - height, interior.Width, height);
             graphics.Restore(state);
         }
