@@ -167,12 +167,11 @@ internal sealed class SessionTrayManager : IDisposable
             return;
         }
 
-        var filtered = SessionTrayState.FilterTraySessions(snapshot, ActiveProviders);
-        (_session, _activeCount) = SessionTrayState.SelectIconSession(
-            filtered,
-            _settings.SessionIconStyle,
-            SessionTrayState.ResolveForegroundSession(snapshot, ActiveProviders, _foregroundChat));
-        _backgroundActivityColor = SessionTrayState.GetBackgroundActivityColor(filtered);
+        var providers = ActiveProviders;
+        _session = SessionTrayState.ResolveForegroundSession(snapshot, providers, _foregroundChat);
+        var running = SessionTrayState.RunningSessions(snapshot, providers);
+        _activeCount = running.Count;
+        _backgroundActivityColor = SessionTrayState.GetBackgroundActivityColor(running);
     }
 
     private ProviderAvailability ActiveProviders => _providers ?? new(

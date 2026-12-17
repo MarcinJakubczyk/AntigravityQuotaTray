@@ -24,7 +24,7 @@ internal readonly record struct SessionIconKey(
     CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0,
     int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true)
 {
-    public bool HasBackgroundActivity => HasSession && !IsRunning && ActiveCount >= 1;
+    public bool HasBackgroundActivity => !IsRunning && ActiveCount >= 1;
     public bool ShouldAnimate => IsRunning || HasBackgroundActivity;
 }
 
@@ -50,15 +50,13 @@ internal static class SessionTrayState
         return selected;
     }
 
-    public static IReadOnlyList<ConversationSession> FilterTraySessions(
+    public static IReadOnlyList<ConversationSession> RunningSessions(
         SessionMonitorSnapshot snapshot, ProviderAvailability providers)
     {
-        var cutoff = SessionAnalysisRules.Cutoff(snapshot.TimestampUtc, SessionWindow.Last30Minutes);
         return snapshot.Sessions
-            .Where(session => !session.Log.IsArchived &&
+            .Where(session => session.IsRunning && !session.Log.IsArchived &&
                 SessionPopupState.Includes(providers, session.Provider) &&
-                session.LastActivityUtc <= snapshot.TimestampUtc &&
-                (session.IsRunning || session.CacheTtl > TimeSpan.Zero || session.LastActivityUtc >= cutoff))
+                session.LastActivityUtc <= snapshot.TimestampUtc)
             .ToArray();
     }
 
@@ -72,36 +70,6 @@ internal static class SessionTrayState
         }
 
         return snapshot.Sessions.FirstOrDefault(session => SessionKey.From(session) == key);
-    }
-
-    public static (ConversationSession? Session, int ActiveCount) SelectIconSession(
-        IReadOnlyList<ConversationSession> sessions, SessionIconStyle style, ConversationSession? foreground = null)
-    {
-        ConversationSession? highestContext = null;
-        ConversationSession? latestWithCache = null;
-        var activeCount = 0;
-        foreach (var session in sessions)
-        {
-            if (!session.IsRunning)
-            {
-                if (style == SessionIconStyle.ContextFireIceRing && session.CacheTtl > TimeSpan.Zero &&
-                    (latestWithCache is null || session.LastActivityUtc > latestWithCache.LastActivityUtc))
-                {
-                    latestWithCache = session;
-                }
-
-                continue;
-            }
-
-            activeCount++;
-            if (highestContext is null || session.ContextTokens > highestContext.ContextTokens ||
-                (session.ContextTokens == highestContext.ContextTokens && session.LastActivityUtc > highestContext.LastActivityUtc))
-            {
-                highestContext = session;
-            }
-        }
-
-        return (foreground ?? highestContext ?? latestWithCache ?? SelectSession(sessions), activeCount);
     }
 
     public static Color? GetBackgroundActivityColor(IReadOnlyList<ConversationSession> sessions)
@@ -129,7 +97,9 @@ internal static class SessionTrayState
     {
         if (session is null)
         {
-            return new SessionIconKey(style, "", Color.Empty, 0, default, Color.Empty, default, false, 0, 0, 0, HasSession: false);
+            var radarColor = activeCount > 0 ? backgroundActivityColor ?? DefaultBackgroundActivityColor : Color.Empty;
+            return new SessionIconKey(style, "", Color.Empty, 0, default, radarColor, default, false,
+                ActiveCount: Math.Max(0, activeCount), HasSession: false);
         }
 
         var context = session.ContextTokens;

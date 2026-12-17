@@ -167,7 +167,7 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void ConcurrentSessionsShowTheirCountAndUseTheLargestRunningContext()
+    public void ConcurrentSessionsShowTheirCountAndKeepTheFocusedContext()
     {
         var recent = CreateSession() with { RunState = SessionRunState.Thinking, ContextTokens = 60_000 };
         var heavy = CreateSession(now: Now.AddSeconds(-1), provider: AiProvider.Codex) with
@@ -176,14 +176,16 @@ public sealed class SessionTrayTests
             ContextTokens = 105_000
         };
         var idle = CreateSession() with { ContextTokens = 200_000 };
-        var (session, count) = SessionTrayState.SelectIconSession([recent, idle, heavy], SessionIconStyle.ContextFireIceRing);
-        Assert.Same(heavy, session);
-        Assert.Equal(2, count);
-        var expected = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, heavy).ContextColor;
+        var running = SessionTrayState.RunningSessions(Snapshot(recent) with
+        {
+            Sessions = [recent, idle, heavy]
+        }, new ProviderAvailability(true, true));
+        Assert.Equal([recent, heavy], running);
+        var expected = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, recent).ContextColor;
 
         foreach (var style in Enum.GetValues<SessionIconStyle>())
         {
-            var key = SessionTrayState.GetIconKey(style, session, count);
+            var key = SessionTrayState.GetIconKey(style, recent, running.Count);
             Assert.Equal(2, key.ActiveCount);
             Assert.Equal(expected, key.ContextColor);
             Assert.Equal(0, SessionTrayState.GetIconKey(style, recent, 1).ActiveCount);
@@ -192,9 +194,6 @@ public sealed class SessionTrayTests
             using var three = SessionTrayIconRenderer.Render(key with { ActiveCount = 3 });
             Assert.NotEqual(PixelHash(two), PixelHash(three));
         }
-
-        Assert.Equal((recent, 1), SessionTrayState.SelectIconSession([idle, recent], SessionIconStyle.ContextFireIceRing));
-        Assert.Equal((idle, 0), SessionTrayState.SelectIconSession([idle], SessionIconStyle.ContextFireIceRing));
     }
 
     [Theory]
@@ -232,17 +231,7 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void IdleRingPrefersAnUnexpiredCacheWhenTheLatestSessionHasNoCountdown()
-    {
-        var latest = CreateSession() with { CacheTtl = null };
-        var cached = CreateSession(now: Now.AddMinutes(-1), provider: AiProvider.Codex);
-
-        Assert.Equal((cached, 0), SessionTrayState.SelectIconSession([latest, cached], SessionIconStyle.ContextFireIceRing));
-        Assert.Equal((latest, 0), SessionTrayState.SelectIconSession([latest, cached], SessionIconStyle.ContextNumberWithCacheBar));
-    }
-
-    [Fact]
-    public void EmptyTrayStateRendersCalmPalmWithoutColdCrystal()
+    public void UnfocusedTrayHasTransparentCenterWithOrWithoutBackgroundRadar()
     {
         var cold = CreateSession() with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
         foreach (var style in Enum.GetValues<SessionIconStyle>())
@@ -251,21 +240,31 @@ public sealed class SessionTrayTests
             Assert.False(emptyKey.HasSession);
             Assert.Equal(0, emptyKey.CacheTtlPercent);
 
-            using var palm = SessionTrayIconRenderer.Render(emptyKey);
+            using var ring = SessionTrayIconRenderer.Render(emptyKey);
             using var coldIcon = SessionTrayIconRenderer.Render(SessionTrayState.GetIconKey(style, cold));
-            Assert.Equal(new Size(32, 32), palm.Size);
-            using var bitmap = palm.ToBitmap();
+            Assert.Equal(new Size(32, 32), ring.Size);
+            using var bitmap = ring.ToBitmap();
             Assert.Equal(0, bitmap.GetPixel(0, 0).A);
-            Assert.Equal(0, bitmap.GetPixel(16, 1).A);
-            Assert.NotEqual(0, bitmap.GetPixel(16, 16).A);
-            Assert.NotEqual(PixelHash(coldIcon), PixelHash(palm));
+            Assert.NotEqual(0, bitmap.GetPixel(16, 1).A);
+            Assert.Equal(0, bitmap.GetPixel(16, 16).A);
+            Assert.False(emptyKey.ShouldAnimate);
+            var radar = SessionTrayState.GetIconKey(style, null, 2, Color.Cyan);
+            Assert.True(radar.ShouldAnimate);
+            Assert.False(radar.HasSession);
+            Assert.Equal(Color.Cyan, radar.ActivityColor);
+            using var first = SessionTrayIconRenderer.Render(radar);
+            using var next = SessionTrayIconRenderer.Render(radar, 3);
+            using var radarBitmap = first.ToBitmap();
+            Assert.Equal(0, radarBitmap.GetPixel(16, 16).A);
+            Assert.NotEqual(PixelHash(first), PixelHash(next));
+            Assert.NotEqual(PixelHash(coldIcon), PixelHash(ring));
         }
     }
 
     [Fact]
-    public void TrayFilteringExcludesArchivedAndStaleSessions()
+    public void RadarExcludesArchivedAndIdleSessions()
     {
-        var archivedBase = CreateSession();
+        var archivedBase = CreateSession() with { RunState = SessionRunState.Thinking };
         var archived = archivedBase with { Log = archivedBase.Log with { IsArchived = true } };
         var stale = CreateSession(Now.AddMinutes(-31)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
         var recentIdle = CreateSession(Now.AddMinutes(-10)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
@@ -273,20 +272,19 @@ public sealed class SessionTrayTests
         var running = CreateSession(Now.AddMinutes(-40)) with { RunState = SessionRunState.Thinking };
         var providers = new ProviderAvailability(true, true);
 
-        var filtered = SessionTrayState.FilterTraySessions(
+        var filtered = SessionTrayState.RunningSessions(
             new SessionMonitorSnapshot(Now, [archived, stale, recentIdle, warm, running], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
             providers);
-        Assert.Equal([recentIdle, warm, running], filtered);
+        Assert.Equal([running], filtered);
 
-        var empty = SessionTrayState.FilterTraySessions(
+        var empty = SessionTrayState.RunningSessions(
             new SessionMonitorSnapshot(Now, [archived, stale], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
             providers);
         Assert.Empty(empty);
-        Assert.Equal((null, 0), SessionTrayState.SelectIconSession(empty, SessionIconStyle.ContextFireIceRing));
     }
 
     [Fact]
-    public void SessionTrayManagerTransitionsToIdlePalmWhenSessionsAreArchivedOrExpired()
+    public void SessionTrayManagerStopsRadarWhenNoEligibleWorkRemains()
     {
         RunSta(() =>
         {
@@ -299,7 +297,7 @@ public sealed class SessionTrayTests
                 tray.UpdateSnapshot(Snapshot(running));
                 Assert.True(tray.IsAnimationActive);
 
-                var archivedBase = CreateSession();
+                var archivedBase = CreateSession() with { RunState = SessionRunState.Thinking };
                 var archived = archivedBase with { Log = archivedBase.Log with { IsArchived = true } };
                 var stale = CreateSession(Now.AddMinutes(-31)) with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
                 tray.UpdateSnapshot(new SessionMonitorSnapshot(Now.AddSeconds(1), [archived, stale],
@@ -347,13 +345,8 @@ public sealed class SessionTrayTests
         Assert.Null(SessionTrayState.ResolveForegroundSession(
             snapshot, onlyAntigravity, new ForegroundChat(AiProvider.Codex, focused.Title)));
 
-        var filtered = SessionTrayState.FilterTraySessions(snapshot, both);
+        var filtered = SessionTrayState.RunningSessions(snapshot, both);
         Assert.Equal([running], filtered);
-        var (selected, activeCount) = SessionTrayState.SelectIconSession(
-            filtered, SessionIconStyle.ContextFireIceRing, resolved);
-        Assert.Same(focused, selected);
-        Assert.Equal(1, activeCount);
-
         var duplicate = focused with { Log = focused.Log with { Id = "focused-2" } };
         var ambiguous = snapshot with { Sessions = [running, focused, duplicate] };
         Assert.Null(SessionTrayState.ResolveForegroundSession(
@@ -361,7 +354,7 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void SessionTrayManagerTracksForegroundChatAndFallsBackWhenCleared()
+    public void SessionTrayManagerClearsContextOnDesktopAndNewChat()
     {
         RunSta(() =>
         {
@@ -406,16 +399,20 @@ public sealed class SessionTrayTests
 
                 tray.UpdateForegroundChat(null);
                 Assert.True(tray.IsAnimationActive);
-                var fallbackKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
+                var desktopKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
                     .GetField("_iconKey", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(tray));
-                Assert.Equal(SessionTrayState.GetIconKey(settings.SessionIconStyle, running, 1), fallbackKey);
+                Assert.Equal(SessionTrayState.GetIconKey(settings.SessionIconStyle, null, 1,
+                    SessionTrayState.GetBackgroundActivityColor([running])), desktopKey);
 
-                tray.UpdateForegroundChat(new ForegroundChat(AiProvider.Codex, olderFocused.Title));
+                tray.UpdateForegroundChat(new ForegroundChat(AiProvider.Codex, "New chat"));
                 tray.UpdateSnapshot(new SessionMonitorSnapshot(Now.AddSeconds(1),
                     [running with { RunState = SessionRunState.Idle }, olderFocused],
                     new Dictionary<AiProvider, QuotaCapacityEstimate>()));
                 Assert.False(tray.IsAnimationActive);
                 Assert.Equal(0, tray.BufferedFrameCount);
+                var newChatKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)
+                    .GetField("_iconKey", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(tray));
+                Assert.Equal(SessionTrayState.GetIconKey(settings.SessionIconStyle, null), newChatKey);
             }
             finally
             {
