@@ -1,6 +1,6 @@
 # AntigravityQuotaTray 2.0
 
-A lightweight, native Windows system tray application (**.NET 8 WPF + System Tray**) for monitoring **Multi-Provider AI quotas** (**Antigravity** & **OpenAI Codex**), prepaid AI credits, live session telemetry, Prompt Cache TTL, and floating **Fire & Ice** 3D HUD notifications in real time.
+Monitor **Antigravity and OpenAI Codex** quotas, prepaid credits, and active chats from the Windows system tray. The Session Monitor shows context usage and cache lifetime. Optional Fire & Ice notifications highlight long-running requests and estimated costs.
 
 <p align="center">
   <img src="docs/screenshot.png" alt="AntigravityQuotaTray multi-provider popup preview" width="420" />
@@ -24,7 +24,7 @@ A lightweight, native Windows system tray application (**.NET 8 WPF + System Tra
 
 ## Usage statistics
 
-Open the session monitor, expand **⋮** and select the bar chart. **Esc** or the back arrow returns to the monitor. The full-screen ranking and area map share the same top five chats and expandable remainder. Select a day to filter the week, select it again to clear the filter, or use the arrows to browse recorded reset windows. Select a chat for its activity and linked conversations.
+Open **Session Monitor**, expand the **⋮** menu, and select the bar chart. **Esc** or the back arrow returns to the monitor. The full-screen ranking and area map share the same top five chats and expandable remainder. Select a day to filter the week, select it again to clear the filter, or use the arrows to browse recorded reset windows. Select a chat for its activity and linked conversations.
 
 ![Weekly ranking with example data](docs/usage-ranking.png)
 ![Cost map and delegation with example data](docs/usage-map.png)
@@ -41,9 +41,9 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
 - **Multi-Provider Quota Monitoring (Antigravity & OpenAI Codex)**
   - Auto-detects installed providers (`AutoDetect`, `Enabled`, or `Disabled` per provider in Settings) and supports choosing the primary tray icon quota source (`Auto`, `Antigravity Gemini`, `Antigravity Claude & GPT`, or `OpenAI Codex`).
   - **Antigravity:** polls official `agy.exe` (`/usage` and `/credits`) every **minute** by default, including when the IDE is closed. Background quota checks disable the CLI updater for that invocation to prevent it from opening Windows Terminal.
-  - **Nano Banana image cooldown:** scans recent local Antigravity transcripts (modified within the last 6 hours) every 30 seconds for `image generation quota exceeded` (HTTP 429) errors. Following the Silence Rule, the **Nano Banana (images)** countdown row appears inside the Gemini card only while a cooldown is active and hides automatically once the reset time passes.
+  - **Nano Banana image cooldown:** scans recent local Antigravity transcripts (modified within the last 6 hours) every 30 seconds for `image generation quota exceeded` (HTTP 429) errors. The **Nano Banana (images)** countdown row appears inside the Gemini card only while a cooldown is active and hides automatically once the reset time passes.
   - **OpenAI Codex:** reads local session logs to track active models and the quota windows reported by the current plan, including plans with a weekly limit only. New quota values become available when Codex records them in a session.
-  - **Quota Popup:** independent collapsible sections for Antigravity Gemini and OpenAI Codex, with reset countdowns and usage history over `6h`, `24h`, or `7d`. Each quota line carries the last known reading into the selected range until a new reading is available. Hover over the carried line to see when that reading was taken. Each section remembers its expanded state across restarts. Click a history chart to toggle its model activity strip and legend. Hover over the miniature in the Gemini, Codex or prepaid credits header to open an interactive chart. Move onto the chart to inspect readings or change its independently saved range. When credits are spent, a [yellow deduction beside the balance](docs/prepaid-spending.png) shows the credits used over the selected range and their estimated cost in PLN or USD, using the same rates as the session monitor. Top-ups do not offset spending. The credits preview also shows whether AI credits are enabled.
+  - **Quota Popup:** independent collapsible sections for Antigravity Gemini and OpenAI Codex, with reset countdowns and usage history over `6h`, `24h`, or `7d`. Each quota line carries the last known reading into the selected range until a new reading is available. Hover over the carried line to see when that reading was taken. Each section remembers its expanded state across restarts. Click a history chart to toggle its model activity strip and legend. Hover over the miniature in the Gemini, Codex or prepaid credits header to open an interactive chart. Move onto the chart to inspect readings or change its independently saved range. When credits are spent, a [yellow deduction beside the balance](docs/prepaid-spending.png) shows the credits used over the selected range and their estimated cost. For example, the English interface shows 42 credits as approximately **$0.42**. Top-ups do not offset spending. The credits preview also shows whether AI credits are enabled.
   - The Gemini and Codex header miniatures always use a 0–100% scale for remaining quota. The prepaid credits miniature uses a zero-based scale from 0 to the peak credit balance in the selected range. Hover for the detailed history and exact readings.
   - Detailed quota charts carry the last measured value across gaps longer than 30 minutes, or longer than the configured Antigravity refresh interval plus 30 seconds if that is greater. The next reading appears as a vertical step in either direction. [View an example](docs/quota-history-gaps.png).
   - Gemini and Codex miniatures show quota resets as vertical jumps at the recorded reset time. When the reset time is unavailable, large jumps back near full quota appear at the first higher reading.
@@ -57,6 +57,7 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
   - When two or more sessions are running, the icon shows their count in the center and uses the context color of the running session with the largest context.
   - The context fill and context number use the same colors as the session list: blue below 80,000 tokens, amber from 80,000, and rose from 100,000. Fill height tracks the latest input (including cached tokens) as a share of the session's reported context window. Only a confirmed limit can fill the ring completely. [See the same 258,400-token window at 50k, 85k, 100k, 190k and capacity](docs/session-context-ring.png). The rim animates while an agent is thinking or running tools.
   - When no session is running, the **Context fill ring** counts down the estimated 5 minutes 30 seconds of prompt cache lifetime for the most recently active session with time remaining. The amber arc shortens as time passes, turns violet as the cache cools, and disappears at expiry, leaving a dim ring and an ice marker.
+- **Popup controls**
   - Both popups stay within the monitor's working area as their content changes. They follow the tray anchor until dragged. If resizing moves an unpinned popup away from the pointer, it stays open briefly so the pointer can catch up.
   - Drag either popup by its header or by empty space in the window, including below the list.
   - Drag either popup past the edge of the screen and it snaps back with a small margin. If the other popup is pinned at that edge, the dragged popup stacks above it and matches its width. When there is too little space above, it looks for room beside or below the pinned popup.
@@ -69,14 +70,15 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
 - **Session Analytics Popup (`SessionPopupWindow`)**
   - Use the vertical ellipsis in the header to reveal settings, filters, usage details, refresh, and pinning.
   - **Starting Pool Calibrator (`QuotaCapacityCalibrator`):** translates raw token usage into a share of each available quota window using observed drops and token-weighted estimates. Codex chat and request percentages cover the active plan and quota window through the latest reading. Estimated shares across chats stay within the usage reported by Codex. Hover over a percentage for its scope and source.
-  - **Usage details (ⓘ):** includes calibration, period totals, session token totals, advice, and the interactive donut (`WasteBreakdownChartControl`):** switchable `[24h] | [7d] | [21d]` ranges, synchronized with the active provider filter (`All` / `Antigravity` / `Codex`), and views (*Effective Work vs Waste*, *Models*, *Session Weight*, and *Provider Split*), with non-interactive `codex exec` awareness so single-run tool loops are never misdiagnosed as missing `/compact`.
+  - **Usage details (ⓘ)** includes calibration, period totals, session token counts, and advice. The interactive chart follows the provider filter and covers 24 hours, 7 days, or 21 days. Switch between *Effective Work vs Waste*, *Models*, *Session Weight*, and *Provider Split*. The monitor excludes non-interactive `codex exec` runs from suggestions to use `/compact`.
   - **Session filters:** click the funnel to choose a provider and a time range of 5, 10, 15, or 30 minutes, 2 hours, or 24 hours. Drag an edge or corner to resize the monitor. Its manual size is saved across app restarts.
   - A beach illustration fills the empty session view. The header shows cache and model status only when the list contains a session. Select a longer time range in the filters to see older sessions. [View the empty session list](docs/session-empty.png).
   - **Archived chats:** archiving a chat in Antigravity removes it from the session list automatically. Its usage still counts toward quota history. Restoring the chat makes it eligible for the list again.
   - **Active chat:** a blue outline marks the session that matches the chat open in the foreground Antigravity or Codex app on Windows. If the chat is older than the selected time range, it temporarily appears at the top. With session details open, switching to another visible session in the monitor or changing the active chat carries over the selected Requests, Activity or Chat tab and scrolls the new session title and chart into view. It drops out when you leave it and comes back into the regular list when it has new activity. The outline stays when you move focus to the monitor through the system tray. Matching requires a unique chat title within a provider allowed by the current filter. [View the highlighted row](docs/session-foreground.png).
   - **Idle tray icon:** the Session Monitor shows a palm silhouette when no session is selected for the icon. [View the icon at 100% Windows scaling](docs/session-tray-idle.png).
   - **Session Monitor settings (⚙):** open a panel alongside the session list to choose the tray icon visibility and style, configure HUD notifications, and see the app version. The quota icon's right-click menu also opens these settings, including when the Session Monitor icon is hidden. [View Session Monitor settings](docs/session-settings.png).
-  - **Session list:** opens with chats collapsed. Each row shows the provider icon before the title, along with status, context size and quota share. An activity ring spins while a chat is thinking or running tools. Idle chats show the cache countdown or a snowflake once the cache has cooled. Codex forks and subagents appear as indented rows with a branch or robot icon. Recent child activity can bring an older parent into the selected time window. Hover over a row to read the full title and model. Click anywhere on the row to expand or collapse per-turn fresh input, cached input and output, the 100k context marker, and individual requests. Hover over the chart for a floating panel with turn details, including the reasoning effort recorded for that turn. Moving away closes it without shifting the list. [View turn details](docs/session-chart-effort.png). Click the chart (or press Enter or Space while focused) to cycle through [tokens, cost, and context with cost](docs/session-timeline.png). Each position represents one turn in chronological order. Gold bars in the cost views show estimated quota usage (weekly when available, otherwise five-hour). Blue bars show prepaid spending in PLN or USD. Right-click either cost chart (or press Shift+Enter) to switch both between per-turn bars and cumulative lines. Hover to see the turn cost and running totals. Only available readings count toward each total. The green line always shows input context for the individual turn. Each series starts at zero and scales to its own maximum in the legend. Hover for values and time. Request costs are split by weighted token usage across eligible turns. Gray ticks below the baseline mark unavailable readings, including Codex turns outside the reported window.
+  - **Session list:** opens with chats collapsed. Each row shows the provider icon before the title, along with status, context size and quota share. An activity ring spins while a chat is thinking or running tools. Idle chats show the cache countdown or a snowflake once the cache has cooled. Codex forks and subagents appear as indented rows with a branch or robot icon. Recent child activity can bring an older parent into the selected time window. Click anywhere on the row to expand or collapse per-turn fresh input, cached input and output, the 100k context marker, and individual requests.
+  - **Turn charts** — Hover over the chart for a floating panel with turn details, including the reasoning effort recorded for that turn. Moving away closes it without shifting the list. [View turn details](docs/session-chart-effort.png). Click the chart (or press Enter or Space while focused) to cycle through [tokens, cost, and context with cost](docs/session-timeline.png). Each position represents one turn in chronological order. Gold bars in the cost views show estimated quota usage (weekly when available, otherwise five-hour). Blue bars show estimated prepaid spending (USD in English). Right-click either cost chart (or press Shift+Enter) to switch both between per-turn bars and cumulative lines. Hover to see the turn cost and running totals. Only available readings count toward each total. The green line always shows input context for the individual turn. Each series starts at zero and scales to its own maximum in the legend. Hover for values and time. Request costs are split by weighted token usage across eligible turns. Gray ticks below the baseline mark unavailable readings, including Codex turns outside the reported window.
   - **Quota share precision:** the session list shows up to three decimal places below 0.1%, two from 0.1% to below 1%, and one from 1% upward. Positive usage below 0.001% appears as `<0.001%`.
   - **Antigravity billing:** chats and requests that used both the subscription quota and prepaid credits show the quota share and estimated credit cost together. The chat row puts the percentage first when quota is available again. Turns attributed to prepaid credits are excluded from the estimated subscription usage.
   - **Session age:** running sessions stay fully visible. Idle rows stay fully visible for 6½ minutes after the latest session or valid cache activity, then gradually fade to 30% opacity at 30 minutes. Hover, keyboard focus, or expansion restores full opacity while you inspect a row.
@@ -99,7 +101,7 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
   - Turn on Fire & Ice in Session Monitor settings to choose individual HUD messages. The optional Prompt finished alert reports when work on an interactive prompt ends. Warm-cache countdown, cache about to expire, and cache expired are separate choices, as are heavy prompt receipts, background task costs, long tool loops, and reloads without cache. The countdown on cost receipts has its own switch.
   - Turn on Heavy prompt receipt to set the minimum percentage of the displayed quota window used by one prompt. It defaults to 2%. Hover over a notification's close control and choose **Turn off this type** to save that preference immediately. [View notification actions](docs/hud-notification-actions.png).
 - **Localization, Configuration & Autostart**
-  - Built-in language switcher: **English** *(default)* and **Polish**.
+  - Choose **English** (default) or **Polish** in settings. The examples in this guide use the English interface and show estimated costs in USD.
   - Windows startup integration via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 ### Full-screen monitor
@@ -107,6 +109,24 @@ Open the session monitor, expand **⋮** and select the bar chart. **Esc** or th
 ![Quota and Session Monitor sharing one display with example data](docs/full-screen.png)
 
 Each row shows a model symbol and reasoning-effort bars. Hover over them for the full model and effort reported by the session. The model background defaults to 30% opacity. In Session Monitor settings, adjust its opacity or turn it off to keep just the icons. Both choices persist across restarts. The bundled artwork is original and AI-generated. The built-in provider symbols are neutral C and A marks labeled Codex and Antigravity. The quota headers use the same provider icons.
+
+### Session navigation
+
+Middle-click a session row to open its Codex thread or bring the Antigravity app to the foreground.
+
+Each session uses one line in full screen, including subagents and forks.
+
+Session rows slide and fade in or out as the list changes, and glide into place when reordered. Expanding or collapsing a session smoothly moves the surrounding rows. The list follows the Windows animation setting in both windowed and full-screen modes.
+
+### Display controls
+
+Drag either popup onto the target display, then double-click any non-interactive area, including the space below the session list. You can also press F11 while the popup has focus. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the background again or press F11 or Esc to return to a compact window. Hover over a header miniature to inspect its history in full screen.
+
+With a full-screen popup focused, press **Win+Shift+Left** or **Win+Shift+Right** to move it to another monitor. It fits the destination display and shares it with the other popup if that popup is already full-screen there.
+
+The app remembers each pinned popup's display. While the saved display is disconnected, it opens a compact popup on the primary display and resumes full screen when the display returns. Tray toggles restore the saved placement.
+
+Full screen shifts the content by a few pixels once per minute. After five minutes without panel interaction or session activity, the app slowly dims to 20%. Session activity or input in either panel restores brightness. This affects the app display only.
 
 ### Custom icons
 
@@ -116,20 +136,6 @@ In Session Monitor settings, choose **Custom icon folder**. The path is saved lo
 - Models — `hydrogen.png`, `carbon.png`, `neon.png`, `argon.png`, `astra.png`, `sol.png`, `terra.png`, `luna.png`, `opus.png`, `sonnet.png`, `haiku.png`, `flash.png`, `pro.png`. Square PNGs work best. Models without built-in artwork use initials.
 
 Choose the provider and **Import icon from EXE**, then select the executable and, if prompted, a folder. For Codex installations with a launcher that has no icon, select `ChatGPT.exe`. Windows extracts the first icon resource without launching the program. Confirm replacement if the PNG already exists. The new icon appears immediately.
-
-Middle-click a session row to open its Codex thread or bring the Antigravity app to the foreground.
-
-Each session uses one line in full screen, including subagents and forks.
-
-Session rows slide and fade in or out as the list changes, and glide into place when reordered. Expanding or collapsing a session smoothly moves the surrounding rows. The list follows the Windows animation setting in both windowed and full-screen modes.
-
-Drag either popup onto the target display, then double-click any non-interactive area, including the space below the session list. You can also press F11 while the popup has focus. Drag the second popup onto that display to split it vertically, with quota on the left and sessions on the right. Hide either popup from its tray icon to give the other the entire display. Double-click the background again or press F11 or Esc to return to a compact window. Hover over a header miniature to inspect its history in full screen.
-
-With a full-screen popup focused, press **Win+Shift+Left** or **Win+Shift+Right** to move it to another monitor. It fits the destination display and shares it with the other popup if that popup is already full-screen there.
-
-The app remembers each pinned popup's display. While the saved display is disconnected, it opens a compact popup on the primary display and resumes full screen when the display returns. Tray toggles restore the saved placement.
-
-Full screen shifts the content by a few pixels once per minute. After five minutes without panel interaction or session activity, the app slowly dims to 20%. Session activity or input in either panel restores brightness. This affects the app display only.
 
 ## Requirements
 
