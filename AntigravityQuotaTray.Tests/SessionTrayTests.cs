@@ -198,9 +198,16 @@ public sealed class SessionTrayTests
 
     [Theory]
     [MemberData(nameof(StylesAndWarmth))]
-    public void IdleForegroundWithBackgroundActivityShowsCountAndAnimatesRadar(SessionIconStyle style, CacheWarmthState warmth)
+    public void IdleForegroundShowsCountAndAnimatesRadarUnlessCountingDown(SessionIconStyle style, CacheWarmthState warmth)
     {
-        var idleForeground = CreateSession() with { CacheWarmth = warmth };
+        var ttl = warmth switch
+        {
+            CacheWarmthState.Hot => TimeSpan.FromMinutes(4),
+            CacheWarmthState.Cooling => TimeSpan.FromSeconds(30),
+            _ => TimeSpan.Zero
+        };
+        var idleForeground = CreateSession() with { CacheWarmth = warmth, CacheTtl = ttl };
+        var countdown = style == SessionIconStyle.ContextFireIceRing && ttl > TimeSpan.Zero;
         var idleKey = SessionTrayState.GetIconKey(style, idleForeground, activeCount: 0);
         var bgKey = SessionTrayState.GetIconKey(style, idleForeground, activeCount: 1);
 
@@ -210,7 +217,7 @@ public sealed class SessionTrayTests
 
         Assert.False(bgKey.IsRunning);
         Assert.True(bgKey.HasBackgroundActivity);
-        Assert.True(bgKey.ShouldAnimate);
+        Assert.Equal(!countdown, bgKey.ShouldAnimate);
         Assert.Equal(1, bgKey.ActiveCount);
 
         using var idleIcon = SessionTrayIconRenderer.Render(idleKey);
@@ -227,7 +234,7 @@ public sealed class SessionTrayTests
             distinct.Add(hash);
         }
 
-        Assert.Equal(SessionTrayIconRenderer.FrameCount, distinct.Count);
+        Assert.Equal(countdown ? 1 : SessionTrayIconRenderer.FrameCount, distinct.Count);
     }
 
     [Fact]
@@ -384,7 +391,13 @@ public sealed class SessionTrayTests
                 tray.UpdateSnapshot(snapshot);
                 Assert.True(tray.IsAnimationActive);
 
+                var warm = olderFocused with { CacheWarmth = CacheWarmthState.Hot, CacheTtl = TimeSpan.FromMinutes(4) };
+                tray.UpdateSnapshot(snapshot with { Sessions = [running, warm] });
                 tray.UpdateForegroundChat(new ForegroundChat(AiProvider.Codex, olderFocused.Title));
+                Assert.False(tray.IsAnimationActive);
+                Assert.Equal(0, tray.BufferedFrameCount);
+
+                tray.UpdateSnapshot(snapshot);
                 Assert.True(tray.IsAnimationActive);
                 Assert.Equal(SessionTrayIconRenderer.FrameCount, tray.BufferedFrameCount);
                 var focusedKey = Assert.IsType<SessionIconKey>(typeof(SessionTrayManager)

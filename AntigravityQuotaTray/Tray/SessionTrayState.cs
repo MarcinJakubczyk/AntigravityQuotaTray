@@ -25,7 +25,8 @@ internal readonly record struct SessionIconKey(
     int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true)
 {
     public bool HasBackgroundActivity => !IsRunning && ActiveCount >= 1;
-    public bool ShouldAnimate => IsRunning || HasBackgroundActivity;
+    public bool ShowBackgroundRadar => HasBackgroundActivity && CacheTtlPercent == 0;
+    public bool ShouldAnimate => IsRunning || ShowBackgroundRadar;
 }
 
 internal static class SessionTrayState

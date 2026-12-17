@@ -147,7 +147,7 @@ internal static class SessionTrayIconRenderer
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);
         }
-        else if (key.HasBackgroundActivity)
+        else if (key.ShowBackgroundRadar)
         {
             DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
@@ -176,7 +176,7 @@ internal static class SessionTrayIconRenderer
         {
             DrawComet(graphics, RingBounds, key.ActivityColor, frame);
         }
-        else if (key.HasBackgroundActivity)
+        else if (key.ShowBackgroundRadar)
         {
             DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
@@ -199,7 +199,7 @@ internal static class SessionTrayIconRenderer
             graphics.FillRectangle(height > 0 ? bar : empty, x, 23 - Math.Max(2, height), 4, Math.Max(2, height));
         }
 
-        if (key.HasBackgroundActivity)
+        if (key.ShowBackgroundRadar)
         {
             DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
