@@ -231,7 +231,7 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
-    public void UnfocusedTrayHasTransparentCenterWithOrWithoutBackgroundRadar()
+    public void UnfocusedTrayShowsIdlePalmOrHollowBackgroundRadar()
     {
         var cold = CreateSession() with { CacheWarmth = CacheWarmthState.Cold, CacheTtl = TimeSpan.Zero };
         foreach (var style in Enum.GetValues<SessionIconStyle>())
@@ -240,13 +240,13 @@ public sealed class SessionTrayTests
             Assert.False(emptyKey.HasSession);
             Assert.Equal(0, emptyKey.CacheTtlPercent);
 
-            using var ring = SessionTrayIconRenderer.Render(emptyKey);
+            using var palm = SessionTrayIconRenderer.Render(emptyKey);
             using var coldIcon = SessionTrayIconRenderer.Render(SessionTrayState.GetIconKey(style, cold));
-            Assert.Equal(new Size(32, 32), ring.Size);
-            using var bitmap = ring.ToBitmap();
+            Assert.Equal(new Size(32, 32), palm.Size);
+            using var bitmap = palm.ToBitmap();
             Assert.Equal(0, bitmap.GetPixel(0, 0).A);
-            Assert.NotEqual(0, bitmap.GetPixel(16, 1).A);
-            Assert.Equal(0, bitmap.GetPixel(16, 16).A);
+            Assert.Equal(0, bitmap.GetPixel(16, 1).A);
+            Assert.NotEqual(0, bitmap.GetPixel(16, 16).A);
             Assert.False(emptyKey.ShouldAnimate);
             var radar = SessionTrayState.GetIconKey(style, null, 2, Color.Cyan);
             Assert.True(radar.ShouldAnimate);
@@ -257,7 +257,7 @@ public sealed class SessionTrayTests
             using var radarBitmap = first.ToBitmap();
             Assert.Equal(0, radarBitmap.GetPixel(16, 16).A);
             Assert.NotEqual(PixelHash(first), PixelHash(next));
-            Assert.NotEqual(PixelHash(coldIcon), PixelHash(ring));
+            Assert.NotEqual(PixelHash(coldIcon), PixelHash(palm));
         }
     }
 

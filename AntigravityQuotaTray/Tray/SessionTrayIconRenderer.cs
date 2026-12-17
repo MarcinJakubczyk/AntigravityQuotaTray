@@ -26,14 +26,15 @@ internal static class SessionTrayIconRenderer
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
         graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-        if (!key.HasSession)
+        if (!key.HasSession && !key.HasBackgroundActivity)
+        {
+            DrawIdlePalm(graphics);
+        }
+        else if (!key.HasSession)
         {
             using var outline = new Pen(Color.FromArgb(145, 153, 165), 3f);
             graphics.DrawEllipse(outline, RadarBounds);
-            if (key.HasBackgroundActivity)
-            {
-                DrawBackgroundRadar(graphics, key.ActivityColor, frame);
-            }
+            DrawBackgroundRadar(graphics, key.ActivityColor, frame);
         }
         else
         {
@@ -65,6 +66,37 @@ internal static class SessionTrayIconRenderer
         finally
         {
             NativeMethods.DestroyIcon(handle);
+        }
+    }
+
+    private static void DrawIdlePalm(Graphics graphics)
+    {
+        using var background = new SolidBrush(Background);
+        graphics.FillEllipse(background, RingBounds);
+
+        using var trunk = new Pen(Color.FromArgb(247, 205, 143), 4.2f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        graphics.DrawBezier(trunk, 12, 27, 11.8f, 21, 14, 14.8f, 16.5f, 11.5f);
+
+        using var canopy = new SolidBrush(Color.FromArgb(115, 239, 177));
+        DrawLeaf(new(3, 8), new(5, 0), new(15, 2), new(12, 8), new(7, 6.5f));
+        DrawLeaf(new(29, 7), new(24, 0), new(17, 1), new(20, 7), new(25, 6));
+        DrawLeaf(new(2, 18), new(2, 9), new(10, 5), new(10, 12), new(6, 14));
+        DrawLeaf(new(30, 18), new(29, 9), new(22, 5), new(23, 12), new(27, 13));
+        DrawLeaf(new(22, 22), new(25, 15), new(22, 10), new(16.5f, 16), new(20.5f, 17));
+
+        void DrawLeaf(PointF tip, PointF outerControl1, PointF outerControl2,
+            PointF innerControl1, PointF innerControl2)
+        {
+            var crown = new PointF(16.5f, 12);
+            using var leaf = new GraphicsPath();
+            leaf.AddBezier(tip, outerControl1, outerControl2, crown);
+            leaf.AddBezier(crown, innerControl1, innerControl2, tip);
+            leaf.CloseFigure();
+            graphics.FillPath(canopy, leaf);
         }
     }
 

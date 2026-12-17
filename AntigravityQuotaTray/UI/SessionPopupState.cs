@@ -119,7 +119,7 @@ internal static class SessionPopupState
 
         var result = new List<SessionTreeEntry>();
         var roots = eligible.Where(session => !session.Log.IsSubagent &&
-            (ParentKey(session) is not { } parent || !byId.ContainsKey(parent))).ToArray();
+            ParentKey(session) is null).ToArray();
         var placed = new HashSet<SessionKey>();
         foreach (var root in roots
             .Where(session => visible.Contains(Key(session.Provider, session.Id)))
@@ -129,9 +129,9 @@ internal static class SessionPopupState
             AddBranch(root, null);
         }
 
-        // An interactive branch still belongs in the list if its ancestors cannot be displayed.
+        // Keep ongoing work visible even when the parent was archived or is missing.
         foreach (var session in eligible
-            .Where(session => !session.Log.IsSubagent && visible.Contains(Key(session.Provider, session.Id)))
+            .Where(session => !session.Log.IsSubagent && session.IsRunning && visible.Contains(Key(session.Provider, session.Id)))
             .OrderByDescending(session => BranchActivity(Key(session.Provider, session.Id)).IsRunning)
             .ThenByDescending(session => BranchActivity(Key(session.Provider, session.Id)).LastActivityUtc))
         {

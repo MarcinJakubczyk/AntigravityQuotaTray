@@ -564,8 +564,26 @@ public sealed class SessionPopupTests
         Assert.Equal([source, fork, other], SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last15Minutes)
             .Select(entry => entry.Session));
         var withoutParent = snapshot with { Sessions = [fork] };
-        Assert.Equal(new SessionTreeEntry(fork, null),
-            Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes)));
+        Assert.Empty(SessionPopupState.Sessions(withoutParent, Both, null, SessionWindow.Last10Minutes));
+        Assert.Equal(fork, Assert.Single(SessionPopupState.Sessions(withoutParent, Both, null,
+            SessionWindow.Last10Minutes, SessionKey.From(fork))).Session);
+    }
+
+    [Fact]
+    public void ArchivedParentHidesIdleDescendantsButRunningForkRemainsVisibleUntilItStops()
+    {
+        var parent = Session(AiProvider.Codex, "parent", Now);
+        parent = parent with { Log = parent.Log with { IsArchived = true } };
+        var fork = Session(AiProvider.Codex, "fork", Now);
+        fork = fork with { Log = fork.Log with { ParentSessionId = parent.Id } };
+        var nested = Session(AiProvider.Codex, "nested", Now);
+        nested = nested with { Log = nested.Log with { ParentSessionId = fork.Id } };
+        var snapshot = new SessionMonitorSnapshot(Now, [parent, fork, nested],
+            new Dictionary<AiProvider, QuotaCapacityEstimate>());
+        var active = nested with { RunState = SessionRunState.RunningTools };
+        var running = snapshot with { Sessions = [parent, fork, active] };
+        Assert.Equal(active, Assert.Single(SessionPopupState.Sessions(running, Both, null, SessionWindow.Last5Minutes)).Session);
+        Assert.Empty(SessionPopupState.Sessions(snapshot, Both, null, SessionWindow.Last5Minutes));
     }
 
     [Fact]

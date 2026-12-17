@@ -302,10 +302,7 @@ public partial class SessionPopupWindow : Window
     {
         var available = _snapshot.Sessions.Where(session => SessionPopupState.Includes(_providers, session.Provider) &&
             session.LastActivityUtc <= _snapshot.TimestampUtc).ToArray();
-        var current = SessionTrayState.SelectSession(available.Where(session => _provider is null || session.Provider == _provider).ToArray());
-        StatusDot.Fill = current is null ? Muted : current.IsRunning ? Cache : WarmthColor(current.CacheWarmth);
-        StatusText.Text = current is null ? "" :
-            $"{SessionTrayState.Status(current, _strings)} · {SessionPopupText.Model(current.Provider, current.Log.CurrentModel, _strings)}";
+        var current = RenderSessionList();
         ProviderFilters.Visibility = HasBothProviders ? Visibility.Visible : Visibility.Collapsed;
 
         if (ShowDiagnostics)
@@ -323,10 +320,9 @@ public partial class SessionPopupWindow : Window
                 (entry.Provider == AiProvider.Codex ? "" : $" {SessionPopupText.Cost(entry.Cost, _strings, Windows(entry.Provider))}")));
             UsageText.Visibility = usage.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-        RenderSessionList();
     }
 
-    private void RenderSessionList()
+    private ConversationSession? RenderSessionList()
     {
         var foreground = SessionPopupState.ForegroundSession(_snapshot, _foregroundChat);
         var sessions = SessionPopupState.Sessions(_snapshot, _providers, _provider, _period, foreground);
@@ -340,6 +336,11 @@ public partial class SessionPopupWindow : Window
                 _selection.Select(active);
         }
         RenderAccordion(sessions, foreground);
+        var current = SessionTrayState.SelectSession(sessions.Select(entry => entry.Session).ToArray());
+        StatusDot.Fill = current is null ? Muted : current.IsRunning ? Cache : WarmthColor(current.CacheWarmth);
+        StatusText.Text = current is null ? "" :
+            $"{SessionTrayState.Status(current, _strings)} · {SessionPopupText.Model(current.Provider, current.Log.CurrentModel, _strings)}";
+        return current;
     }
 
     private void RenderPool(IReadOnlyList<ConversationSession> available, ConversationSession? current)
