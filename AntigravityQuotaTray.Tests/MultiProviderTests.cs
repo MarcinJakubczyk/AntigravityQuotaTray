@@ -380,17 +380,15 @@ public sealed class MultiProviderTests : IDisposable
     }
 
     [Fact]
-    public void Tray_CodexRendersDistinctBlueWindowsAtSmallSizes()
+    public void Tray_CodexBarsAndNumberKeepDistinctBlueWindowsAtSmallSizes()
     {
         var snapshot = BlankSnapshot(Now) with
         {
             Codex5h = Bucket(90, "5h"),
-            CodexWeekly = Bucket(90, "weekly"),
-            Gemini5h = Bucket(90, "5h"),
-            GeminiWeekly = Bucket(90, "weekly")
+            CodexWeekly = Bucket(90, "weekly")
         };
 
-        foreach (var style in new[] { TrayIconStyle.RingGauge, TrayIconStyle.NumberWithWeeklyBar })
+        foreach (var style in new[] { TrayIconStyle.DualBars, TrayIconStyle.NumberWithWeeklyBar })
         {
             using var icon = TrayIconRenderer.RenderIcon(snapshot, style, PrimaryQuotaSource.OpenAiCodex);
             using var bitmap = icon.ToBitmap();
@@ -402,12 +400,77 @@ public sealed class MultiProviderTests : IDisposable
             Assert.Contains(pixels, color => color.B > 155 && color.B - color.G > 65 && color.R < 130);
         }
 
-        using var gemini = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.AntigravityGemini);
-        using var geminiBitmap = gemini.ToBitmap();
-        Assert.Contains(Enumerable.Range(0, 16).Select(y => geminiBitmap.GetPixel(16, y)),
-            color => color.G > 150 && color.B < 110);
         Assert.Contains("OpenAI Codex", TrayIconRenderer.BuildTooltipText(null, AppLanguage.Pl, PrimaryQuotaSource.OpenAiCodex));
     }
+
+    [Theory]
+    [InlineData(100, 0x8291FF)]
+    [InlineData(40, 0x8291FF)]
+    [InlineData(39, 0xF59E0B)]
+    [InlineData(20, 0xF59E0B)]
+    [InlineData(19, 0xEF4444)]
+    [InlineData(1, 0xEF4444)]
+    [InlineData(0, 0x8E343A)]
+    public void Tray_WeeklyOnlyCodexRingFollowsPopupThresholds(int percent, int expected)
+    {
+        var snapshot = BlankSnapshot(Now) with { CodexWeekly = Bucket(percent, "weekly") };
+        using var icon = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.Auto);
+        using var bitmap = icon.ToBitmap();
+        Assert.Equal(expected, Rgb(bitmap, 16, 4));
+        Assert.Equal(0x8291FF, Rgb(bitmap, 16, 16));
+    }
+
+    [Fact]
+    public void Tray_EqualWarningsKeepDifferentProviderCores()
+    {
+        var snapshot = BlankSnapshot(Now) with { Gemini5h = Bucket(39, "5h"), CodexWeekly = Bucket(39, "weekly") };
+        using var gemini = TrayIconRenderer.RenderGeminiIcon(snapshot, TrayIconStyle.RingGauge);
+        using var codex = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.OpenAiCodex);
+        using var circle = gemini.ToBitmap();
+        using var diamond = codex.ToBitmap();
+        Assert.Equal(0xF59E0B, Rgb(circle, 16, 4));
+        Assert.Equal(0xF59E0B, Rgb(diamond, 16, 4));
+        // The circle extends farther along the diagonal than the diamond.
+        Assert.True(circle.GetPixel(19, 20).G > 150);
+        Assert.True(diamond.GetPixel(19, 20).B < 130);
+        using var smallCircle = new System.Drawing.Bitmap(circle, 16, 16);
+        using var smallDiamond = new System.Drawing.Bitmap(diamond, 16, 16);
+        Assert.Equal(0x30D483, Rgb(smallCircle, 8, 8));
+        Assert.Equal(0x8291FF, Rgb(smallDiamond, 8, 8));
+    }
+
+    [Fact]
+    public void Tray_DualRingsShowEachStatusAndKeepGeminiWeeklyBlock()
+    {
+        var snapshot = BlankSnapshot(Now) with
+        {
+            Codex5h = Bucket(19, "5h"), CodexWeekly = Bucket(39, "weekly"),
+            Gemini5h = Bucket(72, "5h"), GeminiWeekly = Bucket(0, "weekly")
+        };
+        using var codex = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.OpenAiCodex);
+        using var bitmap = codex.ToBitmap();
+        Assert.Equal(0xEF4444, Rgb(bitmap, 16, 4));
+        Assert.Equal(0xF59E0B, Rgb(bitmap, 16, 10));
+        Assert.Equal(0x8291FF, Rgb(bitmap, 16, 16));
+
+        using var gemini = TrayIconRenderer.RenderGeminiIcon(snapshot, TrayIconStyle.RingGauge);
+        using var blocked = gemini.ToBitmap();
+        Assert.Equal(0x39404B, Rgb(blocked, 16, 4));
+        Assert.Equal(0x8E343A, Rgb(blocked, 16, 10));
+        Assert.Equal(0x30D483, Rgb(blocked, 16, 16));
+    }
+
+    [Fact]
+    public void Tray_UnknownReadingIsNotExhausted()
+    {
+        var weekly = Bucket(0, "weekly") with { Status = QuotaStatus.Unknown };
+        var snapshot = BlankSnapshot(Now) with { CodexWeekly = weekly };
+        using var icon = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.OpenAiCodex);
+        using var bitmap = icon.ToBitmap();
+        Assert.Equal(0x39404B, Rgb(bitmap, 16, 4));
+    }
+
+    private static int Rgb(System.Drawing.Bitmap bitmap, int x, int y) => bitmap.GetPixel(x, y).ToArgb() & 0xFFFFFF;
 
     [Fact]
     public void Popup_CollapsesInactiveSectionsAndKeepsChartRangesIndependent()

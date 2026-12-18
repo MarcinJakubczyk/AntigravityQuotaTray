@@ -14,7 +14,10 @@ public static class TrayIconRenderer
     private static readonly Color CodexWeekly = Color.FromArgb(100, 137, 255);
     private static readonly Color CodexFiveHourTrack = Color.FromArgb(28, 67, 86);
     private static readonly Color CodexWeeklyTrack = Color.FromArgb(34, 45, 86);
-    private static readonly Color OuterTrack = Color.FromArgb(45, 45, 54);
+    private static readonly Color AntigravityRing = Color.FromArgb(48, 212, 131);
+    private static readonly Color CodexRing = Color.FromArgb(130, 145, 255);
+    private static readonly Color RingTrack = Color.FromArgb(57, 64, 75);
+    private static readonly Color ExhaustedTrack = Color.FromArgb(142, 52, 58);
     private static readonly Color InnerTrack = Color.FromArgb(39, 39, 46);
 
     public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style) =>
@@ -22,8 +25,9 @@ public static class TrayIconRenderer
 
     public static Icon RenderIcon(QuotaSnapshot? snapshot, TrayIconStyle style, PrimaryQuotaSource source)
     {
-        var (fiveHour, weekly) = snapshot?.GetBuckets(source) ?? default;
-        var codex = (snapshot?.ResolvePrimarySource(source) ?? source) == PrimaryQuotaSource.OpenAiCodex;
+        var resolvedSource = snapshot?.ResolvePrimarySource(source) ?? source;
+        var (fiveHour, weekly) = snapshot?.GetBuckets(resolvedSource) ?? default;
+        var codex = resolvedSource == PrimaryQuotaSource.OpenAiCodex;
         var fiveHourColor = codex ? CodexFiveHour : GetStatusColor(fiveHour?.Status ?? QuotaStatus.Unknown);
         var weeklyColor = codex ? CodexWeekly : GetStatusColor(weekly?.Status ?? QuotaStatus.Unknown);
         using var bitmap = new Bitmap(IconSize, IconSize, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -41,9 +45,7 @@ public static class TrayIconRenderer
                 DrawDualBars(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex);
                 break;
             case TrayIconStyle.RingGauge:
-                var weeklyBlocksGemini = !codex && snapshot?.ResolvePrimarySource(source) == PrimaryQuotaSource.AntigravityGemini &&
-                    weekly is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
-                DrawRingGauge(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex, weeklyBlocksGemini);
+                DrawRingGauge(g, fiveHour, weekly, resolvedSource);
                 break;
             case TrayIconStyle.NumberWithWeeklyBar:
             default:
@@ -150,38 +152,51 @@ public static class TrayIconRenderer
         DrawHorizontalBar(g, bottomRect, gw, weeklyColor, codex ? CodexWeeklyTrack : InnerTrack);
     }
 
-    private static void DrawRingGauge(Graphics g, QuotaBucket? g5, QuotaBucket? gw,
-        Color fiveHourColor, Color weeklyColor, bool codex, bool weeklyBlocksGemini)
+    private static void DrawRingGauge(Graphics g, QuotaBucket? fiveHour, QuotaBucket? weekly, PrimaryQuotaSource source)
     {
-        var outerRect = new RectangleF(3.5f, 3.5f, IconSize - 7f, IconSize - 7f);
-        var outer = g5 ?? gw;
-        var outerColor = g5 is null && gw is not null ? weeklyColor : fiveHourColor;
-        var outerTrack = !codex ? OuterTrack : g5 is null && gw is not null ? CodexWeeklyTrack : CodexFiveHourTrack;
-        using var trackPen = new Pen(outerTrack, 3.5f);
-        g.DrawArc(trackPen, outerRect, 0, 360);
-
-        if (!weeklyBlocksGemini && outer is { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
+        var codex = source == PrimaryQuotaSource.OpenAiCodex;
+        var providerColor = codex ? CodexRing : AntigravityRing;
+        var dual = fiveHour is not null && weekly is not null;
+        var weeklyBlocksGemini = dual && source == PrimaryQuotaSource.AntigravityGemini &&
+            weekly is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
+        DrawQuotaRing(g, weeklyBlocksGemini ? null : fiveHour ?? weekly, providerColor, 3.5f, 3.5f);
+        if (dual)
         {
-            var sweep = 360f * (outer.RemainingPercent / 100f);
-            using var arcPen = new Pen(outerColor, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(arcPen, outerRect, -90f, sweep);
+            DrawQuotaRing(g, weekly, providerColor, 9.5f, 2.5f);
         }
 
-        if (g5 is null || gw is null)
+        const float center = IconSize / 2f;
+        using var core = new SolidBrush(providerColor);
+        if (codex)
+        {
+            var radius = dual ? 4f : 6.5f;
+            g.FillPolygon(core, new PointF[]
+            {
+                new(center, center - radius), new(center + radius, center),
+                new(center, center + radius), new(center - radius, center)
+            });
+        }
+        else
+        {
+            var radius = dual ? 3.5f : 5.5f;
+            g.FillEllipse(core, center - radius, center - radius, radius * 2, radius * 2);
+        }
+    }
+
+    private static void DrawQuotaRing(Graphics g, QuotaBucket? bucket, Color providerColor, float inset, float width)
+    {
+        var bounds = new RectangleF(inset, inset, IconSize - 2 * inset, IconSize - 2 * inset);
+        var exhausted = bucket is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
+        using var track = new Pen(exhausted ? ExhaustedTrack : RingTrack, width);
+        g.DrawEllipse(track, bounds);
+        if (bucket is not { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
         {
             return;
         }
 
-        var innerRect = new RectangleF(9.5f, 9.5f, IconSize - 19f, IconSize - 19f);
-        using var innerTrackPen = new Pen(codex ? CodexWeeklyTrack : InnerTrack, 2.5f);
-        g.DrawArc(innerTrackPen, innerRect, 0, 360);
-
-        if (gw is { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
-        {
-            var sweepW = 360f * (gw.RemainingPercent / 100f);
-            using var innerArcPen = new Pen(weeklyColor, 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(innerArcPen, innerRect, -90f, sweepW);
-        }
+        var color = bucket.Status == QuotaStatus.Ok ? providerColor : GetStatusColor(bucket.Status);
+        using var arc = new Pen(color, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawArc(arc, bounds, -90f, 360f * bucket.RemainingPercent / 100f);
     }
 
     private static void DrawHorizontalBar(Graphics g, RectangleF rect, QuotaBucket? bucket, Color color, Color track)

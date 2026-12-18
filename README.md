@@ -12,9 +12,9 @@ Monitor **Antigravity and OpenAI Codex** quotas, prepaid credits, and active cha
 </p>
 
 <p align="center">
-  <img src="docs/tray.png" alt="System tray icons" />
+  <img src="docs/tray.png" alt="Antigravity and Codex quota icons in the system tray" />
   &nbsp;
-  <img src="docs/tray-rings.png" alt="Exhausted Gemini quota, weekly Codex quota, and a high-context session ring showing two active sessions" />
+  <img src="docs/tray-rings.png" alt="Antigravity above Codex at 72%, 39%, 12%, 0% and with separate 5h and weekly limits" />
   <img src="docs/tray-number.png" alt="Quota tray icon (5h number + weekly bar)" />
 </p>
 
@@ -51,7 +51,8 @@ Open **Session Monitor**, expand the **⋮** menu, and select the bar chart. **E
   - Use the vertical ellipsis in the quota header to reveal settings, refresh, and pinning. In either popup, click outside the menu or switch away from the window to close it.
   - **Quota settings (⚙):** set the refresh interval, providers, quota tray icons, language, hover behavior, and autostart. The settings header shows the app version. [View quota settings](docs/quota-settings.png).
   - **Reading status:** opening the quota popup requests a refresh if the last poll started at least 15 seconds ago for Antigravity or 3 seconds ago for Codex. The header shows when a refresh is running. Its dot shows the primary tray source's reading status: green for current, amber for stale, red for an Antigravity read error, and gray while waiting for data. Codex readings are considered stale after 15 minutes or after a locally inferred reset. Antigravity readings are considered stale after the configured poll interval plus 30 seconds or if a reported reset has passed.
-  - **Quota rings:** a single reported window uses the outer ring. With both windows, the outer ring shows 5h and the inner ring shows the week. An exhausted Gemini weekly quota suppresses the outer progress arc until the week resets.
+  - **Quota rings** identify Antigravity with a green circle and Codex with a blue-violet diamond. The arc shows the remaining quota in the provider's color at 40% or more, amber at 20–39% and red at 1–19%. A dim red track means 0% remaining. A gray track without an arc means no reading is available.
+  - A single reported window uses the outer ring. With both windows, the outer ring shows 5h and the inner ring shows the week. Each arc changes color independently. When Gemini runs out of weekly quota, the outer arc stays hidden until the weekly reset.
 - **Animated Session Monitor Tray Icon**
   - Optional system tray icon with 3 selectable styles: **Context fill ring**, **Context number + cache bar**, and **Recent turn cost bars**.
   - Only a uniquely matched foreground chat supplies context and cache data. On the desktop, in a new chat or without a unique match, all styles show a palm when idle and a rotating radar with an empty center during background work. Hover to inspect sessions when hover previews are enabled. [View both unfocused states at 100% scaling](docs/session-tray-idle.png).
