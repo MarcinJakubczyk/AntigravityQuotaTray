@@ -17,6 +17,8 @@ public static class TrayIconRenderer
     private static readonly Color AntigravityRing = Color.FromArgb(48, 212, 131);
     private static readonly Color CodexRing = Color.FromArgb(130, 145, 255);
     private static readonly Color RingTrack = Color.FromArgb(57, 64, 75);
+    private static readonly Color ModerateTrack = Color.FromArgb(118, 84, 37);
+    private static readonly Color LowTrack = Color.FromArgb(130, 54, 62);
     private static readonly Color ExhaustedTrack = Color.FromArgb(142, 52, 58);
     private static readonly Color InnerTrack = Color.FromArgb(39, 39, 46);
 
@@ -157,12 +159,15 @@ public static class TrayIconRenderer
         var codex = source == PrimaryQuotaSource.OpenAiCodex;
         var providerColor = codex ? CodexRing : AntigravityRing;
         var dual = fiveHour is not null && weekly is not null;
-        var weeklyBlocksGemini = dual && source == PrimaryQuotaSource.AntigravityGemini &&
-            weekly is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
-        DrawQuotaRing(g, weeklyBlocksGemini ? null : fiveHour ?? weekly, providerColor, 3.5f, 3.5f);
-        if (dual)
+        DrawQuotaRing(g, weekly ?? fiveHour, providerColor, 4f, 4.5f);
+        if (weekly is not null && fiveHour is not null)
         {
-            DrawQuotaRing(g, weekly, providerColor, 9.5f, 2.5f);
+            var weeklyBlocksGemini = source == PrimaryQuotaSource.AntigravityGemini &&
+                weekly is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
+            var innerColor = weekly.Status is QuotaStatus.Moderate or QuotaStatus.Low
+                ? (codex ? Color.FromArgb(99, 111, 190) : Color.FromArgb(53, 156, 116))
+                : providerColor;
+            DrawQuotaRing(g, weeklyBlocksGemini ? null : fiveHour, innerColor, 9.5f, 2.5f);
         }
 
         const float center = IconSize / 2f;
@@ -186,8 +191,14 @@ public static class TrayIconRenderer
     private static void DrawQuotaRing(Graphics g, QuotaBucket? bucket, Color providerColor, float inset, float width)
     {
         var bounds = new RectangleF(inset, inset, IconSize - 2 * inset, IconSize - 2 * inset);
-        var exhausted = bucket is { Status: not QuotaStatus.Unknown, RemainingPercent: 0 };
-        using var track = new Pen(exhausted ? ExhaustedTrack : RingTrack, width);
+        var trackColor = bucket switch
+        {
+            { Status: not QuotaStatus.Unknown, RemainingPercent: 0 } => ExhaustedTrack,
+            { Status: QuotaStatus.Low } => LowTrack,
+            { Status: QuotaStatus.Moderate } => ModerateTrack,
+            _ => RingTrack
+        };
+        using var track = new Pen(trackColor, width);
         g.DrawEllipse(track, bounds);
         if (bucket is not { Status: not QuotaStatus.Unknown, RemainingPercent: > 0 })
         {
