@@ -408,8 +408,8 @@ public sealed class MultiProviderTests : IDisposable
     [InlineData(40, 0x8291FF)]
     [InlineData(39, 0xF59E0B)]
     [InlineData(20, 0xF59E0B)]
-    [InlineData(19, 0xFF706B)]
-    [InlineData(1, 0xFF706B)]
+    [InlineData(19, 0xFF4038)]
+    [InlineData(1, 0xFF4038)]
     [InlineData(0, 0x4A3C45)]
     public void Tray_WeeklyOnlyCodexRingFollowsPopupThresholds(int percent, int expected)
     {
@@ -451,7 +451,7 @@ public sealed class MultiProviderTests : IDisposable
         using var bitmap = codex.ToBitmap();
         Assert.Equal(0xF59E0B, Rgb(bitmap, 16, 4));
         Assert.Equal(0x48423B, Rgb(bitmap, 4, 16));
-        Assert.Equal(0xFF706B, Rgb(bitmap, 16, 10));
+        Assert.Equal(0xFF4038, Rgb(bitmap, 16, 10));
         Assert.Equal(0x4A3C45, Rgb(bitmap, 10, 16));
         Assert.Equal(0x8291FF, Rgb(bitmap, 16, 16));
 
@@ -468,7 +468,7 @@ public sealed class MultiProviderTests : IDisposable
         var snapshot = BlankSnapshot(Now) with { Gemini5h = Bucket(100, "5h"), GeminiWeekly = Bucket(8, "weekly") };
         using var low = TrayIconRenderer.RenderGeminiIcon(snapshot, TrayIconStyle.RingGauge);
         using var before = low.ToBitmap();
-        Assert.Equal(0xFF706B, Rgb(before, 16, 4));
+        Assert.Equal(0xFF4038, Rgb(before, 16, 4));
         Assert.Equal(0x4A3C45, Rgb(before, 4, 16));
         Assert.Equal(0x359C74, Rgb(before, 16, 10));
 

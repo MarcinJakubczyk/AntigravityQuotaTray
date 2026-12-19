@@ -19,7 +19,7 @@ public static class TrayIconRenderer
     private static readonly Color RingTrack = Color.FromArgb(57, 64, 75);
     private static readonly Color ModerateTrack = Color.FromArgb(72, 66, 59);
     private static readonly Color LowTrack = Color.FromArgb(74, 60, 69);
-    private static readonly Color LowArc = Color.FromArgb(255, 112, 107);
+    private static readonly Color LowArc = Color.FromArgb(255, 64, 56);
     private static readonly Color InnerTrack = Color.FromArgb(39, 39, 46);
 
     public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style) =>
