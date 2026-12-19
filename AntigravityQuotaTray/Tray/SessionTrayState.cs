@@ -225,7 +225,7 @@ internal static class SessionTrayState
         for (var i = 0; i < count; i++)
         {
             var turn = session.Turns[session.Turns.Count - count + i];
-            costs[costs.Length - count + i] = QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model);
+            costs[costs.Length - count + i] = session.Weight(turn);
         }
 
         var peak = 0.0;

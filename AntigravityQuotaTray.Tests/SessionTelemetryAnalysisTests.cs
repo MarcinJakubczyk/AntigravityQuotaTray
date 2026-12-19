@@ -401,6 +401,58 @@ public sealed class SessionTelemetryAnalysisTests
     private static IReadOnlyList<SessionAdvice> Evaluate(ConversationSession session) =>
         new SessionCostAdvisor().Evaluate(session, QuotaCapacityCalibrator.StartingPool(session.Provider));
 
+    [Fact]
+    public void IsolatedVersionsTeachRelativeCostsAndMixedChatsShareTheRemainingBudget()
+    {
+        const string cheaper = "gpt-6.3-astra";
+        const string older = "gpt-6.2-astra";
+        var readings = new[] { Reading(-9, 0, 0), Reading(-8, 2, 0), Reading(-7, 4, 0),
+            Reading(-6, 6, 0), Reading(-5, 10, 0), Reading(-4, 14, 0), Reading(-3, 18, 0),
+            Reading(-1, 24, 0) };
+        var first = Log(AiProvider.Codex,
+            [Turn(-8, 5000, model: cheaper), Turn(-7, 10000, model: cheaper), Turn(-6, 10000, model: cheaper),
+             Turn(-5, 10000, model: older), Turn(-4, 10000, model: older), Turn(-3, 10000, model: older),
+             Turn(-1, 10000, model: cheaper, index: 1)],
+            [new(0, "Training", Now.AddMinutes(-9), Now.AddMinutes(-3)), new(1, "Shared", Now.AddMinutes(-2), Now)], readings);
+        var second = Log(AiProvider.Codex, [Turn(-8, 5000, model: cheaper), Turn(-1, 10000, model: older)])
+            with { Id = "other" };
+        var calibration = QuotaCapacityCalibrator.Analyze([first, second], [], Now);
+        var rates = calibration.Capacities[AiProvider.Codex].ModelRates!;
+        Assert.Equal(3, rates[cheaper].Samples);
+        Assert.Equal(3, rates[older].Samples);
+        var chat = SessionReceiptBuilder.Build(first, calibration, [], Now);
+        var other = SessionReceiptBuilder.Build(second, calibration, [], Now);
+        Assert.Equal(2, chat.Receipts[1].Cost.FiveHourPercent, 6);
+        Assert.Equal(4, other.TurnCosts[1].FiveHour!.Value, 6);
+        Assert.Equal(24, chat.Cost.FiveHourPercent + other.Cost.FiveHourPercent, 6);
+    }
+
+    [Fact]
+    public void RecentIsolatedDropsCanOverrideOlderPricesForTheSameModel()
+    {
+        var times = new[] { -14404, -14403, -14402, -14401, -3, -2, -1 };
+        var turns = times.Select(time => Turn(time, 10000)).ToArray();
+        var history = new List<HistoryPoint> { new(Now.AddMinutes(-14405), 100, null, null, null, null) };
+        for (int i = 0; i < 4; i++)
+            history.Add(new(Now.AddMinutes(times[i]), 96 - 4 * i, null, null, null, null));
+        history.Add(new(Now.AddMinutes(-4), 100, null, null, null, null));
+        for (int i = 4; i < 7; i++)
+            history.Add(new(Now.AddMinutes(times[i]), 98 - 2 * (i - 4), null, null, null, null));
+        var log = Log(AiProvider.Antigravity, turns);
+        var capacity = QuotaCapacityCalibrator.Analyze([log], history, Now).Capacities[AiProvider.Antigravity];
+        Assert.Equal(2, capacity.Estimate5hPercent(turns[0].Tokens, "standard"), 6);
+    }
+
+    [Fact]
+    public void MixedAndUnknownIntervalsCannotTrainModelRates()
+    {
+        var turns = Enumerable.Range(-6, 6).SelectMany(time => new[] {
+            Turn(time, 1000), Turn(time, 5000, model: time < -3 ? "other" : "unknown") }).ToArray();
+        var readings = Enumerable.Range(-7, 7).Select(time => Reading(time, 10 + time, 10 + time)).ToArray();
+        var log = Log(AiProvider.Codex, turns, quotas: readings);
+        Assert.Null(_calibrator.Calibrate([log], [])[AiProvider.Codex].ModelRates);
+    }
+
     private static SessionTelemetryLog Log(AiProvider provider, IReadOnlyList<SessionTurn> turns,
         IReadOnlyList<SessionPrompt>? prompts = null, IReadOnlyList<SessionQuotaReading>? quotas = null)
     {

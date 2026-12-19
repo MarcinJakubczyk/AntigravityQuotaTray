@@ -34,7 +34,7 @@ public sealed class QuotaCapacityCalibrator
         var creditObservations = new Dictionary<ReceiptKey, ObservedCreditCost>();
         var unattributedSessionCredits = new Dictionary<string, ObservedCreditCost>(StringComparer.OrdinalIgnoreCase);
         var capacities = new Dictionary<AiProvider, QuotaCapacityEstimate>();
-        var codex = new CodexAttribution(default, default);
+        var codex = default(CodexAttribution);
         foreach (var provider in Enum.GetValues<AiProvider>())
         {
             var providerTurns = weighted.Where(turn => turn.Provider == provider).ToArray();
@@ -42,8 +42,12 @@ public sealed class QuotaCapacityCalibrator
             var weekly = new List<double>();
             var creditRates = new List<double>();
             var basis = StartingPool(provider);
+            var latestActivity = providerTurns.LastOrDefault()?.Turn.TimestampUtc;
+            var training = new ModelTraining(now ?? latestActivity ?? DateTimeOffset.UtcNow);
             if (provider == AiProvider.Antigravity)
             {
+                AddHistorySamples(points, providerTurns, [], [], [], training);
+                basis = training.Apply(basis, providerTurns);
                 AddHistorySamples(points, providerTurns, fiveHour, weekly, observations);
                 AddCreditSamples(points, providerTurns, creditRates, creditObservations, unattributedSessionCredits, turnCredits);
             }
@@ -55,21 +59,27 @@ public sealed class QuotaCapacityCalibrator
                 var quotas = readings.TakeWhile(quota => (quota.FiveHour is null) == (current?.FiveHour is null) &&
                     (quota.Weekly is null) == (current?.Weekly is null) &&
                     (current?.PlanType is null || quota.PlanType is null || quota.PlanType == current.PlanType)).ToArray();
+                // Learn across completed windows of the same plan. Attribution below stays in the current window.
+                AddSamples(quotas.Select(q => ToPoint(q.TimestampUtc, q.FiveHour)), providerTurns,
+                    TimeSpan.FromHours(5), [], [], false, training);
+                AddSamples(quotas.Select(q => ToPoint(q.TimestampUtc, q.Weekly)), providerTurns,
+                    TimeSpan.FromDays(7), [], [], true, training);
+                basis = training.Apply(basis, providerTurns);
                 var transition = readings.Skip(quotas.Length).FirstOrDefault()?.TimestampUtc;
                 codex = new CodexAttribution(
                     AnalyzeCodexWindow(quotas, quota => quota.FiveHour, providerTurns, TimeSpan.FromHours(5),
-                        transition, now, fiveHour, observations, basis.Estimated5hPoolWeightedTokens, weekly: false),
+                        transition, now, fiveHour, observations, basis.Estimated5hPoolWeightedTokens, training, weekly: false),
                     AnalyzeCodexWindow(quotas, quota => quota.Weekly, providerTurns, TimeSpan.FromDays(7),
-                        transition, now, weekly, observations, basis.EstimatedWeeklyPoolWeightedTokens, weekly: true));
+                        transition, now, weekly, observations, basis.EstimatedWeeklyPoolWeightedTokens, training, weekly: true), basis);
             }
 
             capacities[provider] = new QuotaCapacityEstimate(provider,
-                Median(fiveHour, basis.Estimated5hPoolWeightedTokens),
-                Median(weekly, basis.EstimatedWeeklyPoolWeightedTokens),
+                training.Pool(false, fiveHour, basis.Estimated5hPoolWeightedTokens),
+                training.Pool(true, weekly, basis.EstimatedWeeklyPoolWeightedTokens),
                 fiveHour.Count,
                 weekly.Count,
                 Median(creditRates, basis.EstimatedWeightedTokensPerCredit),
-                creditRates.Count);
+                creditRates.Count) { ModelRates = basis.ModelRates };
         }
 
         return new Calibration(new System.Collections.ObjectModel.ReadOnlyDictionary<AiProvider, QuotaCapacityEstimate>(capacities),
@@ -79,7 +89,7 @@ public sealed class QuotaCapacityCalibrator
     private static WindowAttribution AnalyzeCodexWindow(SessionQuotaReading[] readings,
         Func<SessionQuotaReading, QuotaBucket?> bucket, WeightedTurn[] turns, TimeSpan duration,
         DateTimeOffset? transition, DateTimeOffset? now, List<double> pools, Dictionary<ReceiptKey, ObservedCost> observations,
-        double fallback, bool weekly)
+        double fallback, ModelTraining training, bool weekly)
     {
         var points = readings.Select(reading => ToPoint(reading.TimestampUtc, bucket(reading))).OfType<SamplePoint>().ToArray();
         if (points.Length == 0)
@@ -110,28 +120,29 @@ public sealed class QuotaCapacityCalibrator
         // Share only the part of the provider's total that wasn't already linked to a specific prompt.
         var budget = Math.Max(0, 100 - latest.Remaining - measured.Percent);
         var unattributed = Math.Max(0, windowTurns.Sum(turn => turn.Weight) - measured.Weight);
-        var rate = unattributed > 0 ? Math.Min(100 / Median(pools, fallback), budget / unattributed) : 0;
+        var rate = unattributed > 0 ? Math.Min(100 / training.Pool(weekly, pools, fallback), budget / unattributed) : 0;
         return new WindowAttribution(from, latest.Timestamp, rate);
     }
 
     private static void AddHistorySamples(HistoryPoint[] history, WeightedTurn[] turns, List<double> fiveHour,
-        List<double> weekly, Dictionary<ReceiptKey, ObservedCost> observations)
+        List<double> weekly, Dictionary<ReceiptKey, ObservedCost> observations, ModelTraining? training = null)
     {
         var gemini = turns.Where(turn => !IsClaude(turn.Turn.Model)).ToArray();
         var claude = turns.Where(turn => IsClaude(turn.Turn.Model)).ToArray();
         AddSamples(history.Select(p => ToPoint(p.T, p.G5, p.Gemini5hResetUtc)), gemini, TimeSpan.FromHours(5),
-            fiveHour, observations, weekly: false);
+            fiveHour, observations, false, training);
         AddSamples(history.Select(p => ToPoint(p.T, p.C5, p.Claude5hResetUtc)), claude, TimeSpan.FromHours(5),
-            fiveHour, observations, weekly: false);
+            fiveHour, observations, false, training);
         AddSamples(history.Select(p => ToPoint(p.T, p.Gw, p.GeminiWeeklyResetUtc)), gemini, TimeSpan.FromDays(7),
-            weekly, observations, weekly: true);
+            weekly, observations, true, training);
         AddSamples(history.Select(p => ToPoint(p.T, p.Cw, p.ClaudeWeeklyResetUtc)), claude, TimeSpan.FromDays(7),
-            weekly, observations, weekly: true);
+            weekly, observations, true, training);
     }
 
     internal static bool IsClaude(string? model) =>
         ModelNameFormatter.Parse(model).FamilyKey.StartsWith("claude-", StringComparison.Ordinal) ||
-        model?.StartsWith("claude", StringComparison.OrdinalIgnoreCase) == true;
+        model?.StartsWith("claude", StringComparison.OrdinalIgnoreCase) == true ||
+        model?.Contains("gpt", StringComparison.OrdinalIgnoreCase) == true;
 
     internal static bool IsFamilyExhausted(HistoryPoint point, bool isClaude) =>
         isClaude ? (point.C5 == 0 || point.Cw == 0) : (point.G5 == 0 || point.Gw == 0);
@@ -285,7 +296,7 @@ public sealed class QuotaCapacityCalibrator
             bucket.HasResetTime ? bucket.ResetUtc : null);
 
     private static (double Percent, double Weight) AddSamples(IEnumerable<SamplePoint?> points, WeightedTurn[] turns, TimeSpan window,
-        List<double> pools, Dictionary<ReceiptKey, ObservedCost> observations, bool weekly)
+        List<double> pools, Dictionary<ReceiptKey, ObservedCost> observations, bool weekly, ModelTraining? training = null)
     {
         SamplePoint? anchor = null;
         var first = 0;
@@ -321,11 +332,14 @@ public sealed class QuotaCapacityCalibrator
                 continue;
             }
 
+            var model = turns.Length > first ? turns[first].Turn.Model?.Trim() : null;
             var weight = 0.0;
             var receipt = turns.Length > first ? turns[first].Receipt : null;
             for (var i = first; i < last; i++)
             {
                 weight += turns[i].Weight;
+                if (training != null && !string.Equals(model, turns[i].Turn.Model?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    model = null;
                 if (receipt != turns[i].Receipt)
                 {
                     receipt = null;
@@ -334,9 +348,15 @@ public sealed class QuotaCapacityCalibrator
 
             if (weight > 0)
             {
-                pools.Add(100 * weight / drop);
+                if (training != null)
+                {
+                    if (end.Remaining > 0 && end.Timestamp - start.Timestamp <= TimeSpan.FromMinutes(30))
+                        training.Add(model, end.Timestamp, weekly, weight, drop);
+                }
+                else
+                    pools.Add(100 * weight / drop);
                 // Provider readings can only be attributed directly if one prompt owns the interval.
-                if (receipt is { } key)
+                if (training == null && receipt is { } key)
                 {
                     observedPercent += drop;
                     observedWeight += weight;
@@ -352,6 +372,67 @@ public sealed class QuotaCapacityCalibrator
         }
 
         return (observedPercent, observedWeight);
+    }
+
+    private sealed class ModelTraining(DateTimeOffset now)
+    {
+        private sealed record Sample(string Model, bool Weekly, double Rate, double Support);
+        private readonly List<Sample> samples = [];
+        private readonly Dictionary<bool, double> referencePools = [];
+
+        // Re-fitting the pool to old turns with today's multiplier would cancel a price change.
+        public double Pool(bool weekly, List<double> pools, double fallback) =>
+            pools.Count > 0 && referencePools.TryGetValue(weekly, out var reference)
+                ? reference : Median(pools, fallback);
+
+        public void Add(string? model, DateTimeOffset time, bool weekly, double weight, double drop)
+        {
+            if (string.IsNullOrWhiteSpace(model) || model.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            // Limit the influence of a single large drop. Evidence halves every three days.
+            var freshness = Math.Pow(0.5, Math.Max(0, (now - time).TotalDays) / 3);
+            samples.Add(new(model, weekly, drop / weight, freshness * Math.Min(drop, 2)));
+        }
+
+        public QuotaCapacityEstimate Apply(QuotaCapacityEstimate basis, WeightedTurn[] turns)
+        {
+            var rates = new Dictionary<string, ModelCalibration>(StringComparer.OrdinalIgnoreCase);
+            foreach (var window in samples.GroupBy(sample => sample.Weekly))
+            {
+                // Both counters measure the same work. Use the better supported one for each model.
+                var reference = Median(window.Select(sample => sample.Rate).ToList(), 1);
+                foreach (var group in window.GroupBy(sample => sample.Model, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (group.Count() < 3) continue;
+                    var support = group.Sum(sample => sample.Support);
+                    // Five effective percentage points give full weight to the measured ratio.
+                    var confidence = Math.Min(1, support / 5);
+                    if (rates.TryGetValue(group.Key, out var previous) && previous.Confidence >= confidence)
+                        continue;
+
+                    double cumulative = 0;
+                    foreach (var sample in group.OrderBy(sample => sample.Rate))
+                    {
+                        cumulative += sample.Support;
+                        if (cumulative < support / 2) continue;
+                        referencePools[window.Key] = 100 / reference;
+                        var ratio = Math.Clamp(sample.Rate / reference, 0.1, 10);
+                        rates[group.Key] = new(Math.Pow(ratio, confidence), group.Count(), confidence);
+                        break;
+                    }
+                }
+            }
+
+            if (rates.Count == 0) return basis;
+            var calibrated = basis with { ModelRates = rates };
+            for (var i = 0; i < turns.Length; i++)
+            {
+                var turn = turns[i].Turn;
+                turns[i] = turns[i] with { Weight = calibrated.Weight(turn.Tokens, turn.Model) };
+            }
+            return calibrated;
+        }
     }
 
     private static double Median(List<double> values, double fallback)
@@ -396,14 +477,14 @@ public sealed class QuotaCapacityCalibrator
         internal bool Contains(DateTimeOffset time) => Through != default && time >= From && time <= Through;
     }
 
-    internal readonly record struct CodexAttribution(WindowAttribution FiveHour, WindowAttribution Weekly)
+    internal readonly record struct CodexAttribution(WindowAttribution FiveHour, WindowAttribution Weekly, QuotaCapacityEstimate Basis)
     {
         internal QuotaWeights Weights(IEnumerable<SessionTurn> turns)
         {
             double fiveHour = 0, weekly = 0;
             foreach (var turn in turns)
             {
-                var weight = QuotaCapacityEstimate.WeightTokens(AiProvider.Codex, turn.Tokens, turn.Model);
+                var weight = Basis.Weight(turn.Tokens, turn.Model);
                 if (FiveHour.Contains(turn.TimestampUtc)) fiveHour += weight;
                 if (Weekly.Contains(turn.TimestampUtc)) weekly += weight;
             }

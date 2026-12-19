@@ -95,7 +95,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             _costs = _turns.Select(turn =>
             {
                 if (_provider == AiProvider.Codex) return default;
-                var cost = capacity.Estimate(QuotaCapacityEstimate.WeightTokens(_provider, turn.Tokens, turn.Model));
+                var cost = capacity.Estimate(capacity.Weight(turn.Tokens, turn.Model));
                 return new TurnCost(cost.FiveHourPercent, cost.WeeklyPercent);
             }).ToArray();
         }

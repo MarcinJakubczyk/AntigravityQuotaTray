@@ -222,7 +222,7 @@ internal static class SessionPopupState
                          .Where(turn => turn.TimestampUtc >= cutoff && turn.TimestampUtc <= snapshot.TimestampUtc))
             {
                 tokens += turn.Tokens;
-                weighted += QuotaCapacityEstimate.WeightTokens(provider, turn.Tokens, turn.Model);
+                weighted += capacity.Weight(turn.Tokens, turn.Model);
             }
 
             return new WindowUsage(provider, tokens, capacity.Estimate(weighted));
@@ -234,9 +234,9 @@ internal static class SessionPopupState
         double fresh = 0, cache = 0, output = 0;
         foreach (var turn in session.Turns)
         {
-            fresh += QuotaCapacityEstimate.WeightTokens(session.Provider, new(turn.Tokens.Fresh, 0, 0), turn.Model);
-            cache += QuotaCapacityEstimate.WeightTokens(session.Provider, new(0, turn.Tokens.Cache, 0), turn.Model);
-            output += QuotaCapacityEstimate.WeightTokens(session.Provider, new(0, 0, turn.Tokens.Out), turn.Model);
+            fresh += capacity.Weight(new(turn.Tokens.Fresh, 0, 0), turn.Model);
+            cache += capacity.Weight(new(0, turn.Tokens.Cache, 0), turn.Model);
+            output += capacity.Weight(new(0, 0, turn.Tokens.Out), turn.Model);
         }
 
         return [capacity.Estimate(fresh), capacity.Estimate(cache), capacity.Estimate(output), session.Cost];

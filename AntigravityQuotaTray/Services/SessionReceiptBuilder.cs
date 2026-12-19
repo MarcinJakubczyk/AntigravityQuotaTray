@@ -10,7 +10,7 @@ internal static class SessionReceiptBuilder
     {
         var estimate = calibration.Capacities[log.Provider];
         var turnsByPrompt = log.Turns.ToLookup(turn => turn.PromptIndex);
-        var (sessionTokens, sessionWeight) = Sum(log.Turns, log.Provider);
+        var (sessionTokens, sessionWeight) = Sum(log.Turns, estimate);
         var isCodex = log.Provider == AiProvider.Codex;
         var promptIndices = log.Prompts.Select(prompt => prompt.Index).ToHashSet();
         var unattributed = log.Turns.Where(turn => turn.PromptIndex is not { } index || !promptIndices.Contains(index));
@@ -18,13 +18,13 @@ internal static class SessionReceiptBuilder
             ? unattributedCredits.Combine(estimate)
             : default;
         var sessionCost = isCodex ? calibration.Codex.Cost(calibration.Codex.Weights(unattributed), default) :
-            estimate.Estimate(Math.Max(0, Sum(unattributed, log.Provider).Weight - sessionPrepaid.CreditWeight));
+            estimate.Estimate(Math.Max(0, Sum(unattributed, estimate).Weight - sessionPrepaid.CreditWeight));
         var receipts = new List<UserPromptReceipt>(log.Prompts.Count);
 
         foreach (var prompt in log.Prompts)
         {
             var turns = turnsByPrompt[prompt.Index].ToArray();
-            var (tokens, weight) = Sum(turns, log.Provider);
+            var (tokens, weight) = Sum(turns, estimate);
             var observed = calibration.Observations.GetValueOrDefault(new ReceiptKey(log.Provider, log.Id, prompt.Index));
             QuotaWeights? quotaWeights = isCodex ? calibration.Codex.Weights(turns) : null;
             var prepaid = !isCodex && calibration.CreditObservations.TryGetValue(new ReceiptKey(log.Provider, log.Id, prompt.Index), out var observedCredits)
@@ -56,7 +56,7 @@ internal static class SessionReceiptBuilder
         var byIndex = receipts.ToDictionary(receipt => receipt.Prompt.Index);
         TurnCost EstimateTurn(SessionTurn turn)
         {
-            var weight = QuotaCapacityEstimate.WeightTokens(log.Provider, turn.Tokens, turn.Model);
+            var weight = estimate.Weight(turn.Tokens, turn.Model);
             if (!isCodex && calibration.TurnCredits.TryGetValue(turn, out var credits))
             {
                 return new(null, null, credits > 0 ? credits : estimate.EstimateCredits(weight));
@@ -87,18 +87,19 @@ internal static class SessionReceiptBuilder
         {
             QuotaWeights = isCodex ? calibration.Codex.Weights(log.Turns) : null,
             PrepaidCredits = sessionPrepaid,
+            Capacity = estimate,
             TurnCosts = log.Turns.Select(EstimateTurn).ToArray()
         };
     }
 
-    private static (SessionTokenUsage Tokens, double Weight) Sum(IEnumerable<SessionTurn> turns, AiProvider provider)
+    private static (SessionTokenUsage Tokens, double Weight) Sum(IEnumerable<SessionTurn> turns, QuotaCapacityEstimate estimate)
     {
         var tokens = new SessionTokenUsage();
         var weight = 0.0;
         foreach (var turn in turns)
         {
             tokens += turn.Tokens;
-            weight += QuotaCapacityEstimate.WeightTokens(provider, turn.Tokens, turn.Model);
+            weight += estimate.Weight(turn.Tokens, turn.Model);
         }
 
         return (tokens, weight);

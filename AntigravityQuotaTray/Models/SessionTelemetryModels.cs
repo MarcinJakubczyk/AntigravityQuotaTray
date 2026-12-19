@@ -35,6 +35,8 @@ public readonly record struct PrepaidCreditCost(
 
 internal readonly record struct QuotaWeights(double FiveHour, double Weekly);
 
+internal sealed record ModelCalibration(double Multiplier, int Samples, double Confidence);
+
 public sealed record QuotaCapacityEstimate(
     AiProvider Provider,
     double Estimated5hPoolWeightedTokens,
@@ -50,16 +52,25 @@ public sealed record QuotaCapacityEstimate(
         EstimatedWeightedTokensPerCredit > 0 ? weightedTokens / EstimatedWeightedTokensPerCredit : 0;
 
     public double Estimate5hPercent(SessionTokenUsage tokens, string? model) =>
-        Estimate(WeightTokens(Provider, tokens, model)).FiveHourPercent;
+        Estimate(Weight(tokens, model)).FiveHourPercent;
 
     public double EstimateWeeklyPercent(SessionTokenUsage tokens, string? model) =>
-        Estimate(WeightTokens(Provider, tokens, model)).WeeklyPercent;
+        Estimate(Weight(tokens, model)).WeeklyPercent;
 
     public QuotaCost Estimate(double weightedTokens) =>
         new(100 * weightedTokens / Estimated5hPoolWeightedTokens, 100 * weightedTokens / EstimatedWeeklyPoolWeightedTokens);
 
     public string ReferenceSummary => FormattableString.Invariant(
         $"{Provider}: 5h {Estimated5hPoolWeightedTokens:N0} weighted tokens ({FiveHourSampleCount} samples), weekly {EstimatedWeeklyPoolWeightedTokens:N0} weighted tokens ({WeeklySampleCount} samples).");
+
+    internal IReadOnlyDictionary<string, ModelCalibration>? ModelRates { get; init; }
+
+    internal double Weight(SessionTokenUsage tokens, string? model)
+    {
+        var baseline = WeightTokens(Provider, tokens, model);
+        return model != null && ModelRates != null && ModelRates.TryGetValue(model.Trim(), out var rate)
+            ? baseline * rate.Multiplier : baseline;
+    }
 
     // These relative weights are estimation inputs. Quota observations calibrate the pools.
     public static double WeightTokens(AiProvider provider, SessionTokenUsage tokens, string? model)
@@ -177,6 +188,11 @@ public sealed record ConversationSession(
     public AiProvider Provider => Log.Provider;
     public string Id => Log.Id;
     public string Title => Log.Title;
+    internal QuotaCapacityEstimate? Capacity { get; init; }
+
+    internal double Weight(SessionTurn turn) => Capacity?.Weight(turn.Tokens, turn.Model)
+        ?? QuotaCapacityEstimate.WeightTokens(Provider, turn.Tokens, turn.Model);
+
     internal IReadOnlyList<TurnCost> TurnCosts { get; init; } = [];
     public IReadOnlyList<SessionTurn> Turns => Log.Turns;
     public DateTimeOffset LastActivityUtc => Log.LastActivityUtc;

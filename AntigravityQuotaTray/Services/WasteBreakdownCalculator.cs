@@ -18,7 +18,8 @@ public sealed class WasteBreakdownCalculator
         IReadOnlyDictionary<AiProvider, QuotaCapacityEstimate> capacities)
     {
         var cutoff = now - WindowLength(window);
-        var usage = sessions.SelectMany(session => Classify(session, cutoff, now)).ToArray();
+        var usage = sessions.SelectMany(session => Classify(session, cutoff, now,
+            capacities.GetValueOrDefault(session.Provider) ?? QuotaCapacityCalibrator.StartingPool(session.Provider))).ToArray();
         var total = usage.Sum(entry => entry.Weight);
         return new WasteBreakdown(
             Summarize(usage, entry => entry.Category, total, capacities),
@@ -35,7 +36,8 @@ public sealed class WasteBreakdownCalculator
         _ => throw new ArgumentOutOfRangeException(nameof(window))
     });
 
-    private static IEnumerable<Usage> Classify(SessionTelemetryLog session, DateTimeOffset start, DateTimeOffset end)
+    private static IEnumerable<Usage> Classify(SessionTelemetryLog session, DateTimeOffset start, DateTimeOffset end,
+        QuotaCapacityEstimate capacity)
     {
         var indexed = session.Turns.Where(turn => turn.TimestampUtc <= end).ToArray();
         var size = ClassifyWeight(indexed.Sum(turn => turn.Tokens.Total));
@@ -49,7 +51,7 @@ public sealed class WasteBreakdownCalculator
                 step++;
                 promptStartContext ??= turn.Tokens.Context;
                 loop |= SessionReceiptBuilder.HasToolsOrHighEffort(turn);
-                var weight = QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model);
+                var weight = capacity.Weight(turn.Tokens, turn.Model);
                 if (turn.TimestampUtc >= start && weight > 0)
                 {
                     var longLoop = step > SessionAnalysisRules.WasteLoopThreshold && loop;

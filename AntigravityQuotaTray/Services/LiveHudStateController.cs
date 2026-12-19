@@ -307,7 +307,7 @@ public sealed class LiveHudStateController
         // 1. Cache bust (model switch / reload without cache)
         if (interactive && lastTurn is { CacheBust: true } && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
         {
-            var bustWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, lastTurn.Tokens, lastTurn.Model);
+            var bustWeight = capacity.Weight(lastTurn.Tokens, lastTurn.Model);
             target.Add(new LiveHudNotification(
                 EventKey: $"bust:{session.Provider}:{session.Id}:{lastTurn.TimestampUtc.ToUnixTimeSeconds()}",
                 Kind: LiveHudKind.CacheBust,
@@ -516,8 +516,8 @@ public sealed class LiveHudStateController
 
     private static QuotaCost EstimateColdReloadSavings(ConversationSession session, QuotaCapacityEstimate capacity)
     {
-        var freshWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, new SessionTokenUsage(session.ContextTokens, 0, 0), session.Log.CurrentModel);
-        var warmWeight = QuotaCapacityEstimate.WeightTokens(session.Provider, new SessionTokenUsage(0, session.ContextTokens, 0), session.Log.CurrentModel);
+        var freshWeight = capacity.Weight(new SessionTokenUsage(session.ContextTokens, 0, 0), session.Log.CurrentModel);
+        var warmWeight = capacity.Weight(new SessionTokenUsage(0, session.ContextTokens, 0), session.Log.CurrentModel);
         return capacity.Estimate(Math.Max(0, freshWeight - warmWeight));
     }
 

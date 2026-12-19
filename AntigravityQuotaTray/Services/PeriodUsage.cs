@@ -66,7 +66,7 @@ internal sealed class PeriodUsage
     }
 
     internal static Pool Group(AiProvider provider, string? model) => provider == AiProvider.Codex ? Pool.Codex :
-        QuotaCapacityCalibrator.IsClaude(model) || model?.Contains("gpt", StringComparison.OrdinalIgnoreCase) == true
+        QuotaCapacityCalibrator.IsClaude(model)
             ? Pool.Claude : Pool.Gemini;
 
     // Distribute each receipt over its actual events, preserving observed cost and model weighting.
@@ -78,7 +78,7 @@ internal sealed class PeriodUsage
             var cost = group.Key is int index ? receipts[index].Cost : new QuotaCost(
                 chat.Cost.FiveHourPercent - chat.Receipts.Sum(r => r.Cost.FiveHourPercent),
                 chat.Cost.WeeklyPercent - chat.Receipts.Sum(r => r.Cost.WeeklyPercent));
-            var weighted = group.Select(t => (Turn: t, Weight: QuotaCapacityEstimate.WeightTokens(chat.Provider, t.Tokens, t.Model))).ToArray();
+            var weighted = group.Select(t => (Turn: t, Weight: chat.Weight(t))).ToArray();
             double sum = weighted.Sum(t => t.Weight);
             foreach (var (turn, weight) in weighted)
             {

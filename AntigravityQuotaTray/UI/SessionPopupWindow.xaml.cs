@@ -821,7 +821,7 @@ public partial class SessionPopupWindow : Window
         {
             var creditWeight = session.Log.Turns.Where(turn => turn.TimestampUtc > reading.TimestampUtc &&
                     QuotaCapacityCalibrator.IsFamilyExhausted(reading, QuotaCapacityCalibrator.IsClaude(turn.Model)))
-                .Sum(turn => QuotaCapacityEstimate.WeightTokens(session.Provider, turn.Tokens, turn.Model));
+                .Sum(turn => session.Weight(turn));
             var capacity = SessionPopupState.Capacity(_snapshot, session.Provider);
             prepaid = new PrepaidCreditCost(capacity.EstimateCredits(creditWeight), CreditWeight: creditWeight);
             if (prepaid.HasUsage)

@@ -22,7 +22,7 @@ public sealed class SessionCostAdvisor
         var latest = session.Turns.LastOrDefault();
         if (latest is not null)
         {
-            var turnCost = capacity.Estimate(QuotaCapacityEstimate.WeightTokens(session.Provider, latest.Tokens, latest.Model));
+            var turnCost = capacity.Estimate(capacity.Weight(latest.Tokens, latest.Model));
             if (latest.CacheBust)
             {
                 advice.Add(new SessionAdvice(SessionAdviceKind.ModelSwitch,
@@ -82,8 +82,8 @@ public sealed class SessionCostAdvisor
         var model = session.Log.CurrentModel;
         var cold = new SessionTokenUsage(context, 0, 0);
         var hot = new SessionTokenUsage(0, context, 0);
-        var difference = QuotaCapacityEstimate.WeightTokens(session.Provider, cold, model) -
-            QuotaCapacityEstimate.WeightTokens(session.Provider, hot, model);
+        var difference = capacity.Weight(cold, model) -
+            capacity.Weight(hot, model);
         return capacity.Estimate(difference);
     }
 }
