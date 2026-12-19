@@ -17,9 +17,9 @@ public static class TrayIconRenderer
     private static readonly Color AntigravityRing = Color.FromArgb(48, 212, 131);
     private static readonly Color CodexRing = Color.FromArgb(130, 145, 255);
     private static readonly Color RingTrack = Color.FromArgb(57, 64, 75);
-    private static readonly Color ModerateTrack = Color.FromArgb(118, 84, 37);
-    private static readonly Color LowTrack = Color.FromArgb(130, 54, 62);
-    private static readonly Color ExhaustedTrack = Color.FromArgb(142, 52, 58);
+    private static readonly Color ModerateTrack = Color.FromArgb(72, 66, 59);
+    private static readonly Color LowTrack = Color.FromArgb(74, 60, 69);
+    private static readonly Color LowArc = Color.FromArgb(255, 112, 107);
     private static readonly Color InnerTrack = Color.FromArgb(39, 39, 46);
 
     public static Icon RenderGeminiIcon(QuotaSnapshot? snapshot, TrayIconStyle style) =>
@@ -191,11 +191,10 @@ public static class TrayIconRenderer
     private static void DrawQuotaRing(Graphics g, QuotaBucket? bucket, Color providerColor, float inset, float width)
     {
         var bounds = new RectangleF(inset, inset, IconSize - 2 * inset, IconSize - 2 * inset);
-        var trackColor = bucket switch
+        var trackColor = bucket?.Status switch
         {
-            { Status: not QuotaStatus.Unknown, RemainingPercent: 0 } => ExhaustedTrack,
-            { Status: QuotaStatus.Low } => LowTrack,
-            { Status: QuotaStatus.Moderate } => ModerateTrack,
+            QuotaStatus.Low => LowTrack,
+            QuotaStatus.Moderate => ModerateTrack,
             _ => RingTrack
         };
         using var track = new Pen(trackColor, width);
@@ -205,7 +204,12 @@ public static class TrayIconRenderer
             return;
         }
 
-        var color = bucket.Status == QuotaStatus.Ok ? providerColor : GetStatusColor(bucket.Status);
+        var color = bucket.Status switch
+        {
+            QuotaStatus.Ok => providerColor,
+            QuotaStatus.Low => LowArc,
+            _ => GetStatusColor(bucket.Status)
+        };
         using var arc = new Pen(color, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawArc(arc, bounds, -90f, 360f * bucket.RemainingPercent / 100f);
     }

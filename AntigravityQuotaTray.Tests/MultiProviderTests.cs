@@ -408,9 +408,9 @@ public sealed class MultiProviderTests : IDisposable
     [InlineData(40, 0x8291FF)]
     [InlineData(39, 0xF59E0B)]
     [InlineData(20, 0xF59E0B)]
-    [InlineData(19, 0xEF4444)]
-    [InlineData(1, 0xEF4444)]
-    [InlineData(0, 0x8E343A)]
+    [InlineData(19, 0xFF706B)]
+    [InlineData(1, 0xFF706B)]
+    [InlineData(0, 0x4A3C45)]
     public void Tray_WeeklyOnlyCodexRingFollowsPopupThresholds(int percent, int expected)
     {
         var snapshot = BlankSnapshot(Now) with { CodexWeekly = Bucket(percent, "weekly") };
@@ -450,14 +450,14 @@ public sealed class MultiProviderTests : IDisposable
         using var codex = TrayIconRenderer.RenderIcon(snapshot, TrayIconStyle.RingGauge, PrimaryQuotaSource.OpenAiCodex);
         using var bitmap = codex.ToBitmap();
         Assert.Equal(0xF59E0B, Rgb(bitmap, 16, 4));
-        Assert.Equal(0x765425, Rgb(bitmap, 4, 16));
-        Assert.Equal(0xEF4444, Rgb(bitmap, 16, 10));
-        Assert.Equal(0x82363E, Rgb(bitmap, 10, 16));
+        Assert.Equal(0x48423B, Rgb(bitmap, 4, 16));
+        Assert.Equal(0xFF706B, Rgb(bitmap, 16, 10));
+        Assert.Equal(0x4A3C45, Rgb(bitmap, 10, 16));
         Assert.Equal(0x8291FF, Rgb(bitmap, 16, 16));
 
         using var gemini = TrayIconRenderer.RenderGeminiIcon(snapshot, TrayIconStyle.RingGauge);
         using var blocked = gemini.ToBitmap();
-        Assert.Equal(0x8E343A, Rgb(blocked, 16, 4));
+        Assert.Equal(0x4A3C45, Rgb(blocked, 16, 4));
         Assert.Equal(0x39404B, Rgb(blocked, 16, 10));
         Assert.Equal(0x30D483, Rgb(blocked, 16, 16));
     }
@@ -468,8 +468,8 @@ public sealed class MultiProviderTests : IDisposable
         var snapshot = BlankSnapshot(Now) with { Gemini5h = Bucket(100, "5h"), GeminiWeekly = Bucket(8, "weekly") };
         using var low = TrayIconRenderer.RenderGeminiIcon(snapshot, TrayIconStyle.RingGauge);
         using var before = low.ToBitmap();
-        Assert.Equal(0xEF4444, Rgb(before, 16, 4));
-        Assert.Equal(0x82363E, Rgb(before, 4, 16));
+        Assert.Equal(0xFF706B, Rgb(before, 16, 4));
+        Assert.Equal(0x4A3C45, Rgb(before, 4, 16));
         Assert.Equal(0x359C74, Rgb(before, 16, 10));
 
         using var reset = TrayIconRenderer.RenderGeminiIcon(
