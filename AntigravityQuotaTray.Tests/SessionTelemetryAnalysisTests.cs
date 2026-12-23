@@ -223,16 +223,18 @@ public sealed class SessionTelemetryAnalysisTests
 
     [Theory]
     [InlineData(0, CacheWarmthState.Hot, SessionAdviceKind.CacheHot)]
-    [InlineData(240, CacheWarmthState.Hot, SessionAdviceKind.CacheHot)]
+    [InlineData(179, CacheWarmthState.Hot, SessionAdviceKind.CacheHot)]
+    [InlineData(180, CacheWarmthState.Warm, SessionAdviceKind.CacheHot)]
     [InlineData(241, CacheWarmthState.Cooling, SessionAdviceKind.CacheCooling)]
-    [InlineData(330, CacheWarmthState.Cooling, SessionAdviceKind.CacheCooling)]
+    [InlineData(330, CacheWarmthState.Cold, SessionAdviceKind.CacheCold)]
     [InlineData(331, CacheWarmthState.Cold, SessionAdviceKind.CacheCold)]
     public void CoachTracksCachePhasesWithTokenAndQuotaEstimates(int elapsed, CacheWarmthState warmth, SessionAdviceKind kind)
     {
         var log = Log(AiProvider.Codex, [Turn(0, 25_000)]);
         var session = Project(log, Now.AddSeconds(elapsed));
         Assert.Equal(warmth, session.CacheWarmth);
-        Assert.Equal(TimeSpan.FromSeconds(Math.Max(0, 330 - elapsed)), session.CacheTtl);
+        var next = elapsed < 180 ? 180 : elapsed < 240 ? 240 : 330;
+        Assert.Equal(TimeSpan.FromSeconds(Math.Max(0, next - elapsed)), session.CacheTtl);
         var advice = Assert.Single(Evaluate(session));
         Assert.Equal(kind, advice.Kind);
         Assert.Equal(25_000, advice.Tokens.Fresh);

@@ -52,7 +52,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
             Assert.Equal(SessionRunState.RunningTools, running.RunState);
             Assert.Equal("run_command", Assert.Single(Assert.Single(running.Turns).ToolCalls!));
             Assert.Equal(CacheWarmthState.Hot, running.CacheWarmth);
-            Assert.Equal(TimeSpan.FromMinutes(5.5), running.CacheTtl);
+            Assert.Equal(CacheProfile.Default.HotEnd, running.CacheTtl);
             Assert.Equal(new FileInfo(path).Length, running.Log.LastByteOffset);
         }
 
@@ -254,7 +254,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         var first = Assert.Single(monitor.Refresh().Sessions);
         Assert.Equal(SessionRunState.RunningTools, first.RunState);
         Assert.Equal(CacheWarmthState.Hot, first.CacheWarmth);
-        Assert.Equal(TimeSpan.FromMinutes(5.5), first.CacheTtl);
+        Assert.Equal(CacheProfile.Default.HotEnd, first.CacheTtl);
         var receipt = Assert.Single(first.Receipts);
         Assert.Equal(1, receipt.StepCount);
         Assert.Equal(new SessionTokenUsage(10_000, 20_000, 100, 50), receipt.Tokens);
@@ -267,7 +267,7 @@ public sealed class SessionTelemetryReaderTests : IDisposable
         Assert.Equal(receipt.Tokens, Assert.Single(second.Receipts).Tokens);
         Assert.Single(second.Turns);
         Assert.Single(second.Log.QuotaReadings);
-        Assert.Equal(TimeSpan.FromMinutes(5.5) - TimeSpan.FromSeconds(1), second.CacheTtl);
+        Assert.Equal(CacheProfile.Default.HotEnd - TimeSpan.FromSeconds(1), second.CacheTtl);
     }
 
     [Fact]

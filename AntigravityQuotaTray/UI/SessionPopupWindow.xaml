@@ -52,6 +52,9 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <StackPanel x:Name="Diagnostics" Visibility="Collapsed">
+                    <Border Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
+                        <StackPanel x:Name="CacheGuide" />
+                    </Border>
                     <Border x:Name="PoolCard" Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
                         <StackPanel>
                             <TextBlock x:Name="PoolTitle" FontSize="12" FontWeight="SemiBold" />

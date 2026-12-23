@@ -68,8 +68,8 @@ public sealed class SessionCostAdvisor
     {
         var (kind, message) = session.CacheWarmth switch
         {
-            CacheWarmthState.Hot => (SessionAdviceKind.CacheHot, "The prompt cache is warm."),
-            CacheWarmthState.Cooling => (SessionAdviceKind.CacheCooling, "The prompt cache is nearing expiry."),
+            CacheWarmthState.Hot or CacheWarmthState.Warm => (SessionAdviceKind.CacheHot, "The prompt cache is likely reusable."),
+            CacheWarmthState.Cooling => (SessionAdviceKind.CacheCooling, "Cache reuse is less likely."),
             _ => (SessionAdviceKind.CacheCold, "Resuming may reload the context as fresh input.")
         };
         return new SessionAdvice(kind, message, new SessionTokenUsage(session.ContextTokens, 0, 0),

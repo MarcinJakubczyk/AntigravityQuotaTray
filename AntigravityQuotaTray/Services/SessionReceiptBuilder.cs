@@ -6,7 +6,7 @@ namespace AntigravityQuotaTray.Services;
 internal static class SessionReceiptBuilder
 {
     internal static ConversationSession Build(SessionTelemetryLog log, Calibration calibration,
-        IReadOnlyList<SessionDelegationMatcher.Delegation> links, DateTimeOffset now)
+        IReadOnlyList<SessionDelegationMatcher.Delegation> links, DateTimeOffset now, CacheProfile? profile = null)
     {
         var estimate = calibration.Capacities[log.Provider];
         var turnsByPrompt = log.Turns.ToLookup(turn => turn.PromptIndex);
@@ -81,12 +81,14 @@ internal static class SessionReceiptBuilder
             return new(cost.FiveHourPercent, cost.WeeklyPercent);
         }
 
-        var (warmth, ttl) = SessionAnalysisRules.Cache(log, now);
+        profile ??= CacheProfile.Default;
+        var (warmth, ttl) = SessionAnalysisRules.Cache(log, now, profile);
         return new ConversationSession(log, SessionAnalysisRules.RunState(log, now), warmth, ttl, log.ContextTokens,
             sessionTokens, sessionWeight, sessionCost, receipts.AsReadOnly(), Summaries(log, links))
         {
             QuotaWeights = isCodex ? calibration.Codex.Weights(log.Turns) : null,
             PrepaidCredits = sessionPrepaid,
+            CacheProfile = profile,
             Capacity = estimate,
             TurnCosts = log.Turns.Select(EstimateTurn).ToArray()
         };

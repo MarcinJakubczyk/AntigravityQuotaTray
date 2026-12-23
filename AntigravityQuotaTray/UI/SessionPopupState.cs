@@ -44,7 +44,7 @@ internal sealed class SessionAccordionState
 internal static class SessionPopupState
 {
     public const double MinimumRowOpacity = 0.3;
-    private static readonly TimeSpan FullOpacityTime = SessionAnalysisRules.CacheLifetime + TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan FullOpacityTime = TimeSpan.FromMinutes(6.5);
     private static readonly TimeSpan FullyFadedAge = TimeSpan.FromMinutes(30);
 
     public static DateTimeOffset? RowActivity(ConversationSession session)

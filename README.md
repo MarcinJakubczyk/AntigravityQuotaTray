@@ -19,7 +19,7 @@ Monitor **Antigravity and OpenAI Codex** quotas, prepaid credits, and active cha
 </p>
 
 <p align="center">
-  <img src="docs/session-cache-ring.png" alt="Idle Session Monitor ring at 5:30, 2:45, 0:30, and after cache expiry" />
+  <img src="docs/session-cache-ring.png" alt="Hot, warm, cooling and frozen Session Monitor rings" />
 </p>
 
 ## Usage statistics
@@ -58,7 +58,9 @@ Open **Session Monitor**, expand the **⋮** menu, and select the bar chart. **E
   - Only a uniquely matched foreground chat supplies context and cache data. On the desktop, in a new chat or without a unique match, all styles show a palm when idle and a rotating radar with an empty center during background work. Hover to inspect sessions when hover previews are enabled. [View both unfocused states at 100% scaling](docs/session-tray-idle.png).
   - With a matched chat, the center shows the running session count when another session is working. In the **Context fill ring** style, switching to an idle chat with cache time left replaces the radar with the countdown. The radar returns when the countdown ends or you leave the chat if background work continues. [See the transition](docs/session-tray-countdown.png).
   - The context fill and context number use the same colors as the session list: blue below 80,000 tokens, amber from 80,000, and rose from 100,000. Fill height tracks the latest input (including cached tokens) as a share of the session's reported context window. Only a confirmed limit can fill the ring completely. [See the same 258,400-token window at 50k, 85k, 100k, 190k and capacity](docs/session-context-ring.png). The rim animates while an agent is thinking or running tools.
-  - When the foreground chat is idle, the **Context fill ring** counts down its estimated 5 minutes 30 seconds of prompt cache lifetime. The amber arc shortens as time passes, turns violet as the cache cools, and disappears at expiry.
+  - When the foreground chat is idle, the **Context fill ring** counts down to the next estimated cache threshold. The arc restarts at each phase. Orange means hot, green means warm, a white ❆ with a countdown means cooling, and a blue ❄ without a countdown means frozen. The background activity count takes priority over the snowflake.
+  - **Cache estimates** appear for contexts of at least 25,000 tokens. Open **⋮ → ⓘ** for the [phase legend and per-model thresholds](docs/session-cache.png). The table shows elapsed time from the last recorded call, grouped by provider. The three thresholds estimate when the chance of reusing at least 80% of the previous input falls below 95%, 50% and 10%. Actual reuse is reported with the next call.
+  - **Local calibration** uses same-model calls 30 seconds to 4 hours apart over the last 21 days. Sample weight halves every week. The monitor pools sparse intervals and fits a non-increasing reuse curve. With fewer than 20 samples the initial thresholds are 3:00, 4:00 and 5:30. A tilde marks thresholds with insufficient coverage, including estimates beyond the last supported interval. These times are estimates, and a frozen indicator can still be followed by a cache hit.
 - **Popup controls**
   - Both popups stay within the monitor's working area as their content changes. They follow the tray anchor until dragged. If resizing moves an unpinned popup away from the pointer, it stays open briefly so the pointer can catch up.
   - Drag either popup by its header or by empty space in the window, including below the list.
@@ -100,7 +102,7 @@ Open **Session Monitor**, expand the **⋮** menu, and select the bar chart. **E
   - **Placement:** with either popup open, the HUD matches the Session Monitor width or the quota popup width when it is the only window open. It uses available space below or above the open windows, with a smaller illustration and tighter spacing when space is limited. [View the HUD above the stacked popups](docs/hud-stacked.png).
   - **State-driven dismissal:** alerts stay visible if you step away and dismiss automatically when a new prompt starts, the cache warms back up, or you click the card to jump straight to that session.
   - Cache reminders require the current prompt to have ended. If a Codex call is still waiting for a result when activity goes quiet, the session list shows **Waiting** in place of its cache timer.
-  - Turn on Fire & Ice in Session Monitor settings to choose individual HUD messages. The optional Prompt finished alert reports when work on an interactive prompt ends. Warm-cache countdown, cache about to expire, and cache expired are separate choices, as are heavy prompt receipts, background task costs, long tool loops, and reloads without cache. The countdown on cost receipts has its own switch.
+  - Turn on Fire & Ice in Session Monitor settings to choose individual HUD messages. The optional Prompt finished alert reports when work on an interactive prompt ends. Warm-cache countdown, cooling cache, and likely frozen cache are separate choices, as are heavy prompt receipts, background task costs, long tool loops, and reloads without cache. The countdown on cost receipts has its own switch.
   - Turn on Heavy prompt receipt to set the minimum percentage of the displayed quota window used by one prompt. It defaults to 2%. Hover over a notification's close control and choose **Turn off this type** to save that preference immediately. [View notification actions](docs/hud-notification-actions.png).
 - **Localization, Configuration & Autostart**
   - Choose **English** (default) or **Polish** in settings. The examples in this guide use the English interface and show estimated costs in USD.

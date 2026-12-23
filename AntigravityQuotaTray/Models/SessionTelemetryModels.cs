@@ -3,7 +3,7 @@ namespace AntigravityQuotaTray.Models;
 public enum AiProvider { Antigravity, Codex }
 public enum SessionIconStyle { ContextFireIceRing, ContextNumberWithCacheBar, TokenSparkBars }
 public enum SessionRunState { Idle, Thinking, RunningTools }
-public enum CacheWarmthState { Hot, Cooling, Cold }
+public enum CacheWarmthState { Hot, Cooling, Cold, Warm }
 public enum SessionWindow { Last30Minutes, Last2Hours, Last24Hours, Last5Minutes, Last10Minutes, Last15Minutes }
 public enum WasteWindow { Last24Hours, Last7Days, Last21Days }
 public enum WasteCategory { NeedsCompaction, ModelSwitch, ColdCache, ToolLoop, Optimal }
@@ -181,6 +181,8 @@ public sealed record ConversationSession(
     IReadOnlyList<UserPromptReceipt> Receipts,
     IReadOnlyList<LinkedDelegationSummary> Delegations)
 {
+    internal CacheProfile CacheProfile { get; init; } = CacheProfile.Default;
+    internal double PhaseFraction => CacheProfile.Fraction(CacheWarmth, CacheTtl);
     public bool IsRunning => RunState != SessionRunState.Idle;
     internal bool IsWaitingForToolResult => !IsRunning && Log.HasPendingToolResult;
     internal bool CanShowCacheReminder => !IsRunning && Log.RunState == SessionRunState.Idle &&

@@ -11,9 +11,7 @@ internal static class SessionAnalysisRules
     internal const double HeavyPromptPercent = 2.5;
     internal const double HighCacheHit = 0.8;
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(3);
-    internal static readonly TimeSpan CoolingAfter = TimeSpan.FromMinutes(4);
     internal static readonly TimeSpan ColdGap = TimeSpan.FromMinutes(5);
-    internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5.5);
 
     internal static DateTimeOffset Cutoff(DateTimeOffset now, SessionWindow window) => window switch
     {
@@ -34,11 +32,11 @@ internal static class SessionAnalysisRules
 
     internal static ConversationSession AtTime(ConversationSession session, DateTimeOffset now)
     {
-        var (warmth, ttl) = Cache(session.Log, now);
+        var (warmth, ttl) = Cache(session.Log, now, session.CacheProfile);
         return session with { RunState = RunState(session.Log, now), CacheWarmth = warmth, CacheTtl = ttl };
     }
 
-    internal static (CacheWarmthState Warmth, TimeSpan? Ttl) Cache(SessionTelemetryLog log, DateTimeOffset now)
+    internal static (CacheWarmthState Warmth, TimeSpan? Ttl) Cache(SessionTelemetryLog log, DateTimeOffset now, CacheProfile profile)
     {
         if (log.LastCacheActivityUtc is not { } timestamp || log.CacheInvalidated)
         {
@@ -46,10 +44,10 @@ internal static class SessionAnalysisRules
         }
 
         var elapsed = now > timestamp ? now - timestamp : TimeSpan.Zero;
-        var warmth = elapsed <= CoolingAfter ? CacheWarmthState.Hot :
-            elapsed <= CacheLifetime ? CacheWarmthState.Cooling : CacheWarmthState.Cold;
-        var ttl = elapsed < CacheLifetime ? CacheLifetime - elapsed : TimeSpan.Zero;
-        return (warmth, log.ContextTokens >= CacheContextThreshold ? ttl : null);
+        var (warmth, end) = elapsed < profile.HotEnd ? (CacheWarmthState.Hot, profile.HotEnd) :
+            elapsed < profile.WarmEnd ? (CacheWarmthState.Warm, profile.WarmEnd) :
+            elapsed < profile.CoolingEnd ? (CacheWarmthState.Cooling, profile.CoolingEnd) :
+            (CacheWarmthState.Cold, elapsed);
+        return (warmth, log.ContextTokens >= CacheContextThreshold ? end - elapsed : null);
     }
 }
-

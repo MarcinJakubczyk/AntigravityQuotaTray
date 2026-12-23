@@ -22,7 +22,7 @@ internal readonly record struct SessionSparkBars(int First, int Second, int Thir
 internal readonly record struct SessionIconKey(
     SessionIconStyle Style, string ContextLabel, Color ContextColor, int CachePercent,
     CacheWarmthState Warmth, Color ActivityColor, SessionSparkBars SparkBars, bool IsRunning, int ContextFill = 0,
-    int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true)
+    int ActiveCount = 0, int CacheTtlPercent = 0, bool HasSession = true, bool ShowSnowflake = false)
 {
     public bool HasBackgroundActivity => !IsRunning && ActiveCount >= 1;
     public bool ShowBackgroundRadar => HasBackgroundActivity && CacheTtlPercent == 0;
@@ -108,8 +108,8 @@ internal static class SessionTrayState
         var visibleActiveCount = isRunning ? (activeCount >= 2 ? activeCount : 0) : Math.Max(0, activeCount);
         var hasBackgroundActivity = !isRunning && visibleActiveCount >= 1;
         var isRing = style == SessionIconStyle.ContextFireIceRing;
-        var cacheTtlPercent = isRing && !isRunning && session.CacheTtl is { } ttl
-            ? (int)Math.Ceiling(100 * Math.Clamp(ttl / SessionAnalysisRules.CacheLifetime, 0, 1))
+        var cacheTtlPercent = isRing && !isRunning && !session.IsWaitingForToolResult
+            ? (int)Math.Ceiling(100 * session.PhaseFraction)
             : 0;
         return new SessionIconKey(
             style,
@@ -123,7 +123,9 @@ internal static class SessionTrayState
             isRing ? ContextLevel(session).Percent : 0,
             visibleActiveCount,
             cacheTtlPercent,
-            HasSession: true);
+            HasSession: true,
+            ShowSnowflake: isRing && !isRunning && !session.IsWaitingForToolResult && visibleActiveCount == 0 &&
+                session.CacheTtl.HasValue && session.CacheWarmth is CacheWarmthState.Cooling or CacheWarmthState.Cold);
     }
 
     internal static (long Window, int Percent, bool Estimated) ContextLevel(ConversationSession session)
@@ -191,8 +193,14 @@ internal static class SessionTrayState
 
         var status = strings.DescribeCacheState(session.CacheWarmth);
         return session.CacheTtl is { } ttl && ttl > TimeSpan.Zero
-            ? FormattableString.Invariant($"{status} ({(int)ttl.TotalMinutes}:{ttl.Seconds:00})")
+            ? $"{status} ({CacheTimer(session)})"
             : status;
+    }
+
+    internal static string CacheTimer(ConversationSession session)
+    {
+        var prefix = session.CacheProfile.Measured(session.CacheWarmth) ? "" : "~";
+        return prefix + LiveHudStateController.FormatTtl(session.CacheTtl.GetValueOrDefault());
     }
 
     public static string ContextAndCache(ConversationSession session) =>

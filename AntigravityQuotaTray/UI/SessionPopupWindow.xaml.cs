@@ -189,7 +189,7 @@ public partial class SessionPopupWindow : Window
         SetLabel(PinButton, _strings.PinTooltip);
         SetLabel(RefreshButton, _strings.RefreshTooltip);
         SetLabel(SettingsButton, _strings.SessionSettings);
-        SetLabel(DetailsButton, _strings.NumberLocale == "pl-PL" ? "Szczegóły zużycia" : "Usage details");
+        SetLabel(DetailsButton, _strings.NumberLocale == "pl-PL" ? "Cache i szczegóły zużycia" : "Cache and usage details");
         SetLabel(FiltersButton, _strings.NumberLocale == "pl-PL" ? "Filtry sesji" : "Session filters");
         SettingsTitleText.Text = _strings.SessionSettings;
         ShowSessionIconCheck.Content = _strings.ShowSessionMonitorIcon;
@@ -307,6 +307,7 @@ public partial class SessionPopupWindow : Window
 
         if (ShowDiagnostics)
         {
+            RenderCacheGuide(available);
             RenderPool(available, current);
             RenderWaste();
         }
@@ -806,11 +807,10 @@ public partial class SessionPopupWindow : Window
 
     private void RenderHeader(SessionRow row, ConversationSession session)
     {
-        var ttl = session.CacheTtl.GetValueOrDefault();
         row.Activity.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         row.CacheStatus.Visibility = session.IsRunning ? Visibility.Collapsed : Visibility.Visible;
-        row.CacheStatus.Text = session.IsWaitingForToolResult ? _strings.SessionWaiting : ttl > TimeSpan.Zero
-            ? $"🔥 {(int)ttl.TotalMinutes}:{ttl.Seconds:00}" : "❄";
+        row.CacheStatus.Text = session.IsWaitingForToolResult ? _strings.SessionWaiting :
+            !session.CacheTtl.HasValue ? "" : PhaseLabel(session.CacheWarmth, SessionTrayState.CacheTimer(session));
         row.CacheStatus.Foreground = session.IsWaitingForToolResult ? Muted : WarmthColor(session.CacheWarmth);
         var status = SessionTrayState.Status(session, _strings);
         var exhausted = session.Provider == AiProvider.Antigravity && _quota is { } quota &&
@@ -865,7 +865,20 @@ public partial class SessionPopupWindow : Window
             ? row.ContextDetails : row.ContextLabel;
 
     internal static System.Windows.Media.Brush WarmthColor(CacheWarmthState warmth) =>
-        warmth == CacheWarmthState.Cold ? Cold : warmth == CacheWarmthState.Cooling ? Fresh : Hot;
+        warmth switch
+        {
+            CacheWarmthState.Hot => Hot,
+            CacheWarmthState.Warm => Cache,
+            CacheWarmthState.Cooling => Brushes.White,
+            _ => Cold
+        };
+
+    internal static string PhaseLabel(CacheWarmthState state, string timer) => state switch
+    {
+        CacheWarmthState.Cooling => "❆ " + timer,
+        CacheWarmthState.Cold => "❄",
+        _ => timer
+    };
 
     private static readonly SolidColorBrush LargeContext = SessionChartDrawing.Brush(251, 113, 133);
 
@@ -1059,6 +1072,7 @@ public partial class SessionPopupWindow : Window
     {
         Diagnostics.Visibility = ShowDiagnostics ? Visibility.Collapsed : Visibility.Visible;
         DetailsButton.Background = ShowDiagnostics ? Selected : Chip;
+        if (ShowDiagnostics) BodyScrollViewer.ScrollToTop();
         Render();
     }
 

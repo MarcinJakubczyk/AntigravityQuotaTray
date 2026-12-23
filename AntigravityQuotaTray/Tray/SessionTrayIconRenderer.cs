@@ -108,7 +108,8 @@ internal static class SessionTrayIconRenderer
         var (bright, dark) = key.Warmth switch
         {
             CacheWarmthState.Hot => (Color.FromArgb(255, 215, 104), Color.FromArgb(240, 116, 51)),
-            CacheWarmthState.Cooling => (Color.FromArgb(219, 181, 255), Color.FromArgb(130, 97, 214)),
+            CacheWarmthState.Warm => (Color.FromArgb(110, 245, 180), Color.FromArgb(35, 185, 125)),
+            CacheWarmthState.Cooling => (Color.White, Color.FromArgb(222, 230, 242)),
             _ => (Color.FromArgb(186, 241, 255), Color.FromArgb(78, 162, 235))
         };
         using var gradient = new LinearGradientBrush(new RectangleF(0, 0, Size, Size), bright, dark, 65);
@@ -141,6 +142,22 @@ internal static class SessionTrayIconRenderer
             {
                 graphics.DrawArc(ring, RingBounds, -90f, 3.6f * key.CacheTtlPercent);
             }
+        }
+
+        if (key.ShowSnowflake)
+        {
+            var cooling = key.Warmth == CacheWarmthState.Cooling;
+            using var symbol = new GraphicsPath();
+            using var family = new FontFamily("Segoe UI Symbol");
+            symbol.AddString(cooling ? "❆" : "❄", family, 0, 17, PointF.Empty, StringFormat.GenericTypographic);
+            var bounds = symbol.GetBounds();
+            using var offset = new Matrix();
+            offset.Translate(16 - bounds.X - bounds.Width / 2, 14 - bounds.Y - bounds.Height / 2);
+            symbol.Transform(offset);
+            using var outline = new Pen(Background, 2) { LineJoin = LineJoin.Round };
+            using var ice = new SolidBrush(cooling ? Color.White : Color.FromArgb(110, 205, 255));
+            graphics.DrawPath(outline, symbol);
+            graphics.FillPath(ice, symbol);
         }
 
         if (key.IsRunning)

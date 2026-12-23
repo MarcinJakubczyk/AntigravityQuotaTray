@@ -31,12 +31,14 @@ public sealed record LiveHudNotification(
     TimeSpan? CacheTtl,
     double? CacheTtlFraction,
     bool IsCacheCountdown,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc)
+{
+    internal CacheWarmthState Warmth { get; init; }
+    internal bool IsEstimate { get; init; }
+}
 
 public sealed class LiveHudStateController
 {
-    internal static readonly TimeSpan CacheLifetime = SessionAnalysisRules.CacheLifetime;
-    internal static readonly TimeSpan CoolingThreshold = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan FreshEventWindow = TimeSpan.FromMinutes(8);
     internal const long HeavyContextThreshold = 50_000;
     internal const long CompactionThreshold = 80_000;
@@ -194,7 +196,17 @@ public sealed class LiveHudStateController
                 : QuotaCapacityCalibrator.StartingPool(session.Provider);
 
             // Detect candidate events for this session.
+            var start = candidates.Count;
             AddCandidates(candidates, session, baseline, capacity, nowUtc);
+            for (var i = start; i < candidates.Count; i++)
+            {
+                if (candidates[i].IsCacheCountdown)
+                    candidates[i] = candidates[i] with
+                    {
+                        Warmth = session.CacheWarmth,
+                        IsEstimate = !session.CacheProfile.Measured(session.CacheWarmth)
+                    };
+            }
         }
 
         RecordBaselines(rawSnapshot);
@@ -257,7 +269,7 @@ public sealed class LiveHudStateController
                 }
                 return false;
             case LiveHudKind.CacheHot:
-                if (startedNewActivity || session.IsRunning || session.CacheWarmth != CacheWarmthState.Hot)
+                if (startedNewActivity || session.IsRunning || session.CacheWarmth is not (CacheWarmthState.Hot or CacheWarmthState.Warm))
                 {
                     permanentlyDismiss = startedNewActivity || session.IsRunning;
                     return true;
@@ -389,7 +401,7 @@ public sealed class LiveHudStateController
                         ? (pl ? "Kontekst przekroczył 80k — uruchom /compact przed kolejnym pytaniem." : "Context exceeded 80k — run /compact before the next prompt.")
                         : (pl ? "Kliknij kartę, aby sprawdzić szczegóły użycia." : "Click the card to inspect usage details."),
                     CacheTtl: receiptTtl,
-                    CacheTtlFraction: ComputeTtlFraction(receiptTtl),
+                    CacheTtlFraction: receiptTtl.HasValue ? session.PhaseFraction : null,
                     IsCacheCountdown: receiptTtl is { TotalSeconds: > 0 },
                     CreatedAtUtc: completedUtc));
             }
@@ -429,7 +441,7 @@ public sealed class LiveHudStateController
 
         if (session.CacheWarmth == CacheWarmthState.Cold)
         {
-            var expiredAt = lastCacheActivity + CacheLifetime;
+            var expiredAt = lastCacheActivity + session.CacheProfile.CoolingEnd;
             if (nowUtc >= expiredAt && nowUtc - expiredAt <= TimeSpan.FromMinutes(3))
             {
                 target.Add(new LiveHudNotification(
@@ -441,7 +453,7 @@ public sealed class LiveHudStateController
                     AssetFileName: "hud-cache-frost.png",
                     AccentHex: "#38BDF8",
                     HeadlineMetric: pl ? $"~{reloadQuota} przy wznowieniu" : $"~{reloadQuota} on resume",
-                    Title: pl ? "Cache sesji wystygł" : "Session cache expired",
+                    Title: pl ? "Cache prawdopodobnie zamrożony" : "Cache likely frozen",
                     Explanation: pl
                         ? $"Wznowienie sesji może przeładować {FormatTokens(session.ContextTokens)} tokenów kontekstu."
                         : $"Resuming this session may reload {FormatTokens(session.ContextTokens)} context tokens.",
@@ -467,17 +479,17 @@ public sealed class LiveHudStateController
                 HeadlineMetric: saveMetric,
                 Title: strings.ExpiringCacheHudLabel,
                 Explanation: pl
-                    ? $"Cache dla {FormatTokens(session.ContextTokens)} wygaśnie za {FormatTtl(coolingTtl)}."
-                    : $"Cache for {FormatTokens(session.ContextTokens)} expires in {FormatTtl(coolingTtl)}.",
+                    ? $"Szansa na ponowne użycie kontekstu ({FormatTokens(session.ContextTokens)}) spada."
+                    : $"Reuse of {FormatTokens(session.ContextTokens)} context tokens is less likely.",
                 Advice: pl
                     ? "Jeśli masz już kolejne powiązane pytanie, możesz jeszcze wykorzystać cache."
                     : "If your next related prompt is ready, it can still reuse the cache.",
                 CacheTtl: coolingTtl,
-                CacheTtlFraction: ComputeTtlFraction(coolingTtl),
+                CacheTtlFraction: session.PhaseFraction,
                 IsCacheCountdown: true,
                 CreatedAtUtc: session.LastActivityUtc));
         }
-        else if (session.CacheWarmth == CacheWarmthState.Hot && session.CacheTtl is { TotalSeconds: > 0 } hotTtl)
+        else if (session.CacheWarmth is CacheWarmthState.Hot or CacheWarmthState.Warm && session.CacheTtl is { TotalSeconds: > 0 } hotTtl)
         {
             target.Add(new LiveHudNotification(
                 EventKey: $"ttl:{session.Provider}:{session.Id}:{session.LastActivityUtc.ToUnixTimeSeconds()}",
@@ -486,17 +498,17 @@ public sealed class LiveHudStateController
                 SessionId: session.Id,
                 SessionTitle: session.Title,
                 AssetFileName: "hud-cache-fire.png",
-                AccentHex: "#F97316",
+                AccentHex: session.CacheWarmth == CacheWarmthState.Warm ? "#34D399" : "#F97316",
                 HeadlineMetric: saveMetric,
-                Title: pl ? "Gorący cache sesji" : "Warm session cache",
+                Title: strings.DescribeCacheState(session.CacheWarmth),
                 Explanation: pl
-                    ? $"Kontekst {FormatTokens(session.ContextTokens)} jest ciepły jeszcze przez {FormatTtl(hotTtl)}."
-                    : $"{FormatTokens(session.ContextTokens)} context stays warm for {FormatTtl(hotTtl)}.",
+                    ? $"Szacowany czas do kolejnego progu dla {FormatTokens(session.ContextTokens)} tokenów."
+                    : $"Estimated time to the next threshold for {FormatTokens(session.ContextTokens)} tokens.",
                 Advice: pl
                     ? "Kolejne powiązane pytanie może wykorzystać ten cache."
                     : "Your next related prompt may reuse this cache.",
                 CacheTtl: hotTtl,
-                CacheTtlFraction: ComputeTtlFraction(hotTtl),
+                CacheTtlFraction: session.PhaseFraction,
                 IsCacheCountdown: true,
                 CreatedAtUtc: session.LastActivityUtc));
         }
@@ -521,9 +533,6 @@ public sealed class LiveHudStateController
         return capacity.Estimate(Math.Max(0, freshWeight - warmWeight));
     }
 
-    private static double? ComputeTtlFraction(TimeSpan? ttl) =>
-        ttl is { } value ? Math.Clamp(value.TotalSeconds / CacheLifetime.TotalSeconds, 0.0, 1.0) : null;
-
     private static bool IsProviderIncluded(ProviderAvailability providers, AiProvider provider) =>
         provider == AiProvider.Antigravity ? providers.Antigravity : providers.Codex;
 
@@ -534,7 +543,7 @@ public sealed class LiveHudStateController
 
     internal static string FormatTtl(TimeSpan ttl)
     {
-        var clamped = ttl < TimeSpan.Zero ? TimeSpan.Zero : ttl;
+        var clamped = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, ttl.TotalSeconds)));
         return $"{(int)clamped.TotalMinutes}:{clamped.Seconds:00}";
     }
 

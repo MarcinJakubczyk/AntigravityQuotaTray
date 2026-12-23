@@ -115,14 +115,13 @@ public partial class LiveHudToastWindow : Window
         {
             RingTrackPath.Visibility = Visibility.Visible;
             RingProgressPath.Visibility = Visibility.Visible;
-            RingProgressPath.Stroke = CreateFrozenBrush(InterpolateFireIce(fraction));
+            RingProgressPath.Stroke = SessionPopupWindow.WarmthColor(notification.Warmth);
             RingProgressPath.Data = BuildArcGeometry(fraction);
             TtlBadge.Visibility = Visibility.Visible;
             var ttl = notification.CacheTtl ?? TimeSpan.Zero;
-            TtlText.Text = ttl <= TimeSpan.Zero ? "❄ 0:00" : LiveHudStateController.FormatTtl(ttl);
-            TtlText.Foreground = ttl <= TimeSpan.Zero
-                ? CreateFrozenBrush(Color.FromRgb(56, 189, 248))
-                : CreateFrozenBrush(Color.FromRgb(248, 250, 252));
+            var prefix = notification.IsEstimate ? "~" : "";
+            TtlText.Text = SessionPopupWindow.PhaseLabel(notification.Warmth, prefix + LiveHudStateController.FormatTtl(ttl));
+            TtlText.Foreground = RingProgressPath.Stroke;
         }
         else
         {
@@ -399,16 +398,6 @@ public partial class LiveHudToastWindow : Window
         var geometry = new PathGeometry([figure]);
         geometry.Freeze();
         return geometry;
-    }
-
-    private static Color InterpolateFireIce(double fraction)
-    {
-        // #38BDF8 (Ice) at 0.0 -> #F97316 (Fire) at 1.0
-        var t = Math.Clamp(fraction, 0.0, 1.0);
-        var r = (byte)Math.Round(56 + (249 - 56) * t);
-        var g = (byte)Math.Round(189 + (115 - 189) * t);
-        var b = (byte)Math.Round(248 + (22 - 248) * t);
-        return Color.FromRgb(r, g, b);
     }
 
     private static Color ParseColor(string hex)

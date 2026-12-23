@@ -132,9 +132,11 @@ public sealed class SessionMonitorService : IDisposable
             });
             var calibration = QuotaCapacityCalibrator.Analyze(recent, history.Where(point => point.T >= cutoff && point.T <= now), now);
             var links = SessionDelegationMatcher.Match(logs);
+            var profiles = CacheCalibrator.Analyze(logs, now);
             _capacities = calibration.Capacities;
             _sessions = Array.AsReadOnly(logs.Where(log => log.LastActivityUtc != default)
-                .Select(log => SessionReceiptBuilder.Build(log, calibration, links, now)).ToArray());
+                .Select(log => SessionReceiptBuilder.Build(log, calibration, links, now,
+                    profiles.GetValueOrDefault(CacheCalibrator.Key(log.Provider, log.CurrentModel)))).ToArray());
             _logs = Array.AsReadOnly(logs);
             _points = history;
             _lastCalibration = now;

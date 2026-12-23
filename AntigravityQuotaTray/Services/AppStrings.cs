@@ -135,6 +135,7 @@ public sealed record StringBundle(
     internal string DescribeCacheState(CacheWarmthState state) => state switch
     {
         CacheWarmthState.Hot => SessionHot,
+        CacheWarmthState.Warm => NumberLocale == "pl-PL" ? "Ciepły cache" : "Warm cache",
         CacheWarmthState.Cooling => SessionCooling,
         _ => SessionCold
     };
@@ -208,8 +209,8 @@ public static class AppStrings
         EnableLiveHudTooltip: "Shows floating alerts for Codex and Antigravity activity. Enable the HUD to choose which messages appear.",
         PromptCompletedHudLabel: "Prompt finished",
         WarmCacheHudLabel: "Warm cache countdown",
-        ExpiringCacheHudLabel: "Cache about to expire",
-        ExpiredCacheHudLabel: "Cache expired",
+        ExpiringCacheHudLabel: "Cache cooling",
+        ExpiredCacheHudLabel: "Cache likely frozen",
         HeavyPromptHudLabel: "Heavy prompt receipt",
         HeavyPromptHudThresholdLabel: "Quota used",
         HeavyPromptHudThresholdTooltip: "Minimum share of the displayed quota window used by a prompt. Enter a percentage from 0.01 to 100.",
@@ -234,7 +235,7 @@ public static class AppStrings
         SessionClose: "Close session window",
         SessionHot: "Hot cache",
         SessionCooling: "Cooling cache",
-        SessionCold: "Cold cache",
+        SessionCold: "Frozen cache",
         SessionRefresh: "Refresh sessions",
         SessionToggle: "Show / hide session window",
         SessionOpenLimits: "Open Limits window",
@@ -328,8 +329,8 @@ public static class AppStrings
         EnableLiveHudTooltip: "Pokazuje pływające komunikaty o pracy Codexa i Antigravity. Włącz HUD, aby wybrać, które komunikaty mają się pojawiać.",
         PromptCompletedHudLabel: "Koniec pracy nad zapytaniem",
         WarmCacheHudLabel: "Odliczanie ciepłego cache",
-        ExpiringCacheHudLabel: "Cache zaraz wygaśnie",
-        ExpiredCacheHudLabel: "Cache wygasł",
+        ExpiringCacheHudLabel: "Cache stygnie",
+        ExpiredCacheHudLabel: "Cache prawdopodobnie zamrożony",
         HeavyPromptHudLabel: "Rachunek za ciężkie zapytanie",
         HeavyPromptHudThresholdLabel: "Zużycie limitu",
         HeavyPromptHudThresholdTooltip: "Minimalna część wyświetlanego limitu zużyta przez zapytanie. Wpisz wartość od 0,01 do 100 procent.",
@@ -354,7 +355,7 @@ public static class AppStrings
         SessionClose: "Zamknij okno sesji",
         SessionHot: "Gorący cache",
         SessionCooling: "Stygnący cache",
-        SessionCold: "Zimny cache",
+        SessionCold: "Zamrożony cache",
         SessionRefresh: "Odśwież sesje",
         SessionToggle: "Pokaż / ukryj okno sesji",
         SessionOpenLimits: "Otwórz okno Limitów",
@@ -473,7 +474,7 @@ internal sealed record SessionAnalyticsStrings
         CategoryTips = ["Use /compact before sending another request in a large context.", "Keep the same model to reuse its cached context.", "Send related requests within five minutes to reuse the cache.", "Split a long task into smaller requests or lower the reasoning effort.", "Keep the context small and reuse warm cache."],
         WeightTips = ["Keep related work together to reuse context.", "Monitor context before adding more material.", "Consider compacting the context or narrowing the next task.", "Split independent tasks into separate sessions."],
         Tags = ["Costly request", "Large context", "Model switch", "Cold cache", "Tool loop", "High cache hit"],
-        Advice = ["The prompt cache is warm.", "The prompt cache is nearing expiry.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache."],
+        Advice = ["The prompt cache is likely reusable.", "Cache reuse is less likely.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache."],
         TimelineModes = ["Tokens by turn", "Cost by turn", "Context and cost"],
     };
 
@@ -516,7 +517,7 @@ internal sealed record SessionAnalyticsStrings
         CategoryTips = ["Użyj /compact przed kolejnym zapytaniem w dużym kontekście.", "Pozostań przy tym samym modelu, aby ponownie użyć kontekstu z cache.", "Wysyłaj powiązane zapytania w ciągu pięciu minut, aby wykorzystać cache.", "Podziel długie zadanie na mniejsze zapytania lub zmniejsz poziom rozumowania.", "Utrzymuj mały kontekst i korzystaj z ciepłego cache."],
         WeightTips = ["Grupuj powiązaną pracę, aby ponownie używać kontekstu.", "Sprawdź kontekst przed dodaniem kolejnych materiałów.", "Rozważ skompaktowanie kontekstu lub zawężenie kolejnego zadania.", "Rozdziel niezależne zadania na osobne sesje."],
         Tags = ["Kosztowne zapytanie", "Duży kontekst", "Zmiana modelu", "Zimny cache", "Pętla narzędzi", "Wysoki udział cache"],
-        Advice = ["Cache zapytań jest ciepły.", "Cache zapytań wkrótce wygaśnie.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache."],
+        Advice = ["Ponowne użycie cache jest prawdopodobne.", "Szansa na odczyt z cache spada.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache."],
         TimelineModes = ["Tokeny w kolejnych turach", "Koszt w kolejnych turach", "Kontekst i koszt"],
     };
 }

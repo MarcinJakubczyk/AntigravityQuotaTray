@@ -1468,6 +1468,31 @@ public sealed class SessionPopupTests
         });
     }
 
+    [Fact]
+    public void CacheGuideShowsThresholdsAndDistinctIdleSnowflakes()
+    {
+        SessionTrayTests.RunSta(() =>
+        {
+            var popup = new SessionPopupWindow(AppLanguage.En);
+            try
+            {
+                var cooling = SessionAnalysisRules.AtTime(Session(AiProvider.Codex, "cooling", Now.AddMinutes(-5)), Now);
+                var frozen = SessionAnalysisRules.AtTime(Session(AiProvider.Antigravity, "frozen", Now.AddMinutes(-6)), Now);
+                popup.UpdateView(new(Now, [cooling, frozen], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
+                    Both, AppStrings.English);
+                Click(popup.DetailsButton);
+                var guide = Descendants(popup.CacheGuide).OfType<TextBlock>().Select(block => block.Text).ToArray();
+                Assert.Contains("~3:00", guide);
+                Assert.Contains("claude-opus", guide);
+                Assert.Contains("gpt-5.1-codex", guide);
+                var labels = Descendants(popup.Accordion).OfType<TextBlock>().ToArray();
+                Assert.Contains(labels, block => block.Text == "❆ ~0:30" && block.Foreground == Brushes.White);
+                Assert.Contains(labels, block => block.Text == "❄" && block.Foreground == SessionChartDrawing.Cold);
+            }
+            finally { popup.Close(); }
+        });
+    }
+
     private static ConversationSession Session(AiProvider provider, string id, DateTimeOffset timestamp)
     {
         var model = provider == AiProvider.Antigravity ? "claude-opus" : "gpt-5.1-codex";

@@ -63,7 +63,12 @@ public sealed class LiveHudTests
         Assert.Equal(LiveHudKind.CacheHot, controller.ActiveNotification!.Kind);
         Assert.Equal("hud-cache-fire.png", controller.ActiveNotification.AssetFileName);
 
-        // Tick to 4m20s after activity -> Cooling (40s remaining)
+        Assert.True(controller.Tick(activity.AddMinutes(3)));
+        Assert.Equal(CacheWarmthState.Warm, controller.ActiveNotification!.Warmth);
+        Assert.Equal(TimeSpan.FromMinutes(1), controller.ActiveNotification.CacheTtl);
+        Assert.Equal(1d, controller.ActiveNotification.CacheTtlFraction);
+
+        // Tick to 4m20s after activity -> Cooling (70s remaining)
         Assert.True(controller.Tick(activity.AddMinutes(4).AddSeconds(20)));
         Assert.Equal(LiveHudKind.CacheCooling, controller.ActiveNotification!.Kind);
         Assert.Equal("hud-cache-transition.png", controller.ActiveNotification.AssetFileName);

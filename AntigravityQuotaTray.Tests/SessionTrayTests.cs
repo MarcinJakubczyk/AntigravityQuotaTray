@@ -120,10 +120,10 @@ public sealed class SessionTrayTests
     public void IdleRingLosesItsColoredArcAsCacheExpires()
     {
         var session = CreateSession();
-        var lifetime = SessionAnalysisRules.CacheLifetime;
+        var lifetime = CacheProfile.Default.HotEnd;
         var full = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now));
         var half = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now + lifetime / 2));
-        var expired = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now + lifetime));
+        var expired = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, SessionAnalysisRules.AtTime(session, Now + CacheProfile.Default.CoolingEnd));
 
         Assert.Equal(100, full.CacheTtlPercent);
         Assert.Equal(50, half.CacheTtlPercent);
@@ -202,7 +202,7 @@ public sealed class SessionTrayTests
     {
         var ttl = warmth switch
         {
-            CacheWarmthState.Hot => TimeSpan.FromMinutes(4),
+            CacheWarmthState.Hot or CacheWarmthState.Warm => TimeSpan.FromMinutes(1),
             CacheWarmthState.Cooling => TimeSpan.FromSeconds(30),
             _ => TimeSpan.Zero
         };
