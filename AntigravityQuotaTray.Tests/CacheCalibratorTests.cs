@@ -42,6 +42,63 @@ public sealed class CacheCalibratorTests
         Assert.Equal(CacheProfile.Default with { Samples = 10 }, profiles[(AiProvider.Codex, "OTHER")]);
     }
 
+    private static CacheProfile Shift(bool extend, int confirmations, int spacingHours = 2, bool reverse = false)
+    {
+        var logs = Enumerable.Range(0, 100).SelectMany(_ => new[]
+        {
+            Sample(120, true, age: 7), Sample(240, !extend, age: 7),
+            Sample(300, !extend, age: 7), Sample(480, false, age: 7)
+        }).ToList();
+        for (var i = 0; i < confirmations; i++)
+        {
+            var sample = Sample(extend ? 300 : 240, extend);
+            var turns = sample.Turns.Select(turn => turn with
+            {
+                TimestampUtc = turn.TimestampUtc.AddHours(-i * spacingHours)
+            }).ToArray();
+            logs.Add(sample with { Turns = turns, LastActivityUtc = turns[1].TimestampUtc });
+        }
+        if (reverse) logs.Reverse();
+        return CacheCalibrator.Analyze(logs, Now).Single().Value;
+    }
+
+    [Fact]
+    public void ThreeRecentMissesOverrideOlderHitsIncludingLongerIntervals()
+    {
+        Assert.True(Shift(false, 1).WarmEnd > TimeSpan.FromSeconds(300));
+        Assert.True(Shift(false, 2).WarmEnd > TimeSpan.FromSeconds(300));
+        var shorter = Shift(false, 3);
+        Assert.True(shorter.WarmEnd < TimeSpan.FromSeconds(240));
+        Assert.True(shorter.CoolingEnd <= TimeSpan.FromSeconds(240));
+        Assert.Equal(403, shorter.Samples);
+        Assert.Equal(shorter, Shift(false, 3, reverse: true));
+        Assert.True(Shift(false, 3, spacingHours: 40).WarmEnd > TimeSpan.FromSeconds(300));
+    }
+
+    [Fact]
+    public void ExtensionNeedsSixHitsAndIgnoresStaleConfirmations()
+    {
+        Assert.True(Shift(true, 5).WarmEnd < TimeSpan.FromSeconds(240));
+        Assert.True(Shift(true, 6).WarmEnd > TimeSpan.FromSeconds(300));
+        Assert.True(Shift(true, 6, spacingHours: 16).WarmEnd < TimeSpan.FromSeconds(240));
+    }
+
+    [Fact]
+    public void FreshNeighboringHitsSurviveTheConfirmationWindow()
+    {
+        var logs = Enumerable.Range(0, 40).SelectMany(_ => new[]
+        {
+            Sample(120, true, age: 7), Sample(240, true, age: 7),
+            Sample(300, true, age: 7), Sample(480, false, age: 7)
+        }).ToList();
+        logs.Add(Sample(240, false, age: 2));
+        logs.AddRange(Enumerable.Range(0, 20).Select(_ => Sample(300, true, age: 1)));
+        logs.Add(Sample(240, false, age: 1));
+        logs.Add(Sample(240, false));
+        var profile = CacheCalibrator.Analyze(logs, Now).Single().Value;
+        Assert.True(profile.WarmEnd > TimeSpan.FromSeconds(300));
+    }
+
     [Fact]
     public void RecentMissesShortenTheTimerAndResetThePhaseFraction()
     {

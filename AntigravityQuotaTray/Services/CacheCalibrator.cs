@@ -5,12 +5,18 @@ namespace AntigravityQuotaTray.Services;
 internal static class CacheCalibrator
 {
     private static readonly int[] Limits = [60, 120, 180, 240, 300, 360, 480, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400];
-    private readonly record struct Bucket(double Weight, double Hits, double Seconds, int Count)
+    private const int MinimumBaseline = 12;
+    private const int MissesToShorten = 3;
+    private const int HitsToExtend = 6;
+    private static readonly TimeSpan ConfirmationWindow = TimeSpan.FromDays(3);
+    private readonly record struct Observation(DateTimeOffset Time, int Index, bool Hit, Bucket Sample);
+
+    private readonly record struct Bucket(double Weight, double Hits, double Seconds, int Count, bool Confirmed = false)
     {
         internal double Rate => Hits / Weight;
         internal double Center => Seconds / Weight;
         public static Bucket operator +(Bucket a, Bucket b) =>
-            new(a.Weight + b.Weight, a.Hits + b.Hits, a.Seconds + b.Seconds, a.Count + b.Count);
+            new(a.Weight + b.Weight, a.Hits + b.Hits, a.Seconds + b.Seconds, a.Count + b.Count, a.Confirmed || b.Confirmed);
     }
 
     internal static (AiProvider, string) Key(AiProvider provider, string? model) =>
@@ -18,7 +24,7 @@ internal static class CacheCalibrator
 
     internal static Dictionary<(AiProvider, string), CacheProfile> Analyze(IEnumerable<SessionTelemetryLog> logs, DateTimeOffset now)
     {
-        var groups = new Dictionary<(AiProvider, string), (Bucket[] Bins, int Count)>();
+        var groups = new Dictionary<(AiProvider, string), List<Observation>>();
         var cutoff = now.AddDays(-21);
         foreach (var log in logs)
         {
@@ -36,16 +42,63 @@ internal static class CacheCalibrator
                     turn.TimestampUtc < cutoff) continue;
 
                 var key = Key(log.Provider, turn.Model);
-                if (!groups.TryGetValue(key, out var group)) group = (new Bucket[Limits.Length], 0);
+                if (!groups.TryGetValue(key, out var group)) groups[key] = group = [];
                 var weight = Math.Pow(0.5, (now - turn.TimestampUtc).TotalDays / 7);
                 var hit = turn.Tokens.Cache >= prior.Tokens.Context * SessionAnalysisRules.HighCacheHit;
                 var index = Array.BinarySearch(Limits, (int)Math.Ceiling(gap.TotalSeconds));
                 if (index < 0) index = ~index;
-                group.Bins[index] += new Bucket(weight, hit ? weight : 0, gap.TotalSeconds * weight, 1);
-                groups[key] = (group.Bins, group.Count + 1);
+                var sample = new Bucket(weight, hit ? weight : 0, gap.TotalSeconds * weight, 1);
+                group.Add(new Observation(turn.TimestampUtc, index, hit, sample));
             }
         }
-        return groups.ToDictionary(pair => pair.Key, pair => Fit(pair.Value.Bins, pair.Value.Count));
+        return groups.ToDictionary(pair => pair.Key, pair => Fit(Adapt(pair.Value), pair.Value.Count));
+    }
+
+    private static Bucket[] Adapt(List<Observation> observations)
+    {
+        // Find confirmed runs backwards so we can downweight history at the first
+        // contradictory call, preserving neighboring observations made during the run.
+        var ordered = observations.OrderBy(o => o.Time).ThenBy(o => o.Hit).ThenBy(o => o.Index).ToArray();
+        var starts = new bool[ordered.Length];
+        var runs = new Queue<Observation>[Limits.Length];
+        for (var i = ordered.Length - 1; i >= 0; i--)
+        {
+            var item = ordered[i];
+            var run = runs[item.Index] ??= new Queue<Observation>();
+            if (run.TryPeek(out var first) && first.Hit != item.Hit) run.Clear();
+            var required = item.Hit ? HitsToExtend : MissesToShorten;
+            if (run.Count == required) run.Dequeue();
+            run.Enqueue(item);
+            starts[i] = run.Count == required && run.Peek().Time - item.Time <= ConfirmationWindow;
+        }
+
+        var bins = new Bucket[Limits.Length];
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var item = ordered[i];
+            var history = bins[item.Index];
+            if (starts[i] && history.Count >= MinimumBaseline &&
+                (item.Hit ? history.Rate <= .10 : history.Rate >= .90))
+            {
+                ReduceHistory(bins, item);
+            }
+            bins[item.Index] += item.Sample;
+        }
+        return bins;
+    }
+
+    private static void ReduceHistory(Bucket[] bins, Observation change)
+    {
+        // A shorter lifetime also calls older hits at longer gaps into question.
+        // For an extension, discount earlier misses at shorter gaps instead.
+        var step = change.Hit ? -1 : 1;
+        var prior = change.Sample.Weight * .25;
+        for (var i = change.Index; i >= 0 && i < bins.Length; i += step)
+        {
+            var history = bins[i];
+            if (history.Count == 0 || (change.Hit ? history.Rate >= .95 : history.Rate <= .10)) continue;
+            bins[i] = new Bucket(prior, prior * history.Rate, prior * history.Center, 0, Confirmed: i == change.Index);
+        }
     }
 
     private static CacheProfile Fit(Bucket[] bins, int samples)
@@ -60,7 +113,7 @@ internal static class CacheCalibrator
         {
             if (pending.Count > 0 && bin.Center > pending.Center * 3) pending = default;
             pending += bin;
-            if (pending.Count < 5 || pending.Weight < 2.5) continue;
+            if (!pending.Confirmed && (pending.Count < 5 || pending.Weight < 2.5)) continue;
             curve.Add(pending);
             pending = default;
         }
