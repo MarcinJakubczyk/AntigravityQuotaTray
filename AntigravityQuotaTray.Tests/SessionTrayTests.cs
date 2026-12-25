@@ -146,6 +146,49 @@ public sealed class SessionTrayTests
     }
 
     [Fact]
+    public void RunningRingAlwaysUsesHotOrangeAcrossCachePhases()
+    {
+        var baseSession = CreateSession() with { RunState = SessionRunState.Thinking };
+        var hotKey = SessionTrayState.GetIconKey(
+            SessionIconStyle.ContextFireIceRing,
+            baseSession with { CacheWarmth = CacheWarmthState.Hot });
+
+        foreach (var warmth in Enum.GetValues<CacheWarmthState>())
+        {
+            var key = SessionTrayState.GetIconKey(
+                SessionIconStyle.ContextFireIceRing,
+                baseSession with { CacheWarmth = warmth });
+            Assert.Equal(CacheWarmthState.Hot, key.Warmth);
+            Assert.Equal(hotKey, key);
+
+            using var icon = SessionTrayIconRenderer.Render(key, frame: 0);
+            using var bitmap = icon.ToBitmap();
+            var ringPixel = bitmap.GetPixel(16, 29);
+            Assert.True(ringPixel.R > ringPixel.G && ringPixel.R > ringPixel.B,
+                $"Expected orange ring pixel for {warmth}, got {ringPixel}");
+        }
+    }
+
+    [Theory]
+    [InlineData(CacheWarmthState.Cooling, 30)]
+    [InlineData(CacheWarmthState.Cold, 0)]
+    public void IdleCoolingAndColdRingsDoNotDrawSnowflake(CacheWarmthState warmth, int ttlSeconds)
+    {
+        var session = CreateSession() with
+        {
+            ContextTokens = 0,
+            CacheWarmth = warmth,
+            CacheTtl = TimeSpan.FromSeconds(ttlSeconds)
+        };
+        var key = SessionTrayState.GetIconKey(SessionIconStyle.ContextFireIceRing, session);
+        using var icon = SessionTrayIconRenderer.Render(key);
+        using var bitmap = icon.ToBitmap();
+        var center = bitmap.GetPixel(16, 14);
+        Assert.True(center.R < 40 && center.G < 40 && center.B < 50,
+            $"Expected dark background at center without snowflake for {warmth}, got {center}");
+    }
+
+    [Fact]
     public void SnapshotPrefersAnyActiveSessionAndSpeedsUpWithOutput()
     {
         var recentIdle = CreateSession();
